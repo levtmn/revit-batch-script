@@ -1,0 +1,23 @@
+
+
+# Ожидаемый результат разбора: 3 сеанса.
+#   Сеанс 1: Test/AR/Test_S1_AR_R25.rvt, Test/AR/Test_S2_AR_R25.rvt, Test/Test_S1_R25.rvt
+#   Сеанс 2: Test/AR/AR1/Test_S1_AR1_R25.rvt, Test/Test_S2_R25.rvt
+#   Сеанс 3: Test/AR/Test_ALL_AR_R25.rvt
+# Комментарии не создают и не разделяют группы; несколько пустых строк — один разделитель.
+
+RSN://revit/Test/AR/Test_S1_AR_R25.rvt
+	  RSN://revit/Test/AR/Test_S2_AR_R25.rvt  	
+# комментарий внутри группы
+  "RSN://revit/Test/Test_S1_R25.rvt"
+
+
+   
+rsn://revit/Test/AR/AR1/Test_S1_AR1_R25.RVT
+RSN:\\revit\Test\Test_S2_R25.rvt
+
+# Сеанс 3
+
+RSN://revit/Test/AR/Test_ALL_AR_R25.rvt
+
+
