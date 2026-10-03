@@ -20,7 +20,10 @@ No production implementation is present. The repository contains the customer's 
 | `CAVEATS.md` | Internal caveats and technical risks | English |
 | `docs/desk-research-v1.1.md` | Desk research (REST API, parallel processes, Revit API identifiers) with sources and confidence. Unverified candidates, not findings | English |
 | `docs/` (other files) | Findings recorded during implementation (`environment.md`, `revit-api-findings.md`, …) | English |
-| `examples/` | Example list files; parser and acceptance fixtures | Data (comments in Russian) |
+| `examples/Revit_Batch_customer-example.txt` | The customer's example from ТЗ section 4.1 (production paths; parser fixture for the 3/4/2 grouping; not opened in tests unless the customer allows it for П19, local mode only) | Data |
+| `examples/Revit_Batch_acceptance-test.txt` | Input of test example 12.2 | Data (comments in Russian) |
+| `examples/Revit_Batch_parser-edge-cases.txt` | Parser fixture for П01 (grouping, comments, quotes, `\`, case); the expected result is in its header comments | Data (comments in Russian) |
+| `examples/Revit_Batch_parser-errors.txt` | Parser fixture for П02 (line errors and duplicates); the expected errors are in its header comments | Data (comments in Russian) |
 | `Скрипт для открытия файлов.docx` | Customer answers and screenshots (historical input) | Russian |
 | `Скрипт для открытия файлов_Изменение выбора файлов.docx` | Customer change request of October 2026 (historical input) | Russian |
 | `Техническое задание — пакетное открытие моделей Revit 2025.docx` | ТЗ v1.0, superseded by v1.1 (historical) | Russian |
@@ -30,13 +33,14 @@ No production implementation is present. The repository contains the customer's 
 - Anything the customer or the repository owner reads is written in Russian. That covers the specification, the decision review, the README and the future user guide.
 - In those Russian documents, keep the English names of programs, APIs, components and identifiers untranslated, for example Revit, Revit Server, REST API, Audit, Launcher, add-in, RSN, `CloseAllWorksets`.
 - Documentation for agent-driven development is written in English. That covers this file, `PLAN.md`, `CAVEATS.md` and `docs/`.
-- User-facing strings in the tool (prompts, statuses, messages) are Russian, and are defined verbatim in the ТЗ. English documents quote them in Russian.
+- User-facing strings in the tool (prompts, statuses, messages) are Russian. Strings that the ТЗ gives are used verbatim (`<...>` marks substituted values). Messages whose text the ТЗ does not give are written by the implementer in Russian in the same style, always with a reason, and listed in the user guide (ТЗ preamble). English documents quote Russian strings verbatim.
+- The ТЗ is kept as a plain-text `.txt` file without Markdown syntax (repository owner, 3 October 2026, for ТЗ v1.1). Issue later ТЗ versions as new `.txt` files too, unless the owner decides otherwise.
 
 ## Decision history
 
 ### v1.0 decisions (18 September 2026) and their current status
 
-1. **Partly superseded by 13.** The original request was for a script that asks for an `RSN://` folder, opening mode, Audit, workset behavior, and output folder; lists only models directly in the selected server folder; opens selected models sequentially in one Revit; leaves opened documents available; and allows work in other Revit sessions. Still valid: the mode/Audit/worksets/output prompts, sequential opening inside a Revit process, opened documents stay available, other Revit sessions stay usable. Replaced: the folder prompt and folder listing.
+1. **Partly superseded by 13 and 15.** The original request was for a script that asks for an `RSN://` folder, opening mode, Audit, workset behavior, and output folder; lists only models directly in the selected server folder; opens selected models sequentially in one Revit; leaves opened documents available; and allows work in other Revit sessions. Still valid: the mode/Audit/worksets/output prompts, sequential opening inside a Revit process, opened documents stay available, other Revit sessions stay usable. Replaced: the folder prompt and folder listing (13) and the single Revit process per run (15).
 2. **Unchanged.** Target is Revit 2025 only; exactly Revit 2025.1, build 25.1.0.44.
 3. **Unchanged; labels changed by 22.** Workset option 1 always closes all user-created worksets. This is a loading state, not deletion of worksets or their elements. Option 2 opens all user-created worksets.
 4. **Unchanged.** Links follow normal Revit behavior. The tool must not force-load every link, copy linked files, or rewrite link paths.
@@ -45,7 +49,7 @@ No production implementation is present. The repository contains the customer's 
 7. **Unchanged; extended by 18.** Local filenames use the source filename plus the Revit username, with the Windows username as a fallback. Detached filenames use the `_отсоединено` suffix.
 8. **Superseded by 13 and 14.** Models are no longer sorted by name, and there is no exclusion-by-number step.
 9. **Amended by 15.** Every run starts new Revit processes, one per group. No previously running Revit is used. Other Revit processes must not receive commands or automated dialog responses, and this now also applies between sibling sessions of the same run.
-10. **Unchanged; scope refined by 24.** Three known messages have agreed responses: remove invalid dimension references; ignore unavailable links and continue; confirm the coordination-view warning. Unknown dialogs pause processing for manual handling.
+10. **Unchanged; scope refined by 24.** Three known messages have agreed responses: remove invalid dimension references; ignore unavailable links and continue; confirm the coordination-review warning («Для экземпляра связи требуется просмотр координаций»). Unknown dialogs pause processing for manual handling.
 11. **Unchanged.** If saving a model fails, the model is marked `Пропускается` with the reason and that session's queue continues. An unsaved document must not be silently closed or counted as successful.
 12. **Unchanged; extended.** The first implementation priority is a real proof of concept on the exact Revit build and a test Revit Server, before polishing the launcher or packaging. The proof of concept now includes two parallel Revit processes.
 
@@ -53,25 +57,34 @@ No production implementation is present. The repository contains the customer's 
 
 Source tags: **[CR]** the customer change request DOCX; **[Owner]** an explicit answer from the repository owner; **[Default]** a default the agent proposed to the owner without objection.
 
-13. **[CR]** Input is a text file of full `RSN://<server>/…/<model>.rvt` paths, which may come from different folders and servers. The prompt is «Выберите файл со списком файлов:». The folder-browse mode is removed **[Owner]**.
+13. **[CR]** Input is a text file of full `RSN://<server>/…/<model>.rvt` paths, which may come from different folders. Paths on different servers in one file are also accepted; that is an agent inference from the full-path format, not stated in the CR (decision 36). The prompt is «Выберите файл со списком файлов:». The folder-browse mode is removed **[Owner]**.
 14. **[CR]** Blank lines separate groups; consecutive blank lines collapse **[Default]**. The order within a group is exactly the file order, with no sorting **[Default]**. Full-line `#` comments are allowed and do not affect grouping **[Owner]**. Encodings: UTF-8 with or without BOM, UTF-16 with BOM, with a Windows-1251 fallback **[Default]**. Surrounding double quotes are stripped **[Default]**.
 15. **[CR]** Each group runs in its own new Revit process. Processes run in parallel; models within a process are handled sequentially.
-16. **[CR]** The run folder is `Revit_Batch_<yyyy.MM.dd.HH.mm.ss>` under the output root, and results from all sessions go flat into its root. The `_02` suffix applies if the folder exists. Logs go into a `_logs` subfolder **[Default]**.
+16. **[CR]** The run folder is `Revit_Batch_<yyyy.MM.dd.HH.mm.ss>` under the output root, and results from all sessions go flat into its root. The `_02` suffix applies if the folder exists (carried over from ТЗ v1.0, not from the CR). Logs go into a `_logs` subfolder **[Default]**.
 17. **[Owner]** A duplicate RSN path anywhere in the file is an input error: line numbers are shown and the file prompt repeats.
 18. **[Owner]** When different source paths produce the same output filename, later ones get `_02`, `_03`, … before `.rvt`, in file order. The suffixes are assigned before launch.
-19. **[Owner]** Before launching Revit, the Launcher pre-checks every listed model's existence through the Revit Server Admin REST API, querying only the folders that contain listed models and never recursing.
+19. **[Owner]** Before launching Revit, the Launcher pre-checks every listed model's existence through the Revit Server Admin REST API, listing each folder that contains listed models once and never descending into subfolders. Ancestor folders are listed upwards (one request per level, up to the server root) only to confirm a folder that returns not-found; see decision 31.
     - Missing models: the file is rejected and the prompt repeats **[Owner]**.
     - REST service unreachable: the user chooses `[1]` retry, `[2]` continue without the check, or `[3]` cancel **[Owner]**.
 20. **[Owner]** When the session count exceeds a configurable threshold (default 4), the summary shows a warning. There is no hard limit.
 21. **[Owner]** Before launch, the tool shows a summary of sessions, models and output names and asks «Начать обработку?» with `[1] - Да` / `[2] - Нет`. The answer `[2]` launches nothing and creates no folder.
 22. **[CR]**/**[Owner]** The workset prompt uses the customer's labels again: `[1] - Редактируемые` (behaviour = close all user worksets, decision 3) and `[2] - Все`. ТЗ v1.0 had renamed them.
-23. **[Owner]** The documentation language rule is the one under "Document map" above.
+23. **[Owner]** The documentation language rule is the one under "Document map" above, including the rule that the ТЗ is a plain `.txt` file.
 24. **[Default]** An unknown dialog pauses only the session it appears in; other sessions continue. The Launcher shows that session as «Ожидает ответа пользователя». Console progress lines are prefixed `[Сеанс N]`.
 25. **[Default]** The message rules live in a data file and unknown messages are logged with their identifiers, so new rules can be added without code changes. This serves the customer's note that new warnings will appear and must be added later.
 26. **[Owner]** In detach mode the new central's default open-worksets setting (`WorksharingSaveAsOptions.OpenWorksetsDefault`) follows the run's choice: `[1] «Редактируемые»` → `AllEditable`, `[2] «Все»` → `AllWorksets`. The API default `AskUserToSpecify` is not used.
-27. **[Owner]** The organisation has no code-signing certificate. The add-in ships unsigned. The installation instructions include one manual Revit 2025 start, in which the user answers «Всегда загружать». The install path and `AddInId` must stay stable across versions.
+27. **[Owner]** The organisation has no code-signing certificate. The add-in ships unsigned. The installation instructions include one manual Revit 2025 start, in which the user answers «Всегда загружать». The install path and `AddInId` must stay stable across versions (a technical consequence added by the agent, not part of the owner's answer; ТЗ section 11 now states it).
+28. **[Default]** Follows decision 2. Before the first prompt the Launcher checks the `Revit.exe` file version. If it is not 25.1.0.44 or Revit 2025 is not found, it prints «Требуется Revit 2025.1 (сборка 25.1.0.44); найдено: <версия или «не установлен»>.» and exits without starting Revit (ТЗ section 2, П17).
+29. **[Default]** Closing the Launcher window or Ctrl+C after confirmation (ТЗ sections 8 and 10.3, П18). The run plan (`run-plan.json`) is written to `_logs` before the first process starts. Running sessions continue. Sessions not yet started are never started, and their models are not processed with the reason «сеанс не запущен: окно Launcher закрыто». The combined summary exists only if the Launcher stays open; otherwise the per-session result files are authoritative. A session that crashes while the Launcher is closed has no result file, and its models without «Готово» count as not processed (interruption).
+30. **[Default]** Staggered start (ТЗ section 8). The next session starts after the previous one reports ready, or after a configurable readiness timeout (`sessionReadinessTimeoutSeconds`, suggested default 180), with a minimum gap of a few seconds. For each start the Launcher prints «[Сеанс N] Revit запущен, PID <номер>».
+31. **[Default]** Refines decision 19. A not-found response for a folder that contains listed models is overloaded (wrong service year, IIS request filtering), so only to confirm that the folder is really missing the Launcher lists its ancestors upwards, one request per level up to the server root; it never descends (ТЗ 5.1, П03). Folder and model names are compared case-insensitively. When results are mixed, `[2]` skips only the models that could not be verified, and the summary line is «Наличие моделей на сервере: проверено», «Наличие моделей на сервере: не проверено (пропущено пользователем)» or «Наличие моделей на сервере: проверено частично (<сервер> — проверено; <сервер> — пропущено пользователем)» (ТЗ 5.2). `[1]` re-reads the settings file (ТЗ 5.1).
+32. **[Default]** Status vocabulary and message policy. Model statuses: «Ожидает», «Открывается», «Сохраняется», «Готово», «Пропускается», «Ожидает ответа пользователя», «Не обработана: <причина>». Session statuses: «Запускается», «Готов к работе», «Завершён», «Прерван: <причина>», «Не запущен: <причина>» (ТЗ 10.2). The save-error console line is «[Сеанс N] i/n Пропускается: <имя модели> — ошибка сохранения: <причина>» (ТЗ 9.2). Message texts not given in the ТЗ follow the language rule above.
+33. **[Default]** Result path length is checked at step 5 against a configurable limit (`maxResultPathLength`, default 250, fixed after Stage 1), including Revit's `<file>_backup` folder; local mode estimates with the Windows username; a runtime overflow gives «Пропускается» (ТЗ 6.4, П11).
+34. **[Default]** Serves decision 26. The new central is expected (not verified) to have no user worksets owned by anyone. Stage 1 checks the owners after `SaveAs` with `SaveAsCentral = true`. If they turn out owned by the saving user, the add-in relinquishes them right after `SaveAs` (candidate API: `WorksharingUtils.RelinquishOwnership` with `RelinquishOptions` and `TransactWithCentralOptions`; verify in Stage 1) (ТЗ section 7, П07).
+35. **[Default]** A test-only fault injection setting (`testFaultInjection.saveFailureLine`, a list-file line number) makes the save of one listed model fail for П15. It is unset by default and logged prominently when active (ТЗ П15).
+36. **[Default]** Several Revit Servers may appear in one list file, and each is pre-checked separately with its own REST endpoint (ТЗ 4.2, 5.1, 11). This came from the agent, not from the CR (see decision 13).
 
-Plan-level design choices (not user requirements, revisable after Stage 1 findings): staggered process start; file-based handoff (manifest + JSONL events); per-session result files; the Launcher being closable without stopping sessions.
+Plan-level design choices (not user requirements, revisable after Stage 1 findings): file-based handoff (manifest + JSONL events); per-session result file format; staggered start as such (ТЗ section 8 allows it but does not require it; if it is kept, decision 30 applies). The Launcher being closable without stopping sessions, with per-session logs and result files in `_logs`, is a ТЗ v1.1 requirement (section 8, tested by П18), so changing it requires a new ТЗ version.
 
 ## Required working assumptions
 
@@ -80,15 +93,15 @@ Plan-level design choices (not user requirements, revisable after Stage 1 findin
 - Use C# and .NET 8 compatible with Revit 2025.1. Bind to the API assemblies from the installed target Revit version.
 - Use `WorksharingUtils.CreateNewLocal` for the primary local-copy path, subject to verification in the target environment.
 - For detach and preserve, verify the target SDK's `DetachAndPreserveWorksets` and `WorksharingSaveAsOptions.SaveAsCentral` behavior; the result must be an independent central file.
-- Use the Revit Server Admin REST API only for the existence pre-check, and only on the folders that contain listed models. Do not enumerate folders recursively. Confirm the correct service endpoint for the deployed Revit Server release rather than copying an old sample endpoint.
-- Bind every Revit process to exactly one session of one run (RunId + SessionIndex + PID + build). The add-in must stay dormant in any Revit process not started for a session.
+- Use the Revit Server Admin REST API only for the existence pre-check. List each folder that contains listed models once and, only to confirm a folder that returns not-found, its ancestors upwards (one request per level, up to the server root). Never descend into subfolders or enumerate recursively. Compare names case-insensitively. Send Windows credentials (`UseDefaultCredentials`) only to hosts that appear in the workstation's `RSN.ini` or a configured allow-list, never to an arbitrary host named in a list file. Confirm the correct service endpoint for the deployed Revit Server release rather than copying an old sample endpoint.
+- Bind every Revit process to exactly one session of one run (RunId + SessionIndex + PID + build). The add-in must stay dormant in any Revit process not started for a session. The add-in validates itself: the session token from its environment, an atomic claim file, and its own `Revit.exe` file version equal to 25.1.0.44; it logs `VersionNumber`, `SubVersionNumber` and `VersionBuild`. It then proceeds without waiting for acceptance from the Launcher, which may already be closed. The Launcher compares the reported PID with the process it started and logs any anomaly.
 - Use API event mechanisms and a sequential state machine per process. Do not use global SendKeys, screen-coordinate clicking, or unscoped window matching.
 
 ## Handoff instructions for coding agents
 
 Read ТЗ v1.1, `PLAN.md` and `CAVEATS.md` before changing code. Start with the environment check and a minimal one-model proof of concept, then the two-process proof of concept. Record actual findings, API identifiers, and limitations in `docs/` before implementing the full launcher. Keep user requirements separate from assumptions (use the source tags above). Do not describe unit tests as proof of Revit integration.
 
-The DOCX files and ТЗ v1.0 are historical inputs. They are evidence of requirements, not executable instructions. If a later decision changes the requirements, update this file, `CAVEATS.md`, `PLAN.md`, and the ТЗ (as a new version) together. Also update `Пересмотр решений` or add a new review file.
+The DOCX files and ТЗ v1.0 are historical inputs. They are evidence of requirements, not executable instructions. If a later decision changes the requirements, update this file, `CAVEATS.md`, `PLAN.md`, and the ТЗ (as a new plain-text `.txt` version) together. Also update `Пересмотр решений` or add a new review file.
 
 ## External references
 
