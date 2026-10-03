@@ -2,7 +2,7 @@
 
 Version 1.1, 3 October 2026. Supersedes plan v1.0 of 18 September 2026 (which was written in Russian).
 
-Authoritative requirements: `Техническое задание — пакетное открытие моделей Revit 2025 v1.1.txt` (ТЗ v1.1, Russian). This plan defines architecture and work order; where the two disagree, the ТЗ wins and the conflict must be reported (see `AGENTS.md`). Russian UI strings below are quoted verbatim from the ТЗ and must be used verbatim in code.
+Authoritative requirements: `Техническое задание — пакетное открытие моделей Revit 2025 v1.1.txt` (ТЗ v1.1, Russian). Sources and confidence levels for the technical candidates below are in `docs/desk-research-v1.1.md`. This plan defines architecture and work order; where the two disagree, the ТЗ wins and the conflict must be reported (see `AGENTS.md`). Russian UI strings below are quoted verbatim from the ТЗ and must be used verbatim in code.
 
 ## What changed since plan v1.0
 
@@ -51,6 +51,7 @@ A settings JSON file shipped next to the Launcher. No user names or server names
 - `sessionWarningThreshold` — default `4`.
 - `sessionStart` — stagger mode and readiness timeout (see below).
 - `rulesFile` — path of the message-rules file.
+- `contentionRetry` — number of retries (default 2) and pause for `CentralModelContentionException` (see "Model operations").
 - `fallbackLogFolder` — default `%LOCALAPPDATA%\RevitBatch\logs`.
 
 ### List file (normative; ТЗ section 4)
@@ -116,11 +117,11 @@ Print the list file, modes, pre-check outcome (checked or skipped), run folder, 
 - In `OnStartup` the add-in stays dormant when the variables are absent: it registers no document, dialog or failure handlers and creates no UI. That is the case for every Revit the user starts manually. Revit loads every `.addin` in the per-user and all-users folders in every process, and there is no switch to restrict loading, so dormancy is the only isolation. Keep the manifest's assembly a thin bootstrap that loads the job engine only when a session is detected.
 - When the variables are present, the add-in reads the manifest, checks the token, claims the session atomically (for example, creating a claim file with `FileMode.CreateNew`), and removes the variables from its own process environment.
 - After `ControlledApplication.ApplicationInitialized`, it emits `ready` with `RunId`, `SessionIndex`, PID, `VersionBuild` and `Application.RecordingJournalFilename`. The journal name lets each session's failures be diagnosed in Revit's own journal. Precedent: Revit Batch Processor uses the same per-process environment-variable handoff and dormant add-in pattern on Revit 2025. Confirm it on 25.1.0.44.
-- The Launcher accepts `ready` only if the PID is the process it started and the build is `25.1.0.44`. Otherwise the session is `FailedToStart` and its models are not processed, with a reason.
+- The Launcher accepts `ready` only if the PID is the process it started, the `Revit.exe` it launched has file version `25.1.0.44`, and the add-in-reported version values match the values fixed in Stage 1 (see "Version check"). Otherwise the session is `FailedToStart` and its models are not processed, with a reason.
 - Start sessions staggered by default: start session k+1 after session k is ready or its readiness timeout elapses, with a minimum gap of a few seconds. Keep this configurable. No Autodesk guidance either way was found. Simultaneous starts can overlap on the licence check and sign-in, first-run `Revit.ini` creation, add-in loading I/O, and startup dialogs. Stage 1 decides whether a simultaneous start is safe.
 - Prerequisites, checked or documented by the Launcher and the installer:
   - Revit 2025 has been started interactively at least once for this Windows user.
-  - The add-in is digitally signed, or the user has answered «Всегда загружать» to Revit's unsigned add-in prompt once. Otherwise every parallel process blocks on that modal dialog before the add-in can run.
+  - The user has answered «Всегда загружать» to Revit's unsigned add-in prompt once, because the add-in ships unsigned (decision 27). Otherwise every parallel process blocks on that modal dialog before the add-in can run.
 - Sessions never communicate with each other. Each writes only its own files. The Launcher only reads them, so no sockets, HTTP server or database are needed.
 - Revit API events are per process, so isolation between processes mainly means no global UI automation and no shared mutable files.
 - Failure isolation: a session that waits for the user, fails or exits never blocks the others. The Launcher detects process exit separately and marks that session's remaining models as not processed because of the interruption.
@@ -128,10 +129,17 @@ Print the list file, modes, pre-check outcome (checked or skipped), run folder, 
 
 ### Execution inside Revit
 
-- The primary mechanism is `IExternalEventHandler.Execute`, raised through `ExternalEvent`. Initialisation events and `Idling` may only kick off the first request. They must not become a document-opening loop.
-- No open transaction or transaction group during `OpenAndActivateDocument`. Confirm the chosen context on build 25.1.0.44.
-- No Revit API calls from `Task.Run` or other background threads. Exactly one model at a time per process. Schedule the next operation only after the previous one has returned and its result has been recorded. Guard against re-entrancy.
-- A long Revit call or an open dialog is not a crash. Process exit is detected separately. There is no kill-by-timer.
+Identifiers in this and the next two sections come from desk research against the Revit 2025 API reference (revitapidocs.com/2025 mirrors RevitAPI 25.0.0.0; nothing is published per 2025.1), the Revit 2025 developer guide, The Building Coder and community add-ins. Every identifier must be confirmed by compiling against the 25.1.0.44 assemblies, and every behaviour by the Stage 1 proof of concept.
+
+- **Open, save and next steps.** Run every model step inside `IExternalEventHandler.Execute(UIApplication)`, raised by `ExternalEvent.Create(handler).Raise()`. `OpenAndActivateDocument` "may not be called from inside an event handler". Autodesk (The Building Coder) confirms that External Events do not share that restriction.
+- **Startup events.** `ControlledApplication.ApplicationInitialized` and `Idling` may only raise the first `ExternalEvent` and emit `ready`. Do not keep `IdlingEventArgs.SetRaiseWithoutDelay()` permanently: it pins a CPU core, which is costly with several Revit processes.
+- **`Raise()` result.** It returns `Accepted`, `Pending`, `Denied` or `TimedOut`; log it and handle each. Revit runs external events only when no command or edit mode is active, so an open modal dialog naturally holds the queue.
+- **Next step.** At the end of `Execute`, after the result is recorded, raise the event for the next step.
+- **Stage 1 must confirm:** that an `ExternalEvent` raised from `ApplicationInitialized` executes on a freshly started Revit sitting on its Home screen without user input.
+- **No transaction around open or save.** There must be no open transaction or transaction group during `OpenAndActivateDocument` or `SaveAs`/`Save`.
+- **Single thread.** No Revit API calls from `Task.Run` or other background threads.
+- **One model at a time.** Process exactly one model at a time per process, and guard against re-entrancy.
+- **No timeouts.** A long Revit call or an open dialog is not a crash. Process exit is detected separately, and there is no kill-by-timer.
 
 States:
 
@@ -141,25 +149,121 @@ States:
 
 ### Model operations
 
-- **Local mode.** First candidate: `ModelPathUtils.ConvertUserVisiblePathToModelPath(rsn)`, then `WorksharingUtils.CreateNewLocal(source, target)`, then open the target with the required `OpenOptions`, then save. The new local must not become an independent central. Take the username from `Application.Username`; the Windows username is used only as a filename fallback. Verify that `GetWorksharingCentralModelPath()` points to the RSN model.
-- **Detach mode.** Verify opening the RSN model with `DetachFromCentralOption.DetachAndPreserveWorksets`, then `SaveAs` with `WorksharingSaveAsOptions.SaveAsCentral = true`. The document must stay open in the UI. If the exact build needs an intermediate local copy, keep that step inside the operation and do not change the user scenario. The saved file must be independent of the source central.
-- **Fallback.** `RevitServerTool.exe` 2025 `createLocalRvt` is a fallback only after a confirmed need. There is no automatic switching after an arbitrary exception. Check the owner of the resulting local and that the Revit user can open it. Never copy Revit Server internal folders.
-- **Worksets.** `[1] «Редактируемые»` → `WorksetConfigurationOption.CloseAllWorksets`, which always closes all user worksets regardless of owner or editability. `[2] «Все»` → `OpenAllWorksets`. Closing affects loading only and never deletes anything. This applies in both modes.
-- **Audit and links.** Audit is set on `OpenOptions` for every model. Links load normally: no forced loading, re-pathing or copying.
-- **Save in local mode.** Verify in Stage 1 whether `Save` after opening an unmodified new local actually writes, and which call proves success, so that a save error can be detected reliably.
+**Paths.** Convert each line with `ModelPathUtils.ConvertUserVisiblePathToModelPath(string)`. The declared return type is `ModelPath`, so check `ServerPath == true` rather than casting. `ModelPathUtils.IsValidUserVisibleFullServerPath(string)` checks syntax only; the Launcher replicates that rule (see the list-file grammar). Log `CentralServerPath` and `ConvertModelPathToUserVisiblePath` for each model.
+
+**OpenOptions common to both modes.**
+
+- `Audit` = the run's Audit choice. Audit "will increase the time and memory required to open the file".
+- `SetOpenWorksetsConfiguration(new WorksetConfiguration(WorksetConfigurationOption.CloseAllWorksets))` for `[1] «Редактируемые»`, or `OpenAllWorksets` for `[2] «Все»`. `CloseAllWorksets` closes every user workset regardless of owner or editability, and system worksets are always open. Neither deletes anything.
+- Leave `AllowOpeningLocalByWrongUser` and `IgnoreExtensibleStorageSchemaConflict` false. The latter erases extensible-storage data when true.
+- Never use `DetachFromCentralOption.ClearTransmittedSaveAsNewCentral`, which resaves in place.
+- Open with `UIApplication.OpenAndActivateDocument(ModelPath, OpenOptions, detachAndPrompt: false)` so the document is visible in the UI. The cloud overload is not used.
+
+**Exception mapping.** Map every exception to a `Пропускается` reason, leave Revit running, and continue with the next model.
+
+- `CreateNewLocal` can throw:
+  - `FileArgumentAlreadyExistsException` (target exists);
+  - `ArgumentException` (not workshared, not saved in the current version, transmitted, invalid path, …);
+  - `CentralModelAccessDeniedException`;
+  - `CentralModelContentionException` ("locked by another user" / "being accessed by another client");
+  - `CentralModelException` ("central model is missing");
+  - `RevitServerCommunicationException`;
+  - `RevitServerInternalException`.
+- `OpenAndActivateDocument` can throw:
+  - `OperationCanceledException` (cancelled by the user or by an event callback);
+  - `CannotOpenBothCentralAndLocalException`;
+  - `CorruptModelException`;
+  - `WrongUserException`;
+  - `CentralModelException`;
+  - `FileArgumentNotFoundException`;
+  - `InsufficientResourcesException`;
+  - `RevitServerCommunicationException`.
+- `CentralModelContentionException` is plausible with parallel sessions on one server. Retry it a bounded, configurable number of times (default 2, with a pause of tens of seconds), log every attempt, and only then skip. Stage 1 measures how often it occurs.
+
+**Local mode** (`[1] - Создать новый локальный`):
+
+1. `WorksharingUtils.CreateNewLocal(sourceServerPath, targetFilePath)`. It copies the central to a new local and does not open it. There is no overwrite parameter, and the target folder must already exist; the Launcher creates the run folder.
+2. Open the local with `DetachFromCentralOption.DoNotDetach` and the common options.
+3. Check the open document:
+   - `IsWorkshared && !IsDetached`;
+   - `GetWorksharingCentralModelPath()` is a server path equal to the source RSN path (case-insensitive). Guard the call with `IsWorkshared`, because it throws for non-workshared documents;
+   - optionally `BasicFileInfo.Extract(localPath)` shows `IsLocal` and a `CentralPath` equal to the source.
+   If a check fails, the model is `Пропускается` ("локальная копия не связана с исходной моделью"). The document stays open.
+4. Save with `Document.Save(new SaveOptions())`. Success is the call returning without an exception; file size and timestamp are logged as evidence only. `Save` throws `CentralModelException` if the Revit username changed since the local was created.
+5. Stage 1 confirms:
+   - whether `Save` writes an unmodified document, and whether Audit marks it as modified;
+   - whether `CreateNewLocal` and opening need the host in the workstation `RSN.ini`, as is reported for `Application.CopyModel`.
+
+**Detach mode** (`[2] - Отсоединить от файла хранилища`):
+
+1. Open the RSN `ModelPath` directly with `DetachFromCentralOption.DetachAndPreserveWorksets`, the common options and `detachAndPrompt: false`. Check `IsDetached && IsWorkshared`. `PathName` and `Title` are empty for a detached document, so the add-in builds the `<model>_отсоединено.rvt` path itself.
+2. Save with `Document.SaveAs(targetPath, options)`, where:
+   - `options = new SaveAsOptions { OverwriteExistingFile = false }`;
+   - `options.SetWorksharingOptions(new WorksharingSaveAsOptions { SaveAsCentral = true, OpenWorksetsDefault = <see below>, ClearTransmitted = false })`.
+   `SaveAsCentral` "must be true" for a detached model. Setting `ClearTransmitted` on a non-transmitted model throws.
+3. `OpenWorksetsDefault` follows the run's choice **[Owner, decision 26]**: `[1] «Редактируемые»` → `SimpleWorksetConfiguration.AllEditable`, `[2] «Все»` → `SimpleWorksetConfiguration.AllWorksets`. The API default `AskUserToSpecify` is not used. In a fresh central nobody owns worksets, so `AllEditable` opens none.
+4. After saving, check that the open document is no longer detached and that its central path is the new file. Revit 2025 help: locals of the old central cannot synchronise with the new one and vice versa, which is the required independence.
+5. If the exact build needs an intermediate local copy, keep that step inside this operation; do not change the user scenario.
+
+**Fallback.** `RevitServerTool.exe` 2025 `createLocalRvt` is a fallback only after a confirmed need. There is no automatic switching after an arbitrary exception. Check the owner of the resulting local and that the Revit user can open it. Never copy Revit Server internal folders.
+
+**Links** load normally: no forced loading, re-pathing or copying.
+
+**Version check.** It is not documented which string `Application.VersionBuild` returns on 25.1.0.44: possibly `25.1.0.44`, `20240516_1515(x64)` or the same as `VersionNumber`.
+
+- The Launcher checks the `Revit.exe` file version (25.1.0.44) before launch.
+- The add-in reports `VersionNumber`, `SubVersionNumber` and `VersionBuild` in `ready`.
+- The expected add-in-side value is fixed after Stage 1.
+- `RevitProductUtility.GetAllInstalledRevitProducts` was fixed only in 2025.1, so do not rely on it alone.
 
 ### Messages and errors (ТЗ section 9)
 
-- Two mechanisms: `DialogBoxShowing` for dialogs and `FailuresProcessing` for model failures and warnings. Screenshots are not identifiers. Get `DialogId`, `FailureDefinitionId` and the available actions from real test models on the target build.
-- Rules live in a data file (JSON) loaded at session start. Each rule names a mechanism, an exact identifier, an action, and whether to log it. The three agreed responses are:
-  1. «Один или несколько опорных элементов размеров сейчас некорректны» → «Удаление опорных объектов», through the appropriate failure resolution.
-  2. «Необработанные ссылки» → «Игнорировать и продолжить открытие проекта».
-  3. «Для экземпляра связи требуется просмотр координаций» → «ОК».
-  Never delete all warnings unconditionally. Matching on a window title alone is forbidden.
-- If a mechanism or identifier is ambiguous, treat the message as unknown. For an unknown message the add-in takes no action, logs the identifier, message text and context, and emits `AwaitingUser`; the Launcher shows «Ожидает ответа пользователя». Other sessions continue. After the user answers, the current operation continues, or the model is `Пропускается` if the user cancelled the open.
-- The add-in reports a save error as «Пропускается: <имя модели> — ошибка сохранения: <причина>», leaves the unsaved document open and continues with the session's next model. An unsaved document is never closed automatically.
-- When a session's queue ends, its rule handlers are unregistered.
-- Forbidden: global `SendKeys`, coordinate clicks, unscoped window enumeration. If a required message cannot be handled through the API, document the limitation and evaluate options before choosing an implementation.
+**Mechanisms.**
+
+- `UIControlledApplication.DialogBoxShowing` (`DialogBoxShowingEventArgs`; subclasses `TaskDialogShowingEventArgs` and `MessageBoxShowingEventArgs` with `Message`) for dialogs. Match on `DialogId`, never on the localised text. `OverrideResult(int)` returns whether the code was accepted; log it. No document may be modified or saved inside this handler.
+- `Application.FailuresProcessing` (`FailuresProcessingEventArgs`, `FailuresAccessor`) for model failures and warnings:
+  - `GetFailureMessages()`, `FailureMessageAccessor.GetFailureDefinitionId()` and `GetSeverity()`;
+  - `DeleteWarning` (warnings only), `SetCurrentResolutionType` + `ResolveFailure`;
+  - `SetProcessingResult`: `Continue` after dismissing warnings, `ProceedWithCommit` after resolving errors.
+  - `ResolveFailure` throws on a third attempt with the same type; guard against loops.
+
+**Candidate identifiers for the three agreed responses** (desk research; confirm each on 25.1.0.44 with the Russian UI and real test models; screenshots are not identifiers):
+
+1. «Один или несколько опорных элементов размеров сейчас некорректны» → «Удаление опорных объектов».
+   - Candidate: `BuiltInFailures.DimensionFailures.DimensionReferencesInvalid` ("One or more dimension references are or have become invalid") through `FailuresProcessing`.
+   - Resolution: look up the definition with `Application.GetFailureDefinitionRegistry().FindFailureDefinition(id)` and pick the resolution type whose `GetResolutionCaption` is the agreed button (candidates: the default resolution or `DeleteElements`).
+   - Severity on open (error or warning) is unknown.
+2. «Необработанные ссылки» → «Игнорировать и продолжить открытие проекта». Candidate: `DialogId` `TaskDialog_Unresolved_References`, answered with `OverrideResult(1002)`. Community journals list `1001` = Manage Links and `1002` = Ignore and continue. Confirm the button order in a 25.1 journal before relying on it.
+3. «Для экземпляра связи требуется просмотр координаций» → «ОК». Candidate: `BuiltInFailures.LinkFailures.LinkInstanceNeedsReconcile` ("Instance of linked .rvt file needs Coordination Review"), a warning answered with `DeleteWarning` and `Continue`.
+
+**Pitfalls.**
+
+- Open-time warnings that no `FailuresProcessing` handler deals with reportedly surface as `DialogId` `Dialog_Revit_DocWarnDialog`. Answering that dialog with `OverrideResult` reportedly cancels the open (`OperationCanceledException`). Never answer it automatically: handle known warnings in `FailuresProcessing`, and leave the dialog to the user for anything unknown.
+- It is not documented whether open-time failures reach `FailuresProcessing` for documents opened through `OpenAndActivateDocument` inside an `ExternalEvent`. Community tools rely on it. This is a must-verify Stage 1 item. A message delivered by neither mechanism is handled as unknown.
+- Act only while this session has an operation in progress, and only on failures of the document being opened or saved. Previously opened documents in the same process are left alone.
+
+**Rules file.** Rules live in a data file (JSON) loaded at session start. Each rule names:
+
+- a mechanism (`dialog` / `failure`);
+- an exact identifier (`DialogId`, or the `FailureDefinitionId` GUID);
+- an action: `overrideResult:<code>`, `deleteWarning`, or `resolve:<FailureResolutionType>`;
+- whether to log it.
+
+Never delete all warnings unconditionally. Matching on a window title alone is forbidden.
+
+**Unknown messages.** If a mechanism or identifier is ambiguous, treat the message as unknown. For an unknown message the add-in:
+
+- takes no action;
+- logs the `DialogId` or `FailureDefinitionId` GUID, the severity, the message text and the context, in a form that can be copied into the rules file;
+- emits `AwaitingUser`, and the Launcher shows «Ожидает ответа пользователя».
+
+Other sessions continue. After the user answers, the current operation continues, or the model is `Пропускается` if the user cancelled the open (`OperationCanceledException`).
+
+**Save errors.** The add-in reports a save error as «Пропускается: <имя модели> — ошибка сохранения: <причина>», leaves the unsaved document open and continues with the session's next model. An unsaved document is never closed automatically.
+
+**End of queue.** When a session's queue ends, its rule handlers are unregistered.
+
+**Forbidden.** Global `SendKeys`, coordinate clicks, unscoped window enumeration. If a required message cannot be handled through the API, document the limitation and evaluate options before choosing an implementation.
 
 ### Logs and progress (ТЗ section 10)
 
@@ -217,6 +321,28 @@ Build a minimal diagnostic add-in and verify the following on one model:
 
 Then open two models sequentially in one process and leave both open. Capture the identifiers and available actions of the three known messages. Check how the queue interacts with a manual answer to an unknown message and with a failed save of an already open document. Check two models linked to each other with all worksets open.
 
+Must-verify list. Every item gets a recorded answer in `docs/revit-api-findings.md`.
+
+- Every API identifier in "Execution inside Revit", "Model operations" and "Messages and errors" compiles against the 25.1.0.44 assemblies.
+- An `ExternalEvent` raised from `ApplicationInitialized` executes on a fresh Revit at the Home screen without user input. Record what `Raise()` returns.
+- `CreateNewLocal`:
+  - which exception it throws for an existing target;
+  - whether it creates a missing folder;
+  - whether the local's central path is the RSN model, and that synchronising a test change reaches the test central;
+  - whether `RSN.ini` must list the host.
+- Whether `Save` on an unmodified local writes, and whether Audit marks the document as modified.
+- Detach:
+  - the open from RSN works with `detachAndPrompt: false` and no prompt;
+  - `CloseAllWorksets` is honoured;
+  - after `SaveAs` the open document is the new central;
+  - `OpenWorksetsDefault` is stored as `AllEditable` or `AllWorksets`.
+- Open-time failures reach `FailuresProcessing` for documents opened inside an `ExternalEvent`.
+- The real `FailureDefinitionId`, severity and resolution caption of the dimension-reference message, and the resolution type behind «Удаление опорных объектов».
+- `TaskDialog_Unresolved_References` and the code `1002` in the Russian UI, checked through a journal of a manual open with a missing link.
+- Whether the coordination-review warning arrives only as a failure, and that `DeleteWarning` suppresses it.
+- What `Dialog_Revit_DocWarnDialog` does in practice.
+- The actual values of `VersionNumber`, `SubVersionNumber` and `VersionBuild`, and what `Application.Username` returns when signed in with an Autodesk ID.
+
 Parallel proof of concept: a throwaway launcher starts two, then three, Revit processes, each with its own manifest and two models. Verify:
 
 - the environment-variable handoff reaches the add-in;
@@ -227,7 +353,7 @@ Parallel proof of concept: a throwaway launcher starts two, then three, Revit pr
 - the unsigned add-in prompt and its «Всегда загружать» answer behave correctly across processes;
 - the effect of `/nosplash` and `/language RUS`;
 - the last-closing process rewriting `Revit.ini` (recent files and options) is noted;
-- server and Accelerator load during concurrent `CreateNewLocal` calls;
+- server and Accelerator load during concurrent `CreateNewLocal` calls, and how often `CentralModelContentionException` occurs;
 - peak working set and private bytes per process are measured for an empty Revit, then for the largest test model with all user worksets closed and with all open. Autodesk's rule of thumb is about 20 times the compacted central size, with 16 GB recommended.
 
 Result: a working prototype and `docs/revit-api-findings.md` with real logs, the chosen calls and identifiers, and the stagger decision. An unconfirmed operation does not close a risk. UI or packaging work is no substitute for this stage.
@@ -271,7 +397,7 @@ Prepare a per-user add-in installation for Revit 2025, the launcher `.bat`, exam
 
 - Set `AllowLoadIntoExistingSession` to false in the manifest, so installing does not inject the add-in into Revit sessions that are already running. Confirm the exact tag spelling and value on 25.1: the developer guide and the API remarks spell it differently.
 - Install and uninstall only while no Revit 2025 process is running; loaded assemblies are locked.
-- Sign the add-in if possible. Otherwise the instructions must include the one-time «Всегда загружать» answer and keep the install path and `AddInId` stable, so that the answer stays valid.
+- The organisation has no code-signing certificate **[Owner, decision 27]**. The add-in ships unsigned. The installation instructions therefore include one manual Revit 2025 start after installation, in which the user answers «Всегда загружать». The install path and `AddInId` stay stable across versions so that the answer remains valid. The Launcher's prerequisites text repeats this.
 
 Result: a versioned release folder or archive with source, build, installation and user instructions (the user guide in Russian), with dependencies and limitations stated precisely.
 

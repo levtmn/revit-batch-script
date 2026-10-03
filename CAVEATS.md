@@ -32,7 +32,7 @@ The official Revit 2025 API guide demonstrates creating a local from a Revit Ser
 
 ## Known implementation risks
 
-1. The three screenshots do not provide reliable Revit API `DialogId` or `FailureDefinitionId` values. Obtain actual identifiers on Revit 2025.1 with test models. A message may be exposed through `DialogBoxShowing`, `FailuresProcessing`, or neither.
+1. The three screenshots do not provide reliable Revit API `DialogId` or `FailureDefinitionId` values. Desk research gives the candidates `DimensionReferencesInvalid`, `TaskDialog_Unresolved_References`/`1002` and `LinkInstanceNeedsReconcile` (see `PLAN.md`), but they are unconfirmed. Obtain actual identifiers on Revit 2025.1 with test models and the Russian UI. A message may be exposed through `DialogBoxShowing`, `FailuresProcessing`, or neither. Never answer `Dialog_Revit_DocWarnDialog` automatically: it reportedly cancels the open.
 2. `OpenAndActivateDocument` and related calls have API-context restrictions. Validate the event strategy on build 25.1.0.44. The intended pattern is a sequential `ExternalEvent` state machine with no open transaction or transaction group during document activation.
 3. REST examples for Revit Server found in older documentation contain obsolete service versions and recursive traversal. Examples: the ADN RevitServerViewer sample uses the unversioned 2012 URL, hard-coded header values and recursion from `|`, and community clients copied it. Implement only the endpoint and per-folder behavior confirmed on the deployed server. The REST service runs in IIS on the Revit Server Host over HTTP (port 80). Model traffic uses net.tcp (port 808) and may go through an Accelerator. REST can therefore be unreachable, use different authentication, or be blocked even when `RSN://` works. This is why the "continue without the check" option exists.
 4. Revit 2025 uses .NET 8. Do not load assemblies built for an incompatible Revit version or copy Autodesk API DLLs into the product as if they were redistributable dependencies.
@@ -49,7 +49,7 @@ The official Revit 2025 API guide demonstrates creating a local from a Revit Ser
 11. The Revit username is unknown before launch. The summary shows a placeholder and the add-in resolves the name. If Revit returns an empty name, the Windows username is used, but only in the filename.
 12. Closing the Launcher window does not stop sessions. Per-session result files are therefore the source of truth, and the combined summary exists only if the Launcher stays open until the end.
 13. Paths longer than about 260 characters may not be supported by Revit's save routines. Check the generated paths before launch and confirm the real limit in Stage 1.
-14. An unsigned add-in triggers Revit's modal security prompt before the add-in loads, so the add-in cannot handle it. In a parallel launch every process would block on it. Sign the add-in, or have the user answer «Всегда загружать» once in an interactive start and keep the install path and `AddInId` stable.
+14. An unsigned add-in triggers Revit's modal security prompt before the add-in loads, so the add-in cannot handle it. In a parallel launch every process would block on it. There is no code-signing certificate (decision 27), so the user answers «Всегда загружать» once in an interactive start. A changed install path or `AddInId` brings the prompt back, so keep both stable.
 15. A new `.addin` manifest is loaded automatically into Revit sessions that are already running unless `AllowLoadIntoExistingSession` is false. The spelling and value need confirming on 25.1. Install and uninstall only while no Revit 2025 is running, because loaded DLLs are locked.
 16. REST pitfalls:
     - 404 is overloaded: it covers a wrong service year, an unknown endpoint and IIS request-filtering rejections, as well as a missing folder.
@@ -60,6 +60,10 @@ The official Revit 2025 API guide demonstrates creating a local from a Revit Ser
     The plan's pre-check algorithm addresses each point; Stage 0 must confirm them.
 17. Revit 2025 help: two active locals of the same central must never be edited under the same username. The duplicate check prevents this within a run, but not against a Revit session the user opened manually. The user guide must warn about it. Per-user link overrides such as "Unload For Me" in the central apply to the BIM manager's locals; that is normal Revit behaviour.
 18. Revit can show a dialog when memory approaches the operating-system limit. In a batch session the queue treats it as an unknown dialog and pauses that session.
+19. `OpenOptions.IgnoreExtensibleStorageSchemaConflict = true` erases extensible-storage data and must never be set. `DetachFromCentralOption.ClearTransmittedSaveAsNewCentral` resaves in place and must never be used. `WorksharingSaveAsOptions.ClearTransmitted = true` throws on a non-transmitted model.
+20. It is undocumented which string `Application.VersionBuild` returns on 25.1.0.44. Do not hard-code a comparison before Stage 1; the Launcher checks the `Revit.exe` file version instead.
+21. `CentralModelContentionException` can occur when parallel sessions or other users access the same server. The plan uses a bounded retry; an unbounded retry would hang a session.
+22. In local mode `Document.Save` fails with `CentralModelException` if the Revit username changes between creating the local and saving it. Signing in or out of the Autodesk account during a run can cause this.
 
 ## Internal usage rules
 

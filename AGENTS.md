@@ -18,7 +18,8 @@ No production implementation is present. The repository contains the customer's 
 | `PLAN.md` | Architecture and work sequence for coding agents | English |
 | `AGENTS.md` (this file) | Context, decision history, handoff rules | English |
 | `CAVEATS.md` | Internal caveats and technical risks | English |
-| `docs/` | Findings recorded during implementation (`environment.md`, `revit-api-findings.md`, …) | English |
+| `docs/desk-research-v1.1.md` | Desk research (REST API, parallel processes, Revit API identifiers) with sources and confidence. Unverified candidates, not findings | English |
+| `docs/` (other files) | Findings recorded during implementation (`environment.md`, `revit-api-findings.md`, …) | English |
 | `examples/` | Example list files; parser and acceptance fixtures | Data (comments in Russian) |
 | `Скрипт для открытия файлов.docx` | Customer answers and screenshots (historical input) | Russian |
 | `Скрипт для открытия файлов_Изменение выбора файлов.docx` | Customer change request of October 2026 (historical input) | Russian |
@@ -67,6 +68,8 @@ Source tags: **[CR]** the customer change request DOCX; **[Owner]** an explicit 
 23. **[Owner]** The documentation language rule is the one under "Document map" above.
 24. **[Default]** An unknown dialog pauses only the session it appears in; other sessions continue. The Launcher shows that session as «Ожидает ответа пользователя». Console progress lines are prefixed `[Сеанс N]`.
 25. **[Default]** The message rules live in a data file and unknown messages are logged with their identifiers, so new rules can be added without code changes. This serves the customer's note that new warnings will appear and must be added later.
+26. **[Owner]** In detach mode the new central's default open-worksets setting (`WorksharingSaveAsOptions.OpenWorksetsDefault`) follows the run's choice: `[1] «Редактируемые»` → `AllEditable`, `[2] «Все»` → `AllWorksets`. The API default `AskUserToSpecify` is not used.
+27. **[Owner]** The organisation has no code-signing certificate. The add-in ships unsigned. The installation instructions include one manual Revit 2025 start, in which the user answers «Всегда загружать». The install path and `AddInId` must stay stable across versions.
 
 Plan-level design choices (not user requirements, revisable after Stage 1 findings): staggered process start; file-based handoff (manifest + JSONL events); per-session result files; the Launcher being closable without stopping sessions.
 
