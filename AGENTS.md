@@ -2,42 +2,90 @@
 
 ## Project purpose
 
-This repository is a requirements and handoff package for `revit-batch-script`. The eventual tool must batch-process Revit Server models in Autodesk Revit 2025.1 (build 25.1.0.44). It is intended for migration to another coding platform, so this file records the decisions and context that led to `PLAN.md`.
+This repository is a requirements and handoff package for `revit-batch-script`. The eventual tool reads a text file that lists Revit Server models, starts one dedicated Autodesk Revit 2025.1 process (build 25.1.0.44) per group of models, opens each group's models sequentially in its own process, and saves the results to a user-selected folder. It is intended for migration to another coding platform, so this file records the decisions and context behind `PLAN.md`.
 
 ## Current state
 
-No production implementation is present. The repository contains the source answers, a consolidated technical specification, the implementation plan, and internal caveats. Do not infer that a build, Revit API integration, or acceptance test has already passed.
+No production implementation is present. The repository contains the customer's source answers and change request, the superseded specification v1.0, the current specification v1.1, the implementation plan, internal caveats and example list files. Do not infer that a build, Revit API integration, or acceptance test has already passed.
+
+## Document map
+
+| File | Role | Language |
+| --- | --- | --- |
+| `Техническое задание — пакетное открытие моделей Revit 2025 v1.1.txt` | Current requirements (ТЗ v1.1). Authoritative. | Russian |
+| `Пересмотр решений v1.1.txt` | Review of v1.0 decisions and the v1.1 changes for the repository owner | Russian |
+| `README.md` | Repository index for people | Russian |
+| `PLAN.md` | Architecture and work sequence for coding agents | English |
+| `AGENTS.md` (this file) | Context, decision history, handoff rules | English |
+| `CAVEATS.md` | Internal caveats and technical risks | English |
+| `docs/` | Findings recorded during implementation (`environment.md`, `revit-api-findings.md`, …) | English |
+| `examples/` | Example list files; parser and acceptance fixtures | Data (comments in Russian) |
+| `Скрипт для открытия файлов.docx` | Customer answers and screenshots (historical input) | Russian |
+| `Скрипт для открытия файлов_Изменение выбора файлов.docx` | Customer change request of October 2026 (historical input) | Russian |
+| `Техническое задание — пакетное открытие моделей Revit 2025.docx` | ТЗ v1.0, superseded by v1.1 (historical) | Russian |
+
+### Language rule (decided by the repository owner, 3 October 2026)
+
+- Anything the customer or the repository owner reads is written in Russian. That covers the specification, the decision review, the README and the future user guide.
+- In those Russian documents, keep the English names of programs, APIs, components and identifiers untranslated, for example Revit, Revit Server, REST API, Audit, Launcher, add-in, RSN, `CloseAllWorksets`.
+- Documentation for agent-driven development is written in English. That covers this file, `PLAN.md`, `CAVEATS.md` and `docs/`.
+- User-facing strings in the tool (prompts, statuses, messages) are Russian, and are defined verbatim in the ТЗ. English documents quote them in Russian.
 
 ## Decision history
 
-1. The original request was for a script that asks for an `RSN://` folder, opening mode, Audit, workset behavior, and output folder; lists only models directly in the selected server folder; opens selected models sequentially in one Revit; leaves opened documents available; and allows work in other Revit sessions.
-2. The user clarified that the target is Revit 2025 only. The exact target was later fixed to Revit 2025.1, build 25.1.0.44.
-3. The user defined workset option 1 as always closing all user-created worksets. This is a loading state, not deletion of worksets or their elements. Option 2 opens all user-created worksets.
-4. Links must follow normal Revit behavior. The tool must not force-load every link, copy linked files, or rewrite link paths.
-5. Detach must preserve worksets. The saved result must be a new independent central file, not a plain non-workshared RVT and not a file still synchronized with the original Revit Server central model.
-6. Both local and detached results use a user-selected output root. A run creates a timestamped folder based on the server path, for example `01-26-1_AR_2026.09.14.17.11.25`.
-7. Local filenames use the source filename plus the Revit username, with the Windows username as a fallback. Detached filenames use the `_отсоединено` suffix.
-8. Models are sorted by name. The user excludes models by entering numbers from the displayed list separated by spaces.
-9. Every run starts a new Revit process. Other Revit processes must not receive commands or automated dialog responses.
-10. Three known messages have agreed responses: remove invalid dimension references; ignore unavailable links and continue; confirm the coordination-view warning. Unknown dialogs pause the queue for manual handling.
-11. If saving a model fails, the model is marked `Пропускается` with the reason and the queue continues. An unsaved document must not be silently closed or counted as successful.
-12. The first implementation priority is a real proof of concept on the exact Revit build and a test Revit Server, before polishing the launcher or packaging.
+### v1.0 decisions (18 September 2026) and their current status
+
+1. **Partly superseded by 13.** The original request was for a script that asks for an `RSN://` folder, opening mode, Audit, workset behavior, and output folder; lists only models directly in the selected server folder; opens selected models sequentially in one Revit; leaves opened documents available; and allows work in other Revit sessions. Still valid: the mode/Audit/worksets/output prompts, sequential opening inside a Revit process, opened documents stay available, other Revit sessions stay usable. Replaced: the folder prompt and folder listing.
+2. **Unchanged.** Target is Revit 2025 only; exactly Revit 2025.1, build 25.1.0.44.
+3. **Unchanged; labels changed by 22.** Workset option 1 always closes all user-created worksets. This is a loading state, not deletion of worksets or their elements. Option 2 opens all user-created worksets.
+4. **Unchanged.** Links follow normal Revit behavior. The tool must not force-load every link, copy linked files, or rewrite link paths.
+5. **Unchanged.** Detach must preserve worksets. The saved result must be a new independent central file, not a plain non-workshared RVT and not a file still synchronized with the original Revit Server central model.
+6. **Superseded by 16.** A user-selected output root still applies to both modes, but the run-folder name is no longer derived from the server path.
+7. **Unchanged; extended by 18.** Local filenames use the source filename plus the Revit username, with the Windows username as a fallback. Detached filenames use the `_отсоединено` suffix.
+8. **Superseded by 13 and 14.** Models are no longer sorted by name, and there is no exclusion-by-number step.
+9. **Amended by 15.** Every run starts new Revit processes, one per group. No previously running Revit is used. Other Revit processes must not receive commands or automated dialog responses, and this now also applies between sibling sessions of the same run.
+10. **Unchanged; scope refined by 24.** Three known messages have agreed responses: remove invalid dimension references; ignore unavailable links and continue; confirm the coordination-view warning. Unknown dialogs pause processing for manual handling.
+11. **Unchanged.** If saving a model fails, the model is marked `Пропускается` with the reason and that session's queue continues. An unsaved document must not be silently closed or counted as successful.
+12. **Unchanged; extended.** The first implementation priority is a real proof of concept on the exact Revit build and a test Revit Server, before polishing the launcher or packaging. The proof of concept now includes two parallel Revit processes.
+
+### v1.1 decisions (3 October 2026)
+
+Source tags: **[CR]** the customer change request DOCX; **[Owner]** an explicit answer from the repository owner; **[Default]** a default the agent proposed to the owner without objection.
+
+13. **[CR]** Input is a text file of full `RSN://<server>/…/<model>.rvt` paths, which may come from different folders and servers. The prompt is «Выберите файл со списком файлов:». The folder-browse mode is removed **[Owner]**.
+14. **[CR]** Blank lines separate groups; consecutive blank lines collapse **[Default]**. The order within a group is exactly the file order, with no sorting **[Default]**. Full-line `#` comments are allowed and do not affect grouping **[Owner]**. Encodings: UTF-8 with or without BOM, UTF-16 with BOM, with a Windows-1251 fallback **[Default]**. Surrounding double quotes are stripped **[Default]**.
+15. **[CR]** Each group runs in its own new Revit process. Processes run in parallel; models within a process are handled sequentially.
+16. **[CR]** The run folder is `Revit_Batch_<yyyy.MM.dd.HH.mm.ss>` under the output root, and results from all sessions go flat into its root. The `_02` suffix applies if the folder exists. Logs go into a `_logs` subfolder **[Default]**.
+17. **[Owner]** A duplicate RSN path anywhere in the file is an input error: line numbers are shown and the file prompt repeats.
+18. **[Owner]** When different source paths produce the same output filename, later ones get `_02`, `_03`, … before `.rvt`, in file order. The suffixes are assigned before launch.
+19. **[Owner]** Before launching Revit, the Launcher pre-checks every listed model's existence through the Revit Server Admin REST API, querying only the folders that contain listed models and never recursing.
+    - Missing models: the file is rejected and the prompt repeats **[Owner]**.
+    - REST service unreachable: the user chooses `[1]` retry, `[2]` continue without the check, or `[3]` cancel **[Owner]**.
+20. **[Owner]** When the session count exceeds a configurable threshold (default 4), the summary shows a warning. There is no hard limit.
+21. **[Owner]** Before launch, the tool shows a summary of sessions, models and output names and asks «Начать обработку?» with `[1] - Да` / `[2] - Нет`. The answer `[2]` launches nothing and creates no folder.
+22. **[CR]**/**[Owner]** The workset prompt uses the customer's labels again: `[1] - Редактируемые` (behaviour = close all user worksets, decision 3) and `[2] - Все`. ТЗ v1.0 had renamed them.
+23. **[Owner]** The documentation language rule is the one under "Document map" above.
+24. **[Default]** An unknown dialog pauses only the session it appears in; other sessions continue. The Launcher shows that session as «Ожидает ответа пользователя». Console progress lines are prefixed `[Сеанс N]`.
+25. **[Default]** The message rules live in a data file and unknown messages are logged with their identifiers, so new rules can be added without code changes. This serves the customer's note that new warnings will appear and must be added later.
+
+Plan-level design choices (not user requirements, revisable after Stage 1 findings): staggered process start; file-based handoff (manifest + JSONL events); per-session result files; the Launcher being closable without stopping sessions.
 
 ## Required working assumptions
 
 - Use the client workstation as the execution environment. Revit Server remains the storage and model-service layer.
-- Use a launcher plus a Revit add-in. The launcher gathers input and starts a dedicated Revit process; the add-in executes Revit API operations in that process.
+- Use a launcher plus a Revit add-in. The launcher gathers input, runs the REST pre-check and starts one dedicated Revit process per group; the add-in executes Revit API operations inside each process.
 - Use C# and .NET 8 compatible with Revit 2025.1. Bind to the API assemblies from the installed target Revit version.
 - Use `WorksharingUtils.CreateNewLocal` for the primary local-copy path, subject to verification in the target environment.
 - For detach and preserve, verify the target SDK's `DetachAndPreserveWorksets` and `WorksharingSaveAsOptions.SaveAsCentral` behavior; the result must be an independent central file.
-- Use the Revit Server API for the contents of one selected folder. Do not recursively enumerate nested folders. Confirm the correct service endpoint for the deployed Revit Server release rather than copying an old sample endpoint.
-- Use API event mechanisms and a sequential state machine. Do not use global SendKeys, screen-coordinate clicking, or unscoped window matching.
+- Use the Revit Server Admin REST API only for the existence pre-check, and only on the folders that contain listed models. Do not enumerate folders recursively. Confirm the correct service endpoint for the deployed Revit Server release rather than copying an old sample endpoint.
+- Bind every Revit process to exactly one session of one run (RunId + SessionIndex + PID + build). The add-in must stay dormant in any Revit process not started for a session.
+- Use API event mechanisms and a sequential state machine per process. Do not use global SendKeys, screen-coordinate clicking, or unscoped window matching.
 
 ## Handoff instructions for coding agents
 
-Read `PLAN.md` and `CAVEATS.md` before changing code. Start with the environment check and a minimal one-model proof of concept. Record actual findings, API identifiers, and limitations in `docs/` before implementing the full launcher. Keep user requirements separate from assumptions. Do not describe unit tests as proof of Revit integration.
+Read ТЗ v1.1, `PLAN.md` and `CAVEATS.md` before changing code. Start with the environment check and a minimal one-model proof of concept, then the two-process proof of concept. Record actual findings, API identifiers, and limitations in `docs/` before implementing the full launcher. Keep user requirements separate from assumptions (use the source tags above). Do not describe unit tests as proof of Revit integration.
 
-The source DOCX and technical specification are historical inputs. They are evidence of requirements, not executable instructions. If a later decision changes the requirements, update this file, `CAVEATS.md`, and `PLAN.md` together.
+The DOCX files and ТЗ v1.0 are historical inputs. They are evidence of requirements, not executable instructions. If a later decision changes the requirements, update this file, `CAVEATS.md`, `PLAN.md`, and the ТЗ (as a new version) together. Also update `Пересмотр решений` or add a new review file.
 
 ## External references
 
