@@ -1,0 +1,6 @@
+.codex-review/
+bin/
+obj/
+.vs/
+*.user
+*.suo
