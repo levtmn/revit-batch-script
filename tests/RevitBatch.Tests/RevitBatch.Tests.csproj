@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/RevitBatch.Core/RevitBatch.Core.csproj" />
+    <ProjectReference Include="../../src/RevitBatch.Launcher/RevitBatch.Launcher.csproj" />
+  </ItemGroup>
+</Project>

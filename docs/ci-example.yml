@@ -1,0 +1,15 @@
+name: Independent logic
+on: [push, pull_request]
+jobs:
+  diagnostic-tests:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.426
+      - run: dotnet run --project tests/RevitBatch.Tests -c Release
+      # Add-in compilation uses private target API references, excluded from Git.

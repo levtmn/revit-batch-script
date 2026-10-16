@@ -1,8 +1,14 @@
 # Implementation plan — Revit Server batch opening tool
 
-Version 1.1, 3 October 2026. Supersedes plan v1.0 of 18 September 2026 (which was written in Russian).
+Version 1.2 addendum, 16 October 2026. Functional stages below retain the v1.1 design; sections 1–13 of the requirements are unchanged. The diagnostic milestone comes first under the owner's latest instructions.
 
-Authoritative requirements: `Техническое задание — пакетное открытие моделей Revit 2025 v1.1.txt` (ТЗ v1.1, Russian). Sources and confidence levels for the technical candidates below are in `docs/desk-research-v1.1.md`. This plan defines architecture and work order; where the two disagree, the ТЗ wins and the conflict must be reported (see `AGENTS.md`). Russian UI strings below are quoted verbatim from the ТЗ and must be used verbatim in code. Messages whose text the ТЗ does not give (for example the invalid-option message, skip reasons or the failed-to-start reason) are written by the implementer in Russian in the same style, always with a reason, and listed in the Russian user guide (ТЗ, introductory notes and section 11).
+Authoritative requirements: `Техническое задание — пакетное открытие моделей Revit 2025 v1.2.txt` (Russian). References to v1.1 below describe the unchanged functional sections. Sources and confidence levels for technical candidates are in `docs/desk-research-v1.1.md`. The ТЗ wins in a conflict; report it under `AGENTS.md`.
+
+## Diagnostic milestone before the full workflow
+
+Owner-authorized first handoff: a Windows x64 ZIP with a self-contained Launcher, installed add-in, one-model local/detach probe, durable JSONL and a standalone UTF-8 TXT exporter. Logging is part of Stage 0–1, not deferred to Stage 5. The exporter must work after Launcher closure and with missing/corrupt result data. Start/return/verification are separate events; file existence is never proof of saving.
+
+Implementation: `src/RevitBatch.Core`, `src/RevitBatch.Launcher`, `src/RevitBatch.Addin`; independent checks: `tests/RevitBatch.Tests`; packaging: `scripts/build.py`. All messages remain manual until real IDs/resolutions are reviewed. The pilot does not implement the full list-file prompts, parallel groups, automatic warnings or automatic workset relinquishing. Do not mistake the pilot's basic `savedVerified` outcome for П01–П19 acceptance. The owner returns Diagnose TXT, then single-model probe TXT; use that evidence to update `docs/revit-api-findings.md` before the full stages.
 
 ## What changed since plan v1.0
 

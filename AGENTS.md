@@ -6,13 +6,16 @@ This repository is a requirements and handoff package for `revit-batch-script`. 
 
 ## Current state
 
-No production implementation is present. The repository contains the customer's source answers and change request, the superseded specification v1.0, the current specification v1.1, the implementation plan, internal caveats and example list files. Do not infer that a build, Revit API integration, or acceptance test has already passed.
+A diagnostic pilot (0.1.0) now implements environment collection, a single-model Revit probe, and independent TXT export. The full batch workflow is not implemented. Current requirements are v1.2 (v1.1 sections 1–13 plus the owner-authorized diagnostic milestone in section 14). Independent tests and compilation can be verified here; runtime Revit/Server checks and П01–П19 require the owner's workstation. See `docs/environment.md`, `docs/revit-api-findings.md`, and `ИНСТРУКЦИЯ диагностика.txt`.
 
 ## Document map
 
 | File | Role | Language |
 | --- | --- | --- |
-| `Техническое задание — пакетное открытие моделей Revit 2025 v1.1.txt` | Current requirements (ТЗ v1.1). Authoritative. | Russian |
+| `Техническое задание — пакетное открытие моделей Revit 2025 v1.2.txt` | Current requirements, including the diagnostic milestone. Authoritative. | Russian |
+| `Техническое задание — пакетное открытие моделей Revit 2025 v1.1.txt` | Previous requirements, preserved as history. | Russian |
+| `Пересмотр решений v1.2.txt` | Diagnostic milestone and owner answers of 16 October 2026. | Russian |
+| `ИНСТРУКЦИЯ диагностика.txt` | Installation, tests, TXT return and limitations of the pilot. | Russian |
 | `Пересмотр решений v1.1.txt` | Review of v1.0 decisions and the v1.1 changes for the repository owner | Russian |
 | `README.md` | Repository index for people | Russian |
 | `PLAN.md` | Architecture and work sequence for coding agents | English |
@@ -87,6 +90,18 @@ Source tags: **[CR]** the customer change request DOCX; **[Owner]** an explicit 
 Plan-level design choices (not user requirements, revisable after Stage 1 findings): file-based handoff (manifest + JSONL events); per-session result file format; staggered start as such (ТЗ section 8 allows it but does not require it; if it is kept, decision 30 applies). The Launcher being closable without stopping sessions, with per-session logs and result files in `_logs`, is a ТЗ v1.1 requirement (section 8, tested by П18), so changing it requires a new ТЗ version.
 
 ## Required working assumptions
+
+### Owner answers of 16 October 2026
+
+37. [Owner] First handoff is a diagnostic ZIP, followed by owner-run tests and TXT return before the full batch workflow.
+38. [Owner] The workstation is in a different network accessible only to the owner; it has internet egress. This is not an air-gapped deployment. Manual ZIP/TXT transfer is the initial workflow; no upload service is needed.
+39. [Owner] Windows build 19045.6456; Russian Revit 2021 (21.1.21.45) and 2025 (reported 25.1.044); 32 GB RAM. Revit 2021 remains out of implementation scope. Supplied 2025 RevitAPI/RevitAPIUI file versions are verified as 25.1.0.44.
+40. [Owner] Server names: `revit`, `revit.vertikal.local`, `192.168.0.99`. Host vs Accelerator roles, REST endpoint/authentication, and runtime reachability remain unverified. A UNC name is not an RSN model path.
+41. [Owner] Users have local admin rights and can answer UAC prompts; normal per-user installation should not elevate. Source DLL archives are private compile inputs outside Git and release ZIPs.
+42. [Owner] Full paths, names and journal information may be returned in diagnostic TXT with no size restriction; credentials and session tokens are still excluded. GitHub delivery uses a `codex/` branch, draft PR and downloadable ZIP.
+43. [Owner] Test models are available. The change-request DOCX contains the production example; dedicated `RSN://revit/Test/...` fixture paths are listed in the consolidated specification. The pilot defaults to a dedicated test path and never automatically opens the production example.
+
+The diagnostic pilot intentionally keeps every dialog manual, uses one model/session and records workset ownership without automatic relinquishing. Its success means API return and basic postconditions, not acceptance or complete validation of detach semantics. Do not add a full UI, parallel jobs or warning automation until the owner's probe evidence has been reviewed. See the new specification section 14.
 
 - Use the client workstation as the execution environment. Revit Server remains the storage and model-service layer.
 - Use a launcher plus a Revit add-in. The launcher gathers input, runs the REST pre-check and starts one dedicated Revit process per group; the add-in executes Revit API operations inside each process.

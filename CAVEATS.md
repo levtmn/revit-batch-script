@@ -1,6 +1,12 @@
 # Caveats and internal usage notes
 
-This document is for maintainers, coding agents, and migration work. It is deliberately more explicit than the user-facing technical specification (ТЗ v1.1).
+This document is for maintainers, coding agents, and migration work. It is deliberately more explicit than the user-facing technical specification (ТЗ v1.2).
+
+## Diagnostic pilot status (16 October 2026)
+
+The 0.1.0 pilot is the owner's first test handoff, not the full implementation described below. It compiles against privately supplied 25.1.0.44 API DLLs, which must never be committed or redistributed. Actual Revit execution has not been verified here. Every dialog is manual; no automatic failure resolution, ownership relinquishing, parallel queue or production fixture opening is implemented. Basic save/central-path verification does not prove closed-workset element preservation or default loading after reopen.
+
+Launcher closure leaves the child process independent. Export can run separately with absent result files, partial JSONL and fallback events. Process liveness is checked by PID plus start time; no timer kills Revit. Hard/native crashes cannot be caught reliably; the report uses durable pre-call events and at most 2 MiB/1000 trailing lines of the session's journal. The pilot does not collect Windows Event Log or dumps. Install/uninstall CMD and actual Windows console behaviour require the owner's workstation. CI remains an inactive example because the available PAT cannot create workflows. See `ИНСТРУКЦИЯ диагностика.txt`.
 
 ## What is known
 
