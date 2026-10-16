@@ -1,15 +1,37 @@
 # Revit Batch Script
 
-Planning and requirements archive for a Revit 2025.1 tool that opens and saves multiple Revit Server models in one dedicated Revit session.
+Архив требований и плана для инструмента на Autodesk Revit 2025.1 (сборка 25.1.0.44). Инструмент читает текстовый файл со списком моделей Revit Server, запускает для каждой группы моделей отдельный новый сеанс Revit, последовательно открывает в нём модели группы и сохраняет результат в общую папку на компьютере пользователя.
 
-This repository currently contains requirements and architecture material. It does not contain the implementation yet.
+Реализации в репозитории пока нет: здесь только требования, план разработки и сопутствующие материалы.
 
-## Contents
+## Содержимое
 
-- [PLAN.md](PLAN.md) — implementation plan for a future Codex or other coding agent.
-- [AGENTS.md](AGENTS.md) — project context, decisions, and handoff notes.
-- [CAVEATS.md](CAVEATS.md) — internal-use caveats and known technical risks.
-- `Скрипт для открытия файлов.docx` — the user's answers to the clarification questions.
-- `Техническое задание — пакетное открытие моделей Revit 2025.docx` — the consolidated technical specification.
+Действующие требования и решения (на русском):
 
-The target environment is Autodesk Revit 2025.1, build 25.1.0.44, connected to Revit Server. The recommended deployment is on a client workstation: a launcher starts a separate Revit process, and a Revit add-in performs API operations inside that process.
+- `Техническое задание — пакетное открытие моделей Revit 2025 v1.1.txt` — действующее ТЗ, версия 1.1.
+- `Пересмотр решений v1.1.txt` — что изменилось по сравнению с версией 1.0, статус каждого прежнего решения, найденные проблемы и оставшиеся открытые вопросы.
+
+Документация для разработки агентами (на английском):
+
+- [PLAN.md](PLAN.md) — план реализации для Codex или другого агента.
+- [AGENTS.md](AGENTS.md) — контекст проекта, история решений, правила передачи работы.
+- [CAVEATS.md](CAVEATS.md) — внутренние оговорки и технические риски.
+- `docs/desk-research-v1.1.md` — результаты исследования документации (REST API, параллельные процессы Revit, идентификаторы Revit API) с источниками; не проверены на Revit 2025.1.
+
+Данные:
+
+- `examples/` — примеры файла со списком моделей: пример заказчика (`Revit_Batch_customer-example.txt`), пример для приёмочных испытаний (`Revit_Batch_acceptance-test.txt`, ТЗ, раздел 12.2) и файлы для проверки разбора — `Revit_Batch_parser-edge-cases.txt` (допустимые граничные случаи) и `Revit_Batch_parser-errors.txt` (ошибочные строки). Комментарии в файлах на русском.
+
+Исходные материалы (история, не меняются):
+
+- `Скрипт для открытия файлов.docx` — ответы заказчика на уточняющие вопросы и снимки экрана.
+- `Скрипт для открытия файлов_Изменение выбора файлов.docx` — изменения заказчика: файл со списком моделей, параллельные сеансы, новое имя папки результатов.
+- `Техническое задание — пакетное открытие моделей Revit 2025.docx` — ТЗ версии 1.0, заменено версией 1.1.
+
+## Целевая среда
+
+Autodesk Revit 2025.1, сборка 25.1.0.44, подключённый к Revit Server. Инструмент работает на клиентском компьютере: Launcher (консольное приложение) собирает ввод, проверяет наличие моделей через Revit Server Admin REST API и запускает отдельные процессы Revit; add-in внутри каждого процесса выполняет операции через Revit API.
+
+## Языки документации
+
+Документы для заказчика и владельца репозитория пишутся на русском языке; английские названия программ, интерфейсов и компонентов (Revit, Revit Server, REST API, Audit, Launcher, add-in и т. п.) не переводятся. Документация для разработки агентами (`AGENTS.md`, `PLAN.md`, `CAVEATS.md`, `docs/`) пишется на английском языке.
