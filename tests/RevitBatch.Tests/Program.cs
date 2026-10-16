@@ -120,7 +120,7 @@ await Test("Output folder rejection records input and retries without creating m
     var writer = new EventWriter(dir, Guid.NewGuid().ToString("N"), "launcher");
     using var input = new StringReader($"\\\\server\\share\nrelative\n{missing}\n\"{valid}\"\n");
     using var console = new StringWriter();
-    Equal(valid, OutputFolderPrompt.Read(input, console, writer));
+    Equal(valid, OutputFolderPrompt.Read(input, console, writer, Path.Combine(dir, "profile")));
     var events = EventReader.Read(writer.PrimaryPath).Events;
     Equal(4, events.Count);
     Equal("networkPath", events[0].Data.GetProperty("reason").GetString());
@@ -131,6 +131,61 @@ await Test("Output folder rejection records input and retries without creating m
     Equal("outputFolderAccepted", events[3].Type);
     Check(!Directory.Exists(missing)); Equal(0, Directory.EnumerateFileSystemEntries(valid).Count());
     Check(console.ToString().Contains("Повторите ввод пути"));
+}));
+await Test("Output folder persists across launches and empty input accepts it", () => WithDirectory(dir =>
+{
+    var profile = Path.Combine(dir, "profile");
+    var target = Path.Combine(dir, "Папка с пробелом"); Directory.CreateDirectory(target);
+    var writer = new EventWriter(dir, Guid.NewGuid().ToString("N"), "launcher");
+    using var first = new StringReader('"' + target + "\"\n"); using var console = new StringWriter();
+    Equal(target, OutputFolderPrompt.Read(first, console, writer, profile));
+    Equal(target, Contract.ReadJson<OutputFolderPreferences>(Path.Combine(profile, "preferences.json")).OutputDirectory);
+    using var second = new StringReader("\n");
+    Equal(target, OutputFolderPrompt.Read(second, console, writer, profile));
+    Check(console.ToString().Contains("Последняя папка: " + target));
+    var events = EventReader.Read(writer.PrimaryPath).Events;
+    Check(events.Last(e => e.Type == "outputFolderAccepted").Data.GetProperty("usedPreviousPath").GetBoolean());
+    Equal("preferences", events.Last(e => e.Type == "outputFolderDefault").Data.GetProperty("source").GetString());
+}));
+await Test("Output folder migrates the newest accepted path from old logs without accepting rejected input", () => WithDirectory(dir =>
+{
+    var profile = Path.Combine(dir, "profile"); var history = Path.Combine(profile, "logs");
+    var first = new EventWriter(Path.Combine(history, "old", "_logs"), Guid.NewGuid().ToString("N"), "launcher");
+    first.Write("outputFolderAccepted", "outputFolder", new { normalizedPath = Path.Combine(dir, "old") });
+    var last = new EventWriter(Path.Combine(history, "new", "_logs"), Guid.NewGuid().ToString("N"), "launcher");
+    last.Write("outputFolderAccepted", "outputFolder", new { normalizedPath = dir });
+    last.Write("outputFolderRejected", "outputFolder", new { normalizedPath = Path.Combine(dir, "rejected") });
+    last.Write("outputFolderAccepted", "outputFolder", new[] { "invalid event data" });
+    last.Write("outputFolderAccepted", "outputFolder", new { normalizedPath = 123 });
+    // A damaged preferences file is recoverable from accepted history too.
+    File.WriteAllText(Path.Combine(profile, "preferences.json"), "{broken");
+    var writer = new EventWriter(dir, Guid.NewGuid().ToString("N"), "launcher");
+    using var input = new StringReader("\n"); using var console = new StringWriter();
+    Equal(dir, OutputFolderPrompt.Read(input, console, writer, profile));
+    var events = EventReader.Read(writer.PrimaryPath).Events;
+    Check(events.Any(e => e.Type == "outputFolderPreferenceReadFailed"));
+    Equal("history", events.Single(e => e.Type == "outputFolderDefault").Data.GetProperty("source").GetString());
+}));
+await Test("Remembered output is revalidated and invalid replacements do not overwrite it", () => WithDirectory(dir =>
+{
+    var profile = Path.Combine(dir, "profile"); var path = Path.Combine(profile, "preferences.json");
+    var missing = Path.Combine(dir, "deleted"); Contract.WriteJson(path, new OutputFolderPreferences(missing));
+    var writer = new EventWriter(dir, Guid.NewGuid().ToString("N"), "launcher");
+    using var invalid = new StringReader("\nrelative\n"); using var console = new StringWriter();
+    Throws<OperationCanceledException>(() => OutputFolderPrompt.Read(invalid, console, writer, profile));
+    Equal(missing, Contract.ReadJson<OutputFolderPreferences>(path).OutputDirectory); Check(!Directory.Exists(missing));
+    using var valid = new StringReader("\n" + dir + "\n");
+    Equal(dir, OutputFolderPrompt.Read(valid, console, writer, profile));
+    Equal(dir, Contract.ReadJson<OutputFolderPreferences>(path).OutputDirectory);
+}));
+await Test("Failure to save output preference does not abort a valid model output choice", () => WithDirectory(dir =>
+{
+    var profile = Path.Combine(dir, "profile"); Directory.CreateDirectory(Path.Combine(profile, "preferences.json"));
+    var writer = new EventWriter(dir, Guid.NewGuid().ToString("N"), "launcher");
+    using var input = new StringReader(dir + "\n"); using var console = new StringWriter();
+    Equal(dir, OutputFolderPrompt.Read(input, console, writer, profile));
+    Check(EventReader.Read(writer.PrimaryPath).Events.Any(e => e.Type == "outputFolderPreferenceWriteFailed"));
+    Check(console.ToString().Contains("Папка принята, но запомнить её не удалось"));
 }));
 await Test("CP1251 journal remains readable and raw bytes survive TXT export exactly", () => WithDirectory(dir =>
 {

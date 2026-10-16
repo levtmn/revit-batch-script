@@ -53,6 +53,7 @@ for path in (root / "deploy").iterdir():
         shutil.copy2(path, package / path.name)
 shutil.copy2(root / "ИНСТРУКЦИЯ диагностика.txt", package / "ИНСТРУКЦИЯ.txt")
 shutil.copy2(root / "АНАЛИЗ испытаний 2026-10-16.txt", package / "АНАЛИЗ испытаний.txt")
+shutil.copy2(root / "АНАЛИЗ испытаний 2026-10-16_2.txt", package / "АНАЛИЗ испытаний 2.txt")
 own_files = sorted(p for p in package.rglob("RevitBatch.*") if p.suffix in (".dll", ".exe"))
 info = dict(version="0.1.0", buildId=reference_info["buildId"], gitCommit=commit, dirty=dirty,
             builtUtc=dt.datetime.now(dt.timezone.utc).isoformat(), sdk=run(options.dotnet, "--version", capture=True).strip(),

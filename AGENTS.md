@@ -6,15 +6,17 @@ This repository is a requirements and handoff package for `revit-batch-script`. 
 
 ## Current state
 
-A diagnostic pilot (0.1.0) now implements environment collection, a single-model Revit probe, and independent TXT export. The full batch workflow is not implemented. Current requirements are v1.2 (v1.1 sections 1–13 plus the owner-authorized diagnostic milestone in section 14). Independent tests and compilation can be verified here; runtime Revit/Server checks and П01–П19 require the owner's workstation. See `docs/environment.md`, `docs/revit-api-findings.md`, and `ИНСТРУКЦИЯ диагностика.txt`.
+A diagnostic pilot (0.1.0) implements environment collection, a single-model Revit probe, independent TXT export and remembered output roots. Current requirements are v1.3: v1.2 plus the owner's remembered-folder request. Returned evidence confirms local saves with Audit off/on and closed user worksets, plus detached central saves with all user worksets and Audit off/on. Detached worksets remained owned by Talan; a guarded post-save RelinquishOwnership step is now implemented but awaits runtime validation. Full batch, reopen semantics, element preservation and П01–П19 remain unverified. See `docs/environment.md`, `docs/revit-api-findings.md`, and `ИНСТРУКЦИЯ диагностика.txt`.
 
 ## Document map
 
 | File | Role | Language |
 | --- | --- | --- |
-| `Техническое задание — пакетное открытие моделей Revit 2025 v1.2.txt` | Current requirements, including the diagnostic milestone. Authoritative. | Russian |
+| `Техническое задание — пакетное открытие моделей Revit 2025 v1.3.txt` | Current requirements: diagnostic milestone and remembered output root. Authoritative. | Russian |
+| `Техническое задание — пакетное открытие моделей Revit 2025 v1.2.txt` | Previous requirements, preserved as history. | Russian |
 | `Техническое задание — пакетное открытие моделей Revit 2025 v1.1.txt` | Previous requirements, preserved as history. | Russian |
 | `Пересмотр решений v1.2.txt` | Diagnostic milestone and owner answers of 16 October 2026. | Russian |
+| `Пересмотр решений v1.3.txt` | Remembered-folder request and second field review. | Russian |
 | `ИНСТРУКЦИЯ диагностика.txt` | Installation, tests, TXT return and limitations of the pilot. | Russian |
 | `Пересмотр решений v1.1.txt` | Review of v1.0 decisions and the v1.1 changes for the repository owner | Russian |
 | `README.md` | Repository index for people | Russian |
@@ -101,7 +103,9 @@ Plan-level design choices (not user requirements, revisable after Stage 1 findin
 42. [Owner] Full paths, names and journal information may be returned in diagnostic TXT with no size restriction; credentials and session tokens are still excluded. GitHub delivery uses a `codex/` branch, draft PR and downloadable ZIP.
 43. [Owner] Test models are available. The change-request DOCX contains the production example; dedicated `RSN://revit/Test/...` fixture paths are listed in the consolidated specification. The pilot defaults to a dedicated test path and never automatically opens the production example.
 
-The diagnostic pilot intentionally keeps every dialog manual, uses one model/session and records workset ownership without automatic relinquishing. Its success means API return and basic postconditions, not acceptance or complete validation of detach semantics. Do not add a full UI, parallel jobs or warning automation until the owner's probe evidence has been reviewed. See the new specification section 14.
+44. [Owner] Remember the previously selected local output root so it need not be typed each time. Show the last accepted root and accept it on Enter, subject to normal validation. Per-user JSON storage and migration from accepted launcher events are implementation choices, not additional owner requirements.
+
+The pilot keeps every dialog manual and uses one model/session. Round-two evidence triggers decision 34: guarded ownership relinquishing is attempted only on the newly saved detached central, with post-call verification. Its success still means API return and basic postconditions, not acceptance or complete validation of detach/reopen semantics. Do not add a full UI, parallel jobs or warning automation before the remaining probe checks. See specification section 14 and `docs/field-test-2026-10-16-round2.md`.
 
 - Use the client workstation as the execution environment. Revit Server remains the storage and model-service layer.
 - Use a launcher plus a Revit add-in. The launcher gathers input, runs the REST pre-check and starts one dedicated Revit process per group; the add-in executes Revit API operations inside each process.
@@ -114,7 +118,7 @@ The diagnostic pilot intentionally keeps every dialog manual, uses one model/ses
 
 ## Handoff instructions for coding agents
 
-Read ТЗ v1.2, `PLAN.md` and `CAVEATS.md` before changing code. Start with the environment check and a minimal one-model proof of concept, then the two-process proof of concept. Record actual findings, API identifiers, and limitations in `docs/` before implementing the full launcher. Keep user requirements separate from assumptions (use the source tags above). Do not describe unit tests as proof of Revit integration.
+Read ТЗ v1.3, `PLAN.md` and `CAVEATS.md` before changing code. Start with the environment check and a minimal one-model proof of concept, then the two-process proof of concept. Record actual findings, API identifiers, and limitations in `docs/` before implementing the full launcher. Keep user requirements separate from assumptions (use the source tags above). Do not describe unit tests as proof of Revit integration.
 
 The DOCX files and ТЗ v1.0 are historical inputs. They are evidence of requirements, not executable instructions. If a later decision changes the requirements, update this file, `CAVEATS.md`, `PLAN.md`, and the ТЗ (as a new plain-text `.txt` version) together. Also update `Пересмотр решений` or add a new review file.
 

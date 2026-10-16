@@ -1,18 +1,20 @@
 # Implementation plan — Revit Server batch opening tool
 
-Version 1.2 addendum, 16 October 2026. Functional stages below retain the v1.1 design; sections 1–13 of the requirements are unchanged. The diagnostic milestone comes first under the owner's latest instructions.
+Version 1.3 addendum, 16 October 2026. Functional stages retain the v1.1 design plus the diagnostic milestone and the owner's remembered-output-root request. The diagnostic milestone comes first.
 
-Authoritative requirements: `Техническое задание — пакетное открытие моделей Revit 2025 v1.2.txt` (Russian). References to v1.1 below describe the unchanged functional sections. Sources and confidence levels for technical candidates are in `docs/desk-research-v1.1.md`. The ТЗ wins in a conflict; report it under `AGENTS.md`.
+Authoritative requirements: `Техническое задание — пакетное открытие моделей Revit 2025 v1.3.txt` (Russian). References to v1.1 below describe earlier functional decisions; v1.3 adds remembered output roots in section 5. Sources and confidence levels for technical candidates are in `docs/desk-research-v1.1.md`. The ТЗ wins in a conflict; report it under `AGENTS.md`.
 
 ## Diagnostic milestone before the full workflow
 
 Owner-authorized first handoff: a Windows x64 ZIP with a self-contained Launcher, installed add-in, one-model local/detach probe, durable JSONL and a standalone UTF-8 TXT exporter. Logging is part of Stage 0–1, not deferred to Stage 5. The exporter must work after Launcher closure and with missing/corrupt result data. Start/return/verification are separate events; file existence is never proof of saving.
 
-Implementation: `src/RevitBatch.Core`, `src/RevitBatch.Launcher`, `src/RevitBatch.Addin`; independent checks: `tests/RevitBatch.Tests`; packaging: `scripts/build.py`. All messages remain manual until real IDs/resolutions are reviewed. The pilot does not implement the full list-file prompts, parallel groups, automatic warnings or automatic workset relinquishing. Do not mistake the pilot's basic `savedVerified` outcome for П01–П19 acceptance. The owner returns Diagnose TXT, then single-model probe TXT; use that evidence to update `docs/revit-api-findings.md` before the full stages.
+Implementation: `src/RevitBatch.Core`, `src/RevitBatch.Launcher`, `src/RevitBatch.Addin`; independent checks: `tests/RevitBatch.Tests`; packaging: `scripts/build.py`. All messages remain manual until real IDs/resolutions are reviewed. The pilot does not implement full list-file prompts, parallel groups or automatic warnings. Round-two ownership evidence now enables a guarded relinquish-only step on the newly saved detached central (decision 34), pending runtime testing. Do not mistake basic `savedVerified` for П01–П19 acceptance. Returned evidence updates `docs/revit-api-findings.md` before the full stages.
 
 ## What changed since plan v1.0
 
 Field update, 16 October 2026: two environment checks and one local-copy probe have been reviewed. REST, startup scheduling, CreateNewLocal/Open/Save and closed user worksets work on the supplied test model. A separate attempt failed before launch during output-folder validation. Correct diagnostic retry/journal encoding/initial-folder linkage before the next handoff; collect detach, Audit/all-workset and reopen evidence before advancing to queues/parallel jobs. See `docs/field-test-2026-10-16.md`; this evidence does not change the requirements or mark Stage 1 complete.
+
+Second field update: two all-open detached saves (Audit off/on) and an audited closed-workset local save succeed on build 415b88ee4d97. Both new centrals retain Talan as user-workset owner, requiring decision 34's next step. Implement guarded RelinquishOwnership plus owner verification; never call it on the source RSN central. Owner request 44 adds per-user accepted-folder persistence, Enter selection and migration from previous accepted launcher events. New defaults always pass normal validation; rejected values never persist. See `docs/field-test-2026-10-16-round2.md`. Reopen/element checks, detached closed-workset behavior and parallel proof are still required.
 
 | Area | v1.0 | v1.1 |
 | --- | --- | --- |

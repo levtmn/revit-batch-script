@@ -152,6 +152,19 @@ public sealed class DiagnosticApplication : IExternalApplication
                 if (doc.IsDetached || !SamePath(central, outputPath)) throw new InvalidOperationException("Независимый центральный путь результата не подтверждён.");
             }
             RecordDocument(doc, "afterSave");
+            if (manifest.Mode == "detach" && new FilteredWorksetCollector(doc).OfKind(WorksetKind.UserWorkset).Any(w => !string.IsNullOrEmpty(w.Owner)))
+            {
+                var central = doc.GetWorksharingCentralModelPath();
+                if (doc.IsDetached || central.ServerPath || !SamePath(ModelPathUtils.ConvertModelPathToUserVisiblePath(central), outputPath) || !SamePath(doc.PathName, outputPath))
+                    throw new InvalidOperationException("Освобождение владения разрешено только в новой центральной модели результата.");
+                if (doc.IsModified || doc.IsModifiable) throw new InvalidOperationException("Перед освобождением владения есть несохранённые изменения или открытая транзакция. Автоматическая синхронизация не выполняется.");
+                using var relinquish = new RelinquishOptions(true);
+                using var access = new TransactWithCentralOptions();
+                Call("RelinquishOwnership", () => WorksharingUtils.RelinquishOwnership(doc, relinquish, access));
+                RecordDocument(doc, "afterRelinquish");
+            }
+            if (manifest.Mode == "detach" && new FilteredWorksetCollector(doc).OfKind(WorksetKind.UserWorkset).Any(w => !string.IsNullOrEmpty(w.Owner)))
+                throw new InvalidOperationException("После сохранения и освобождения владения остались владельцы пользовательских рабочих наборов. Результат требует ручной проверки.");
             var target = new System.IO.FileInfo(outputPath);
             if (!target.Exists) throw new IOException("После сохранения файл результата отсутствует.");
             log.Write("modelVerified", "verification", new { outputPath, length = target.Exists ? target.Length : 0, target.LastWriteTimeUtc, note = "Сохранность элементов закрытых рабочих наборов и настройки при повторном открытии требуют отдельной проверки." });
