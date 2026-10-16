@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Xml.Linq;
 using RevitBatch.Core;
 
 namespace RevitBatch.Launcher;
@@ -46,7 +47,18 @@ internal static class EnvironmentProbe
             var folder = Path.Combine(Environment.GetFolderPath(root), "Autodesk", "Revit", "Addins", "2025");
             try
             {
-                if (Directory.Exists(folder)) foreach (var path in Directory.EnumerateFiles(folder, "*.addin")) addins.Add(new { path, content = File.ReadAllText(path) });
+                if (Directory.Exists(folder)) foreach (var path in Directory.EnumerateFiles(folder, "*.addin"))
+                {
+                    try
+                    {
+                        var content = File.ReadAllText(path);
+                        var assemblies = XDocument.Parse(content).Descendants().Where(e => e.Name.LocalName == "Assembly")
+                            .Select(e => e.Value.Trim()).Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)
+                            .Select(p => FileInfo(Path.GetFullPath(p, folder))).ToArray();
+                        addins.Add(new { path, content, assemblies });
+                    }
+                    catch (Exception ex) { addins.Add(new { path, error = ex.ToString() }); }
+                }
             }
             catch (Exception ex) { addins.Add(new { folder, error = ex.ToString() }); }
         }

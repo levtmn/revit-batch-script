@@ -113,6 +113,84 @@ await Test("Exporter handles a large UTF-16 Revit journal tail", () => WithDirec
     new EventWriter(dir, id, "session-1").Write("ready", "startup", new { journalPath = journal });
     Check(File.ReadAllText(ReportExporter.Export(dir)).Contains("Диагностика: кнопка 1002"));
 }));
+await Test("Output folder rejection records input and retries without creating missing directories", () => WithDirectory(dir =>
+{
+    var valid = Path.Combine(dir, "Результат с пробелом"); Directory.CreateDirectory(valid);
+    var missing = Path.Combine(dir, "missing");
+    var writer = new EventWriter(dir, Guid.NewGuid().ToString("N"), "launcher");
+    using var input = new StringReader($"\\\\server\\share\nrelative\n{missing}\n\"{valid}\"\n");
+    using var console = new StringWriter();
+    Equal(valid, OutputFolderPrompt.Read(input, console, writer));
+    var events = EventReader.Read(writer.PrimaryPath).Events;
+    Equal(4, events.Count);
+    Equal("networkPath", events[0].Data.GetProperty("reason").GetString());
+    Equal("invalidPath", events[1].Data.GetProperty("reason").GetString());
+    Equal(missing, events[2].Data.GetProperty("rawInput").GetString());
+    Equal(missing, events[2].Data.GetProperty("normalizedPath").GetString());
+    Equal("directoryMissing", events[2].Data.GetProperty("reason").GetString());
+    Equal("outputFolderAccepted", events[3].Type);
+    Check(!Directory.Exists(missing)); Equal(0, Directory.EnumerateFileSystemEntries(valid).Count());
+    Check(console.ToString().Contains("Повторите ввод пути"));
+}));
+await Test("CP1251 journal remains readable and raw bytes survive TXT export exactly", () => WithDirectory(dir =>
+{
+    Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+    var bytes = Encoding.GetEncoding(1251).GetBytes("CodeSet : 1251\r\nОшибка: отсутствует связь, рабочий набор № 1\r\n");
+    var journal = Path.Combine(dir, "journal.txt"); File.WriteAllBytes(journal, bytes);
+    var snapshot = JournalSnapshot.Read(journal);
+    Check(snapshot.Text.Contains("Ошибка: отсутствует связь")); Check(snapshot.EncodingDescription.Contains("windows-1251"));
+    Check(snapshot.Bytes.SequenceEqual(bytes)); Equal(Contract.Hash(journal), snapshot.Sha256);
+    var id = Guid.NewGuid().ToString("N"); Contract.WriteJson(Path.Combine(dir, "run-plan.json"), new { runId = id });
+    new EventWriter(dir, id, "session-1").Write("ready", "startup", new { journalPath = journal });
+    var report = File.ReadAllText(ReportExporter.Export(dir));
+    var base64 = report.Split("Исходный фрагмент до преобразования текста, включая неполную первую строку; может содержать больше 1000 строк.")[1].Split("=== END JOURNAL RAW BYTES ===")[0];
+    Check(Convert.FromBase64String(base64).SequenceEqual(bytes)); Check(!report.Contains('\uFFFD'));
+}));
+await Test("Journal BOMs, invalid declared Unicode and multibyte tail boundary preserve evidence", () => WithDirectory(dir =>
+{
+    var journal = Path.Combine(dir, "journal.txt");
+    foreach (var encoding in new Encoding[] { new UTF8Encoding(true), Encoding.BigEndianUnicode })
+    {
+        File.WriteAllText(journal, "Ошибка: рабочий набор\n", encoding);
+        Check(JournalSnapshot.Read(journal).Text.Contains("Ошибка: рабочий набор"));
+    }
+    File.WriteAllBytes(journal, new byte[] { 0xEF, 0xBB, 0xBF, 0xFF });
+    var invalid = JournalSnapshot.Read(journal);
+    Check(invalid.EncodingDescription.Contains("ошибка декодирования")); Equal(4, invalid.Bytes.Length);
+    File.WriteAllText(journal, new string('я', 1100000) + "\nПоследняя строка\n", new UTF8Encoding(false));
+    var tail = JournalSnapshot.Read(journal);
+    Check(tail.ByteOffset > 0); Equal(2 * 1024 * 1024, tail.Bytes.Length);
+    Check(tail.EncodingDescription.StartsWith("utf-8")); Check(tail.Text.Contains("Последняя строка"));
+}));
+await Test("Environment-only and prelaunch failure reports do not imply a missing add-in", () => WithDirectory(dir =>
+{
+    var id = Guid.NewGuid().ToString("N"); Contract.WriteJson(Path.Combine(dir, "run-plan.json"), new { runId = id });
+    var writer = new EventWriter(dir, id, "launcher"); writer.Write("diagnosisCompleted", "environment");
+    var report = File.ReadAllText(ReportExporter.Export(dir));
+    Check(report.Contains("Открытие модели не запрашивалось")); Check(!report.Contains("Нет подтверждения ready"));
+    writer.Write("launcherFailed", "launcher", new { exception = "output path rejected" });
+    report = File.ReadAllText(ReportExporter.Export(dir)); Check(report.Contains("Ошибка до запуска Revit"));
+    var addinEvents = new EventWriter(dir, id, "session-1"); addinEvents.Write("failedToStart", "bootstrap", new { exception = "add-in startup" });
+    Check(!ReportExporter.Describe(EventReader.Read(addinEvents.PrimaryPath).Events).Contains("до запуска Revit"));
+}));
+await Test("Exporter follows a matching relocation pointer and rejects a foreign or missing target", () => WithDirectory(dir =>
+{
+    var initial = Path.Combine(dir, "initial"); var target = Path.Combine(dir, "output");
+    var originalLogs = Path.Combine(initial, "_logs"); var finalLogs = Path.Combine(target, "_logs");
+    Directory.CreateDirectory(originalLogs); Directory.CreateDirectory(finalLogs);
+    var id = Guid.NewGuid().ToString("N");
+    Contract.WriteJson(Path.Combine(originalLogs, "run-plan.json"), new { runId = id });
+    Contract.WriteJson(Path.Combine(finalLogs, "run-plan.json"), new { runId = id });
+    Contract.WriteJson(Path.Combine(originalLogs, "run-location.json"), new RunLocation(id, target));
+    new EventWriter(finalLogs, id, "session-1").Write("probeCompleted", "finished");
+    var path = ReportExporter.Export(initial);
+    Equal(target, Path.GetDirectoryName(path)); Check(File.ReadAllText(path).Contains("подтверждены add-in"));
+    Contract.WriteJson(Path.Combine(finalLogs, "run-plan.json"), new { runId = "foreign" });
+    var report = File.ReadAllText(ReportExporter.Export(initial));
+    Check(report.Contains("RunId конечной папки не совпадает")); Check(!report.Contains("подтверждены add-in"));
+    Directory.Delete(target, true);
+    Check(File.ReadAllText(ReportExporter.Export(initial)).Contains("Этот отчёт может быть неполным"));
+}));
 await TestAsync("REST BOM and model presence; non-success is unverified", async () =>
 {
     await WithServer(200, "\uFEFF{\"Models\":[{\"Name\":\"x.rvt\"}]}", async (settings, events) => Equal("found", await RestProbe.CheckModel(settings, RsnPath.Parse("RSN://localhost/Test/X.RVT"), events)));

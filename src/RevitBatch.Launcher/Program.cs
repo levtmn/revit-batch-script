@@ -51,11 +51,7 @@ try
     var mode = ReadChoice("Выберите вариант открытия файлов:\n[1] - Создать новый локальный\n[2] - Отсоединить от файла хранилища", "1", "2") == "1" ? "local" : "detach";
     var audit = ReadChoice("Выполнить проверку моделей?\n[1] - Нет\n[2] - Да", "1", "2") == "2";
     var all = ReadChoice("Выберите способ открытия рабочих наборов:\n[1] - Редактируемые\n[2] - Все", "1", "2") == "2";
-    var output = Path.GetFullPath(Unquote(Read("Укажите существующую локальную папку для сохранения тестового результата:")));
-    if (!Directory.Exists(output) || output.StartsWith("\\\\", StringComparison.Ordinal)) throw new IOException("Для прототипа нужна существующая локальная папка.");
-    var probePath = Path.Combine(output, ".revitbatch-write-" + runId);
-    using (File.Create(probePath)) { }
-    File.Delete(probePath);
+    var output = OutputFolderPrompt.Read(Console.In, Console.Out, log);
     var check = await RestProbe.CheckModel(settings, source, log);
     log.Write("precheck", "REST", new { source = source.Normalized, outcome = check });
     if (check == "missing") throw new InvalidOperationException("Модель отсутствует в успешно прочитанном списке Models сервера. Revit не запущен.");
@@ -75,6 +71,7 @@ try
     var manifestPath = Path.Combine(logs, "session-1.manifest.json");
     Contract.WriteJson(manifestPath, manifest);
     Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId, buildId = Contract.BuildId, sessionIndex = 1, source = source.Normalized, mode, audit, openAllWorksets = all, runDirectory, initialDiagnosticDirectory = originalDirectory });
+    Contract.WriteJson(Path.Combine(originalDirectory, "_logs", "run-location.json"), new RunLocation(runId, runDirectory));
     var start = new ProcessStartInfo(exe!) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe!)! };
     start.ArgumentList.Add("/language"); start.ArgumentList.Add("RUS");
     start.Environment[Contract.ManifestVariable] = manifestPath;

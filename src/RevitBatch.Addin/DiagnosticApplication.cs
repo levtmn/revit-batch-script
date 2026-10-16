@@ -98,7 +98,10 @@ public sealed class DiagnosticApplication : IExternalApplication
                 app.VersionNumber, app.SubVersionNumber, app.VersionBuild, app.Username,
                 language = app.Language.ToString(), journalPath = app.RecordingJournalFilename,
                 buildId = Contract.BuildId, pid = Environment.ProcessId,
-                loadedAssemblies = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.FullName).ToArray()
+                loadedAssemblies = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.FullName).ToArray(),
+                collaborationModules = AppDomain.CurrentDomain.GetAssemblies().Where(a =>
+                    new[] { "Collaborate", "CloudWorksharing", "A360", "ModelBrowser" }.Any(name => a.GetName().Name?.Contains(name, StringComparison.OrdinalIgnoreCase) == true))
+                    .Select(AssemblyEvidence).ToArray()
             });
             ui.DialogBoxShowing += Dialog;
             app.FailuresProcessing += Failures;
@@ -167,6 +170,17 @@ public sealed class DiagnosticApplication : IExternalApplication
             ui.Application.FailuresProcessing -= Failures;
             Unsubscribe();
         }
+    }
+
+    private static object AssemblyEvidence(Assembly assembly)
+    {
+        try
+        {
+            var path = assembly.Location;
+            var version = FileVersionInfo.GetVersionInfo(path);
+            return new { assembly = assembly.FullName, path, fileVersion = version.FileVersion, productVersion = version.ProductVersion, sha256 = Contract.Hash(path) };
+        }
+        catch (Exception ex) { return new { assembly = assembly.FullName, error = ex.ToString() }; }
     }
 
     private void Call(string api, Action action)

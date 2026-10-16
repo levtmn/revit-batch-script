@@ -12,6 +12,8 @@ Implementation: `src/RevitBatch.Core`, `src/RevitBatch.Launcher`, `src/RevitBatc
 
 ## What changed since plan v1.0
 
+Field update, 16 October 2026: two environment checks and one local-copy probe have been reviewed. REST, startup scheduling, CreateNewLocal/Open/Save and closed user worksets work on the supplied test model. A separate attempt failed before launch during output-folder validation. Correct diagnostic retry/journal encoding/initial-folder linkage before the next handoff; collect detach, Audit/all-workset and reopen evidence before advancing to queues/parallel jobs. See `docs/field-test-2026-10-16.md`; this evidence does not change the requirements or mark Stage 1 complete.
+
 | Area | v1.0 | v1.1 |
 | --- | --- | --- |
 | Input | One `RSN://` folder; list its models; exclude by number | A text file of full `RSN://…/model.rvt` paths from any folders |
