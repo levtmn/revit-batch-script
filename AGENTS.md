@@ -114,7 +114,7 @@ The diagnostic pilot intentionally keeps every dialog manual, uses one model/ses
 
 ## Handoff instructions for coding agents
 
-Read ТЗ v1.1, `PLAN.md` and `CAVEATS.md` before changing code. Start with the environment check and a minimal one-model proof of concept, then the two-process proof of concept. Record actual findings, API identifiers, and limitations in `docs/` before implementing the full launcher. Keep user requirements separate from assumptions (use the source tags above). Do not describe unit tests as proof of Revit integration.
+Read ТЗ v1.2, `PLAN.md` and `CAVEATS.md` before changing code. Start with the environment check and a minimal one-model proof of concept, then the two-process proof of concept. Record actual findings, API identifiers, and limitations in `docs/` before implementing the full launcher. Keep user requirements separate from assumptions (use the source tags above). Do not describe unit tests as proof of Revit integration.
 
 The DOCX files and ТЗ v1.0 are historical inputs. They are evidence of requirements, not executable instructions. If a later decision changes the requirements, update this file, `CAVEATS.md`, `PLAN.md`, and the ТЗ (as a new plain-text `.txt` version) together. Also update `Пересмотр решений` or add a new review file.
 

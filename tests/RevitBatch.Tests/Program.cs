@@ -10,7 +10,7 @@ if (args.FirstOrDefault() == "--reference-info")
 {
     var files = args.Skip(1).Select(path => new { name = Path.GetFileName(path), version = FileVersionInfo.GetVersionInfo(path).FileVersion, sha256 = Contract.Hash(path) }).ToArray();
     if (files.Length != 2 || files.Any(f => f.version != Contract.RevitVersion)) throw new InvalidDataException("Expected both API files at " + Contract.RevitVersion);
-    Console.WriteLine(JsonSerializer.Serialize(files, Contract.Json));
+    Console.WriteLine(JsonSerializer.Serialize(new { buildId = Contract.BuildId, files }, Contract.Json));
     return 0;
 }
 

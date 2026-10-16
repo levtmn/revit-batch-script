@@ -33,7 +33,8 @@ properties = ["-c", "Release", "-p:BuildId=" + build_id]
 run(options.dotnet, "build", "tests/RevitBatch.Tests", *properties)
 test_dll = root / "tests/RevitBatch.Tests/bin/Release/net8.0/RevitBatch.Tests.dll"
 run(options.dotnet, test_dll)
-references = json.loads(run(options.dotnet, test_dll, "--reference-info", api_dir / "RevitAPI.dll", api_dir / "RevitAPIUI.dll", capture=True))
+reference_info = json.loads(run(options.dotnet, test_dll, "--reference-info", api_dir / "RevitAPI.dll", api_dir / "RevitAPIUI.dll", capture=True))
+references = reference_info["files"]
 run(options.dotnet, "build", "src/RevitBatch.Addin", *properties, "-p:RevitApiDir=" + str(api_dir))
 
 package = output / ("RevitBatch-0.1.0-diagnostic-" + build_id)
@@ -52,7 +53,7 @@ for path in (root / "deploy").iterdir():
         shutil.copy2(path, package / path.name)
 shutil.copy2(root / "ИНСТРУКЦИЯ диагностика.txt", package / "ИНСТРУКЦИЯ.txt")
 own_files = sorted(p for p in package.rglob("RevitBatch.*") if p.suffix in (".dll", ".exe"))
-info = dict(version="0.1.0", buildId="0.1.0+" + build_id, gitCommit=commit, dirty=dirty,
+info = dict(version="0.1.0", buildId=reference_info["buildId"], gitCommit=commit, dirty=dirty,
             builtUtc=dt.datetime.now(dt.timezone.utc).isoformat(), sdk=run(options.dotnet, "--version", capture=True).strip(),
             targetRevitFileVersion="25.1.0.44", referenceFiles=references,
             modules=[dict(path=str(p.relative_to(package)).replace("\\", "/"), sha256=digest(p)) for p in own_files])
