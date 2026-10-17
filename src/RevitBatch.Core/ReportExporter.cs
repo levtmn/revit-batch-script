@@ -103,7 +103,7 @@ public static class ReportExporter
         b.AppendLine("\n=== ПОЛНОТА ДАННЫХ ===");
         if (events.Count == 0) issues.Add("Нет читаемых событий.");
         b.AppendLine(issues.Count == 0 ? "Повреждения читаемых событий не обнаружены. Отсутствующие события восстановить невозможно." : string.Join('\n', issues));
-        foreach (var name in new[] { "run-plan.json", "run-location.json", "environment.json", "settings.snapshot.json", "build-info.json", "session-1.pid.json", "session-1.result.json" })
+        foreach (var name in new[] { "run-plan.json", "run-location.json", "environment.json", "settings.snapshot.json", "build-info.json", "session-1.pid.json", "session-1.result.json", "verification-summary.json", "verification-controlled.json", "verification-source.json", "verification-output.json" })
         {
             var path = Path.Combine(logs, name);
             b.AppendLine($"\n=== {name} ===");
@@ -149,7 +149,8 @@ public static class ReportExporter
 
     public static string Describe(IReadOnlyList<DiagnosticEvent> events)
     {
-        var completed = events.LastOrDefault(e => e.Type is "probeCompleted" or "probeFailed" or "failedToStart" or "launcherFailed");
+        var completed = events.LastOrDefault(e => e.Type is "probeCompleted" or "probeFailed" or "verificationCompleted" or "verificationFailed" or "failedToStart" or "launcherFailed");
+        if (completed?.Type == "verificationCompleted") return "Сравнение структуры, владельцев, заданной загрузки, количества и UniqueId элементов подтверждено add-in. Обычная настройка загрузки UI и геометрия/параметры элементов не проверены; это не полная приёмка.";
         if (completed?.Type == "probeCompleted") return "Сохранение и основные постусловия подтверждены add-in. Остальные проверки приёмки не выполнены.";
         if (completed != null)
         {

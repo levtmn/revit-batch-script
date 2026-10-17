@@ -246,6 +246,106 @@ await Test("Exporter follows a matching relocation pointer and rejects a foreign
     Directory.Delete(target, true);
     Check(File.ReadAllText(ReportExporter.Export(initial)).Contains("Этот отчёт может быть неполным"));
 }));
+await Test("Content fingerprint ignores enumeration order and detects equal-count identity changes", () =>
+{
+    Equal(ContentFingerprint.Create(["Иван", "a", "b"]), ContentFingerprint.Create(["b", "Иван", "a"]));
+    Check(ContentFingerprint.Create(["a", "bc"]) != ContentFingerprint.Create(["ab", "c"]));
+    Check(ContentFingerprint.Create(["a", "b"]) != ContentFingerprint.Create(["a", "c"]));
+    Equal(0L, ContentFingerprint.Create([]).Count);
+});
+await Test("Verification accepts equal user-workset contents independently of row ordering", () => WithDirectory(dir =>
+{
+    var output = Path.Combine(dir, "x.rvt");
+    var source = Inventory("source", "", true, (0, "Рабочий набор 1", ["a", "b"]), (183, "Общие уровни и сетки", ["c"]));
+    var result = Inventory("result", output, false, (183, "Общие уровни и сетки", ["c"]), (0, "Рабочий набор 1", ["b", "a"]));
+    var comparison = VerificationComparison.Compare(source, Controlled(result), result, false, output, true);
+    Check(comparison.Passed); Equal(2, comparison.Worksets.Length); Equal(0, comparison.Issues.Length);
+}));
+await Test("Verification detects a substituted element with unchanged workset count", () => WithDirectory(dir =>
+{
+    var output = Path.Combine(dir, "x.rvt");
+    var source = Inventory("source", "", true, (0, "Набор", ["a", "b"]));
+    var result = Inventory("result", output, false, (0, "Набор", ["a", "replacement"]));
+    var comparison = VerificationComparison.Compare(source, Controlled(result), result, false, output, true);
+    Check(!comparison.Passed); Equal(2L, comparison.Worksets[0].SourceCount); Equal(2L, comparison.Worksets[0].ResultCount);
+    Equal("b", comparison.Worksets[0].MissingUniqueIdSample.Single()); Equal("replacement", comparison.Worksets[0].AddedUniqueIdSample.Single());
+}));
+await Test("Verification detects removed and renamed worksets", () => WithDirectory(dir =>
+{
+    var output = Path.Combine(dir, "x.rvt");
+    var source = Inventory("source", "", true, (0, "Набор", ["a"]), (183, "Сетки", ["b"]));
+    foreach (var result in new[] { Inventory("result", output, false, (0, "Набор", ["a"])), Inventory("result", output, false, (0, "Другой", ["a"]), (183, "Сетки", ["b"])) })
+        Check(!VerificationComparison.Compare(source, Controlled(result), result, false, output, true).Passed);
+}));
+await Test("Verification refuses ownership, wrong loading, changed file and empty fixtures", () => WithDirectory(dir =>
+{
+    var output = Path.Combine(dir, "x.rvt");
+    var source = Inventory("source", "", true, (0, "Набор", ["a"]));
+    var result = Inventory("result", output, false, (0, "Набор", ["a"]));
+    var controlled = Controlled(result);
+    Check(!VerificationComparison.Compare(source, controlled, result, false, output, false).Passed);
+    Check(!VerificationComparison.Compare(source, result.Snapshot, result, false, output, true).Passed);
+    Check(!VerificationComparison.Compare(source, controlled with { Worksets = [controlled.Worksets[0] with { Owner = "another user" }] }, result, false, output, true).Passed);
+    Check(!VerificationComparison.Compare(source, controlled with { CentralPath = Path.Combine(dir, "wrong.rvt") }, result, false, output, true).Passed);
+    var empty = Inventory("source", "", true, (0, "Набор", []));
+    var emptyResult = Inventory("result", output, false, (0, "Набор", []));
+    Check(!VerificationComparison.Compare(empty, Controlled(emptyResult), emptyResult, false, output, true).Passed);
+}));
+await Test("Saved Probe reference and manifest reject changed RVT or inconsistent provenance", () => WithDirectory(dir =>
+{
+    var target = SavedProbe(dir, "saved", DateTimeOffset.UtcNow);
+    var verify = Path.Combine(dir, "verify"); Directory.CreateDirectory(Path.Combine(verify, "_logs"));
+    var manifest = new SessionManifest { RunDirectory = verify, SourcePath = target.SourcePath, Mode = "detach", Operation = "verify-detach", Verification = target };
+    manifest.Validate(manifest.Token, Contract.BuildId);
+    Throws<InvalidDataException>(() => (manifest with { SourcePath = "RSN://revit/other.rvt" }).Validate(manifest.Token, Contract.BuildId));
+    Throws<InvalidDataException>(() => (manifest with { Verification = null }).Validate(manifest.Token, Contract.BuildId));
+    Throws<InvalidDataException>(() => (manifest with { Operation = "probe" }).Validate(manifest.Token, Contract.BuildId));
+    File.AppendAllText(target.OutputPath, "changed");
+    Throws<InvalidDataException>(() => target.Validate());
+}));
+await Test("Saved reference rejects foreign result and output outside its job folder", () => WithDirectory(dir =>
+{
+    var target = SavedProbe(dir, "saved", DateTimeOffset.UtcNow);
+    var file = Path.Combine(target.RunDirectory, "_logs", "session-1.result.json");
+    Contract.WriteJson(file, new SessionResult(Guid.NewGuid().ToString("N"), 1, "savedVerified", target.OutputPath, null, target.FinishedUtc));
+    Throws<InvalidDataException>(() => VerificationTarget.Load(target.RunDirectory));
+    var outside = Path.Combine(dir, "outside.rvt"); File.WriteAllText(outside, "dummy");
+    Contract.WriteJson(file, new SessionResult(target.RunId, 1, "savedVerified", outside, null, target.FinishedUtc));
+    Throws<InvalidDataException>(() => VerificationTarget.Load(target.RunDirectory));
+    Contract.WriteJson(file, new SessionResult(target.RunId, 1, "failed", target.OutputPath, "failed", target.FinishedUtc));
+    Throws<InvalidDataException>(() => VerificationTarget.Load(target.RunDirectory));
+}));
+await Test("Latest verification target follows only matching history pointers and skips corrupt jobs", () => WithDirectory(dir =>
+{
+    var older = SavedProbe(dir, "old", DateTimeOffset.UtcNow.AddMinutes(-1));
+    var latest = SavedProbe(dir, "new", DateTimeOffset.UtcNow);
+    var history = Path.Combine(dir, "history");
+    foreach (var target in new[] { older, latest })
+    {
+        var logs = Path.Combine(history, target.RunId, "_logs");
+        Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId = target.RunId });
+        Contract.WriteJson(Path.Combine(logs, "run-location.json"), new RunLocation(target.RunId, target.RunDirectory));
+    }
+    var bad = Path.Combine(history, "corrupt", "_logs"); Directory.CreateDirectory(bad); File.WriteAllText(Path.Combine(bad, "run-plan.json"), "broken");
+    Equal(latest.RunId, VerificationTarget.FindLatest(history)!.RunId);
+    Contract.WriteJson(Path.Combine(history, latest.RunId, "_logs", "run-location.json"), new RunLocation(latest.RunId, older.RunDirectory));
+    Equal(older.RunId, VerificationTarget.FindLatest(history)!.RunId);
+}));
+await Test("Verification report includes full inventories and distinguishes completion from save", () => WithDirectory(dir =>
+{
+    var runId = Guid.NewGuid().ToString("N"); var logs = Path.Combine(dir, "_logs"); Directory.CreateDirectory(logs);
+    Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId, operation = "verify-detach" });
+    Contract.WriteJson(Path.Combine(logs, "verification-source.json"), new { uniqueIds = new[] { "element-to-investigate" } });
+    var writer = new EventWriter(logs, runId, "session-1");
+    writer.Write("apiStarting", "Verify.source.OpenDocumentFile");
+    Check(!File.ReadAllText(ReportExporter.Export(dir)).Contains("UniqueId элементов подтверждено"));
+    writer.Write("verificationCompleted", "finished");
+    var text = File.ReadAllText(ReportExporter.Export(dir));
+    Check(text.Contains("UniqueId элементов подтверждено")); Check(text.Contains("element-to-investigate"));
+    Check(text.Contains("Обычная настройка загрузки UI")); Check(!text.Contains("Сохранение и основные постусловия подтверждены"));
+    writer.Write("verificationFailed", "finished", new { reason = "mismatch" });
+    Check(ReportExporter.Describe(EventReader.Read(writer.PrimaryPath).Events).StartsWith("Ошибка:"));
+}));
 await TestAsync("REST BOM and model presence; non-success is unverified", async () =>
 {
     await WithServer(200, "\uFEFF{\"Models\":[{\"Name\":\"x.rvt\"}]}", async (settings, events) => Equal("found", await RestProbe.CheckModel(settings, RsnPath.Parse("RSN://localhost/Test/X.RVT"), events)));
@@ -281,6 +381,20 @@ static void Equal<T>(T expected, T actual) { if (!EqualityComparer<T>.Default.Eq
 static void Check(bool condition) { if (!condition) throw new Exception("Assertion failed"); }
 static void Throws<T>(Action action) where T : Exception { try { action(); } catch (T) { return; } throw new Exception("Expected " + typeof(T).Name); }
 static string Temp() { var d = Path.Combine(Path.GetTempPath(), "revitbatch-tests", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(d); return d; }
+static VerificationTarget SavedProbe(string root, string name, DateTimeOffset finished)
+{
+    var directory = Path.Combine(root, name); var logs = Path.Combine(directory, "_logs"); Directory.CreateDirectory(logs);
+    var id = Guid.NewGuid().ToString("N"); var output = Path.Combine(directory, "x_отсоединено.rvt"); File.WriteAllText(output, "synthetic fixture, never a Revit integration test");
+    Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId = id, source = "RSN://revit/Test/x.rvt", mode = "detach", audit = false, openAllWorksets = false });
+    Contract.WriteJson(Path.Combine(logs, "session-1.result.json"), new SessionResult(id, 1, "savedVerified", output, null, finished));
+    new EventWriter(logs, id, "session-1", 1).Write("ready", "startup", new { username = "Talan" });
+    return VerificationTarget.Load(directory);
+}
+static ModelInventory Inventory(string role, string path, bool detached, params (int Id, string Name, string[] Ids)[] worksets) => new(
+    new(role, path, true, detached, detached, detached ? null : path,
+        worksets.Select(w => new WorksetSnapshot(w.Id, w.Name, true, detached ? "Talan" : "", detached, ContentFingerprint.Create(w.Ids))).ToArray()),
+    worksets.Select(w => new WorksetElements(w.Id, w.Ids)).ToArray());
+static ModelSnapshot Controlled(ModelInventory result) => result.Snapshot with { Role = "controlled", Worksets = result.Snapshot.Worksets.Select(w => w with { IsOpen = false, Content = null }).ToArray() };
 static void WithDirectory(Action<string> action) { var d = Temp(); try { action(d); } finally { Directory.Delete(d, true); } }
 static async Task WithServer(int status, string body, Func<Settings, EventWriter, Task> test)
 {

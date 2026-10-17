@@ -53,6 +53,8 @@ public sealed record SessionManifest
     public string Mode { get; init; } = "local";
     public bool Audit { get; init; }
     public bool OpenAllWorksets { get; init; }
+    public string Operation { get; init; } = "probe";
+    public VerificationTarget? Verification { get; init; }
     public string LogsDirectory => Path.Combine(RunDirectory, "_logs");
     public void Validate(string token, string actualBuildId)
     {
@@ -60,6 +62,15 @@ public sealed record SessionManifest
         if (!Guid.TryParseExact(RunId, "N", out _) || SessionIndex != 1) throw new InvalidDataException("Неверный идентификатор задания или сеанса.");
         if (Token.Length != 64 || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(Token), Encoding.UTF8.GetBytes(token))) throw new InvalidDataException("Неверный токен задания.");
         if (Mode is not ("local" or "detach")) throw new InvalidDataException("Неизвестный режим.");
+        if (Operation is not ("probe" or "verify-detach")) throw new InvalidDataException("Неизвестная операция задания.");
+        if (Operation == "verify-detach")
+        {
+            if (Verification == null || Mode != "detach" || SourcePath != Verification.SourcePath || OpenAllWorksets != Verification.OpenAllWorksets || Audit != Verification.Audit)
+                throw new InvalidDataException("Неполные или несогласованные данные проверки.");
+            Verification.Validate();
+            if (VerificationTarget.SamePath(RunDirectory, Verification.RunDirectory)) throw new InvalidDataException("Проверка требует отдельной папки журналов.");
+        }
+        else if (Verification != null) throw new InvalidDataException("Проверочные данные переданы обычному Probe.");
         _ = RsnPath.Parse(SourcePath);
         if (!Path.IsPathFullyQualified(RunDirectory) || !Directory.Exists(LogsDirectory)) throw new InvalidDataException("Папка задания недоступна.");
     }

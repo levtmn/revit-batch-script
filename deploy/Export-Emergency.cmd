@@ -12,7 +12,7 @@ set /p "RB_FOLDER=Папка: "
 set "RB_FOLDER=%RB_FOLDER:"=%"
 if not defined RB_FOLDER goto done
 if exist "%RB_FOLDER%\_logs" set "RB_FOLDER=%RB_FOLDER%\_logs"
-for %%N in (run-plan.json environment.json settings.snapshot.json build-info.json session-1.pid.json session-1.result.json) do if exist "%RB_FOLDER%\%%N" (
+for %%N in (run-plan.json environment.json settings.snapshot.json build-info.json session-1.pid.json session-1.result.json verification-summary.json verification-controlled.json verification-source.json verification-output.json) do if exist "%RB_FOLDER%\%%N" (
   echo === %%N === >>"%RB_REPORT%"
   type "%RB_FOLDER%\%%N" >>"%RB_REPORT%"
   echo. >>"%RB_REPORT%"

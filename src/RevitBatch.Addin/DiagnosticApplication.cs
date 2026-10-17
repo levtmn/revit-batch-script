@@ -106,6 +106,15 @@ public sealed class DiagnosticApplication : IExternalApplication
             ui.DialogBoxShowing += Dialog;
             app.FailuresProcessing += Failures;
             active = true;
+            if (manifest.Operation == "verify-detach")
+            {
+                outputPath = manifest.Verification!.OutputPath;
+                var comparison = new DetachedVerification(ui, manifest, log, Call).Run();
+                var outcome = comparison.Passed ? "contentVerified" : "verificationMismatch";
+                log.Write(comparison.Passed ? "verificationCompleted" : "verificationFailed", "finished", new { outputPath, outcome, comparison.Issues });
+                Finish(outcome, comparison.Passed ? null : string.Join("\n", comparison.Issues));
+                return;
+            }
             var source = RsnPath.Parse(manifest.SourcePath);
             var user = string.IsNullOrWhiteSpace(app.Username) ? Environment.UserName : app.Username;
             outputPath = Path.Combine(manifest.RunDirectory, source.OutputName(manifest.Mode, user));
@@ -173,7 +182,7 @@ public sealed class DiagnosticApplication : IExternalApplication
         }
         catch (Exception ex)
         {
-            log.Write("probeFailed", stage, new { outputPath, exception = ex.ToString(), note = "Открытый документ автоматически не закрывается." });
+            log.Write(manifest.Operation == "verify-detach" ? "verificationFailed" : "probeFailed", stage, new { outputPath, exception = ex.ToString(), note = manifest.Operation == "verify-detach" ? "Закрываются только временные фоновые документы проверки, без сохранения." : "Открытый документ автоматически не закрывается." });
             Finish("failed", ex.ToString());
         }
         finally

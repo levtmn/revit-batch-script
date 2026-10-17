@@ -52,6 +52,8 @@ for path in (root / "deploy").iterdir():
     elif path.is_file():
         shutil.copy2(path, package / path.name)
 shutil.copy2(root / "ИНСТРУКЦИЯ диагностика.txt", package / "ИНСТРУКЦИЯ.txt")
+for name in ("ПРОВЕРКА сохранности.txt", "СООБЩЕНИЯ проверки.txt"):
+    shutil.copy2(root / name, package / name)
 shutil.copy2(root / "АНАЛИЗ испытаний 2026-10-16.txt", package / "АНАЛИЗ испытаний.txt")
 shutil.copy2(root / "АНАЛИЗ испытаний 2026-10-16_2.txt", package / "АНАЛИЗ испытаний 2.txt")
 own_files = sorted(p for p in package.rglob("RevitBatch.*") if p.suffix in (".dll", ".exe"))
