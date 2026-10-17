@@ -1,12 +1,12 @@
 # Revit API pilot findings
 
-Status: six successful owner-run model probes through 17 October 2026 UTC, plus compilation and independent regression tests. This is partial Stage 1 evidence, not П01–П19 acceptance.
+Status: seven successful owner-run model probes through 17 October 2026 UTC, plus compilation and independent regression tests. This is partial Stage 1 evidence, not П01–П19 acceptance.
 
 The add-in references the owner's 25.1.0.44 RevitAPI.dll/RevitAPIUI.dll with CopyLocal=false. Windows desktop framework references resolve the Microsoft.VisualBasic, System.Drawing and WindowsBase identities used by those DLLs. None of the Autodesk binaries are in Git or the packaged product.
 
 The candidate calls compile: IExternalApplication startup, ApplicationInitialized, ExternalEvent.Create/Raise/Execute, temporary Idling wake-up, CreateNewLocal, OpenAndActivateDocument, OpenOptions/Audit/workset configuration, Save, SaveAsCentral, OpenWorksetsDefault, central-path inspection, user-workset state/ownership, DialogBoxShowing and FailuresProcessing observation, failure-definition resolution captions, and RecordingJournalFilename.
 
-Compilation alone does not confirm runtime behavior. Field runs confirm scheduling, basic opening/saving and guarded relinquishing once, while detached element preservation, AllEditable reopen defaults and failure handling remain unverified. The pilot leaves all dialogs manual and never synchronizes to the source central.
+Compilation alone does not confirm runtime behavior. Field runs confirm scheduling, basic opening/saving and guarded closed-workset relinquishing twice, while per-workset detached element preservation, AllEditable reopen defaults and failure handling remain unverified. The pilot leaves all dialogs manual and never synchronizes to the source central.
 
 ## Confirmed on the target
 
@@ -41,3 +41,7 @@ Next gate is explicit reopening of detached output, default-workset checks and p
 ## Manual fresh-local reopen, 17 October 2026
 
 `field-test-2026-10-17-reopen4.md` reviews journal.0032 and three screenshots. Opening the round-three result through Recent files accepts Create New Local and opens a fresh `_Talan` local. BasicFileInfo identifies the result as File-Based Central, and the worksharing log central is the new output path. Both user worksets are ownerless/noneditable/closed in the screenshot. This is new independent-central/fresh-local evidence; it is not direct-central opening. The session also presses MakeEditable/MakeNoneditable, so the screenshot cannot establish an untouched ownership state. No workset Open command, geometry verification or RVT binary is present. No Save Project and Keep Ownership are both recorded at closing. No executable change is warranted; controlled defaults/ownership, per-workset element preservation and all-open relinquish remain the gate.
+
+## Fifth archive review, 17 October 2026
+
+Run 3b0aad4e5afc4e80b3415553274fcabb repeats closed-workset detach on 03ef85eec652: Open 6849 ms, SaveAs 6563 ms, RelinquishOwnership 199 ms; afterRelinquish owners empty, IsEditable=false, sets closed and saved new central unmodified. The actual RVT now independently identifies Central/new output path in BasicFileInfo; all 13 OLE streams match the returned backup. The raw Open Workset Default field is 2, without an established mapping to the public API enum; do not interpret this as validation or failure of AllEditable. journal.0033 records manual PartitionsLoad twice/OK and successful 3D creation/activation after the Probe, with no intervening document reopen. Correct loading commands are now evidenced; screenshots, controlled reopen state and source/output element comparison are still absent. The verified TXT raw journal is an exact earlier prefix of that full journal. One separate run is cancelled before launch. No executable fix is indicated; use the existing result for the remaining reopen control. See `field-test-2026-10-17-round5.md`.
