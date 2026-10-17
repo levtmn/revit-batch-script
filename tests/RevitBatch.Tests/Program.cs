@@ -331,6 +331,33 @@ await Test("Latest verification target follows only matching history pointers an
     Contract.WriteJson(Path.Combine(history, latest.RunId, "_logs", "run-location.json"), new RunLocation(latest.RunId, older.RunDirectory));
     Equal(older.RunId, VerificationTarget.FindLatest(history)!.RunId);
 }));
+await Test("Verification history skips valid JSON jobs that are not eligible detached results", () => WithDirectory(dir =>
+{
+    foreach (var kind in new[] { "local", "diagnose", "cancelled", "failed", "verification", "deleted-rvt", "missing-user" })
+    foreach (var relocated in new[] { false, true })
+    {
+        var root = Path.Combine(dir, kind + (relocated ? "-relocated" : "-direct"));
+        var history = Path.Combine(root, "history");
+        var invalid = SavedProbe(relocated ? root : history, "invalid", DateTimeOffset.UtcNow);
+        var logs = Path.Combine(invalid.RunDirectory, "_logs");
+        if (kind is "local" or "diagnose" or "cancelled")
+            Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId = invalid.RunId, mode = kind == "local" ? "local" : kind == "diagnose" ? "--diagnose" : "--probe" });
+        else if (kind is "failed" or "verification")
+            Contract.WriteJson(Path.Combine(logs, "session-1.result.json"), new SessionResult(invalid.RunId, 1, kind == "failed" ? "failed" : "contentVerified", invalid.OutputPath, kind == "failed" ? "save failed" : null, invalid.FinishedUtc));
+        else if (kind == "deleted-rvt") File.Delete(invalid.OutputPath);
+        else File.WriteAllText(Path.Combine(logs, "session-1.events.jsonl"), "");
+        if (relocated)
+        {
+            var initial = Path.Combine(history, invalid.RunId, "_logs");
+            Contract.WriteJson(Path.Combine(initial, "run-plan.json"), new { runId = invalid.RunId });
+            Contract.WriteJson(Path.Combine(initial, "run-location.json"), new RunLocation(invalid.RunId, invalid.RunDirectory));
+        }
+        Throws<InvalidDataException>(() => VerificationTarget.Load(invalid.RunDirectory));
+        Equal(null, VerificationTarget.FindLatest(history));
+        var older = SavedProbe(history, "valid", invalid.FinishedUtc.AddMinutes(-1));
+        Equal(older.RunId, VerificationTarget.FindLatest(history)!.RunId);
+    }
+}));
 await Test("Verification report includes full inventories and distinguishes completion from save", () => WithDirectory(dir =>
 {
     var runId = Guid.NewGuid().ToString("N"); var logs = Path.Combine(dir, "_logs"); Directory.CreateDirectory(logs);

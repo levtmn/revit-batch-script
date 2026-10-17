@@ -164,7 +164,7 @@ static VerificationTarget ReadVerificationTarget(string? supplied)
     {
         var folder = Read(latest == null ? "Перетащите папку результата Revit_Batch_<время> сюда и нажмите Enter:" : $"Папка исходного Probe (Enter: {latest.RunDirectory}):", latest?.RunDirectory);
         try { return VerificationTarget.Load(Unquote(folder)); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException or FormatException)
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException or FormatException)
         { Console.WriteLine("Папка проверки не принята: " + ex.Message + " Повторите ввод."); }
     }
 }

@@ -53,7 +53,7 @@ public sealed record VerificationTarget(string RunDirectory, string RunId, strin
                 }
                 else found.Add(Load(target, false));
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException or FormatException) { }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException or FormatException) { }
         }
         return found.OrderByDescending(x => x.FinishedUtc).FirstOrDefault();
     }
