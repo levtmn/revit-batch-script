@@ -6,7 +6,7 @@ This repository is a requirements and handoff package for `revit-batch-script`. 
 
 ## Current state
 
-A diagnostic pilot (0.1.0) implements environment collection, a single-model Revit probe, independent TXT export and remembered output roots. Current requirements are v1.3: v1.2 plus the owner's remembered-folder request. Returned evidence confirms local saves with Audit off/on and closed user worksets, plus detached central saves with all user worksets and Audit off/on. Detached worksets remained owned by Talan; a guarded post-save RelinquishOwnership step is now implemented but awaits runtime validation. Full batch, reopen semantics, element preservation and П01–П19 remain unverified. See `docs/environment.md`, `docs/revit-api-findings.md`, and `ИНСТРУКЦИЯ диагностика.txt`.
+A diagnostic pilot (0.1.0) implements environment collection, a single-model Revit probe, independent TXT export and remembered output roots. Current requirements are v1.3. Six returned probes now confirm local and detached saves with different Audit/workset choices. Round three (17 October 2026) confirms guarded RelinquishOwnership on one newly saved closed-workset detached central: both owners become empty without opening the worksets. It also confirms all-open audited local saving and output-root migration/persistence/Enter reuse. Full batch, ownership after reopen, element preservation and П01–П19 remain unverified. Current executable release remains v0.1.0-diagnostic.4, build 03ef85eec652. See `docs/field-test-2026-10-17-round3.md`.
 
 ## Document map
 

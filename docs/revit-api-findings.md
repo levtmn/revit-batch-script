@@ -1,12 +1,12 @@
 # Revit API pilot findings
 
-Status: four successful owner-run model probes on 16 October 2026 UTC, plus compilation and independent regression tests. This is partial Stage 1 evidence, not П01–П19 acceptance.
+Status: six successful owner-run model probes through 17 October 2026 UTC, plus compilation and independent regression tests. This is partial Stage 1 evidence, not П01–П19 acceptance.
 
 The add-in references the owner's 25.1.0.44 RevitAPI.dll/RevitAPIUI.dll with CopyLocal=false. Windows desktop framework references resolve the Microsoft.VisualBasic, System.Drawing and WindowsBase identities used by those DLLs. None of the Autodesk binaries are in Git or the packaged product.
 
 The candidate calls compile: IExternalApplication startup, ApplicationInitialized, ExternalEvent.Create/Raise/Execute, temporary Idling wake-up, CreateNewLocal, OpenAndActivateDocument, OpenOptions/Audit/workset configuration, Save, SaveAsCentral, OpenWorksetsDefault, central-path inspection, user-workset state/ownership, DialogBoxShowing and FailuresProcessing observation, failure-definition resolution captions, and RecordingJournalFilename.
 
-Compilation alone does not confirm runtime behavior. The field runs confirm scheduling and basic opening/saving, while detached element preservation, AllEditable defaults and failure handling remain unverified. The pilot leaves all dialogs manual and never synchronizes to the source central. Round-two ownership evidence triggers decision 34's guarded relinquish implementation; its runtime effect remains unverified.
+Compilation alone does not confirm runtime behavior. Field runs confirm scheduling, basic opening/saving and guarded relinquishing once, while detached element preservation, AllEditable reopen defaults and failure handling remain unverified. The pilot leaves all dialogs manual and never synchronizes to the source central.
 
 ## Confirmed on the target
 
@@ -20,7 +20,7 @@ Run 58c3fe87f1de41fc9236522659558fba, PID 14624, source `RSN://revit/Test/Test_S
 
 ## Not established
 
-Ownership release after detached save, detached closed worksets, all-open local copies, default workset behavior on reopening, preservation of elements in unloaded worksets, warning identifiers/resolutions, sequential queues, parallel processes and peak memory. A single save cannot validate these.
+Ownership persisted after reopen, ownership release with all worksets open under the new implementation, default workset behavior on reopening, preservation of elements in unloaded worksets, warning identifiers/resolutions, sequential queues, parallel processes and peak memory. A single save cannot validate these.
 
 ## Second field review
 
@@ -29,3 +29,11 @@ Ownership release after detached save, detached closed worksets, all-open local 
 The next build attempts RelinquishOwnership only after confirming a saved, unmodified, transaction-free detached result with central path and Document.PathName equal to the new local output. It records afterSave/afterRelinquish, and remaining owners fail the probe. This does not synchronize to the original model. The target API accepts the call at compile time; only owner-run evidence can confirm its effect.
 
 Next: corrected detach/Audit=false/closed worksets; local/Audit=true/all worksets; then explicit reopen, ownership and element checks. Only after these outcomes should implementation expand to queues and parallel sessions.
+
+## Third field review, 17 October 2026
+
+Both next combinations above are now confirmed on build 03ef85eec652. Run a7fa7c30ca8d4408b3867f15f2758de1 saves a new closed-workset central; afterSave owners are Talan, RelinquishOwnership returns in 204 ms, and afterRelinquish owners are empty and IsEditable=false. Both worksets remain closed; the central remains the new output path. Run 4a5e79ddd3494733af4a4762b764bbcc confirms audited local opening/saving with both worksets open and the original RSN central path.
+
+Runtime folder preference migration followed by persistent Enter reuse is also confirmed. Event streams, PID/build binding, module/API hashes and recovered journal hashes agree. No RVT binaries were returned, so persisted ownership and element contents were not independently checked. The long first launch precedes our bootstrap and has a 241.45-second journal gap adjacent to an unsigned-add-in trust dialog; this is not an API-call hang. See `field-test-2026-10-17-round3.md`.
+
+Next gate is explicit reopening of detached output, default-workset checks and per-workset element comparison against the all-open source; also repeat the all-open relinquish variant. The current executable release remains suitable for the existing probes; no code fix is indicated by this review.
