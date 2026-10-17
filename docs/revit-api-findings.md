@@ -20,7 +20,7 @@ Run 58c3fe87f1de41fc9236522659558fba, PID 14624, source `RSN://revit/Test/Test_S
 
 ## Not established
 
-Ownership persisted after reopen, ownership release with all worksets open under the new implementation, default workset behavior on reopening, preservation of elements in unloaded worksets, warning identifiers/resolutions, sequential queues, parallel processes and peak memory. A single save cannot validate these.
+Exact Owner/default-state snapshots after reopen, ownership release with all worksets open under the new implementation, per-workset preservation of elements/identities in unloaded worksets, warning identifiers/resolutions, sequential queues, parallel processes and peak memory. Direct central reopening/loading/view access is now demonstrated separately in round six; a single save or native aggregate stream count cannot validate the remaining criteria.
 
 ## Second field review
 
@@ -45,3 +45,7 @@ Next gate is explicit reopening of detached output, default-workset checks and p
 ## Fifth archive review, 17 October 2026
 
 Run 3b0aad4e5afc4e80b3415553274fcabb repeats closed-workset detach on 03ef85eec652: Open 6849 ms, SaveAs 6563 ms, RelinquishOwnership 199 ms; afterRelinquish owners empty, IsEditable=false, sets closed and saved new central unmodified. The actual RVT now independently identifies Central/new output path in BasicFileInfo; all 13 OLE streams match the returned backup. The raw Open Workset Default field is 2, without an established mapping to the public API enum; do not interpret this as validation or failure of AllEditable. journal.0033 records manual PartitionsLoad twice/OK and successful 3D creation/activation after the Probe, with no intervening document reopen. Correct loading commands are now evidenced; screenshots, controlled reopen state and source/output element comparison are still absent. The verified TXT raw journal is an exact earlier prefix of that full journal. One separate run is cancelled before launch. No executable fix is indicated; use the existing result for the remaining reopen control. See `field-test-2026-10-17-round5.md`.
+
+## Direct disk-reopen review, 17 October 2026
+
+Journals6.zip/journal.0001 starts a fresh Revit 2025.1 session and directly opens the saved 19.19.04 result as central, without CreateNewLocal. Both named worksets initially appear noneditable in the active dropdown; later explicit Grid PartialEdit operations set Open=Yes for each and OK is accepted. Standard 3D creation succeeds; existing plans, 3D and a schedule also activate. The save prompt returns No and the session closes normally, with no executed manual ownership release. Main native stream metrics match the RSN source (uncompressed bytes 287,085,703; internal count 282,926); these are not per-workset API counts or content identity proof. Direct-reopen/loading/view-access smoke test is now complete; exact Owner/defaults and source/output per-workset comparison should be collected by the next diagnostic implementation rather than another novice manual loop. Seven successful Probes remain seven. No executable fix/build change is indicated by this review. See `field-test-2026-10-17-round6.md`.
