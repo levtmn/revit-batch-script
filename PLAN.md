@@ -18,6 +18,8 @@ Second field update: two all-open detached saves (Audit off/on) and an audited c
 
 Third field update, 17 October 2026: detached/Audit=false/closed-workset save and local/Audit=true/all-open save both succeed on 03ef85eec652. RelinquishOwnership clears both owners without changing loading state; folder history migration and persisted Enter reuse are demonstrated. No executable defect was found in these archives. Keep the existing release; next implement/test an explicit reopen/ownership/default-workset and per-workset element comparison, repeat all-open detached ownership release, then proceed to sequential and two-process proof. See `docs/field-test-2026-10-17-round3.md`.
 
+Manual reopen update, 17 October 2026: Revit recognizes the saved detached result as File-Based Central and creates/opens a fresh local from it through Recent files. Both worksets appear ownerless and closed in a screenshot, but MakeEditable/MakeNoneditable commands occur in the same session; there is no workset Open or geometry verification. Preserve this positive fresh-local evidence without marking controlled persisted ownership, AllEditable defaults or element preservation complete. Clarify the manual Open versus ownership controls; keep the same executable. See `docs/field-test-2026-10-17-reopen4.md`.
+
 | Area | v1.0 | v1.1 |
 | --- | --- | --- |
 | Input | One `RSN://` folder; list its models; exclude by number | A text file of full `RSN://…/model.rvt` paths from any folders |
