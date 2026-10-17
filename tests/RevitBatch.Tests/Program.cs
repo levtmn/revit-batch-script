@@ -333,15 +333,15 @@ await Test("Latest verification target follows only matching history pointers an
 }));
 await Test("Verification history skips valid JSON jobs that are not eligible detached results", () => WithDirectory(dir =>
 {
-    foreach (var kind in new[] { "local", "diagnose", "cancelled", "failed", "verification", "deleted-rvt", "missing-user" })
+    foreach (var kind in new[] { "local", "diagnose", "cancelled", "verification-startup", "failed", "verification", "deleted-rvt", "missing-user" })
     foreach (var relocated in new[] { false, true })
     {
         var root = Path.Combine(dir, kind + (relocated ? "-relocated" : "-direct"));
         var history = Path.Combine(root, "history");
         var invalid = SavedProbe(relocated ? root : history, "invalid", DateTimeOffset.UtcNow);
         var logs = Path.Combine(invalid.RunDirectory, "_logs");
-        if (kind is "local" or "diagnose" or "cancelled")
-            Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId = invalid.RunId, mode = kind == "local" ? "local" : kind == "diagnose" ? "--diagnose" : "--probe" });
+        if (kind is "local" or "diagnose" or "cancelled" or "verification-startup")
+            Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId = invalid.RunId, mode = kind switch { "local" => "local", "diagnose" => "--diagnose", "cancelled" => "--probe", _ => "--verify-detach" } });
         else if (kind is "failed" or "verification")
             Contract.WriteJson(Path.Combine(logs, "session-1.result.json"), new SessionResult(invalid.RunId, 1, kind == "failed" ? "failed" : "contentVerified", invalid.OutputPath, kind == "failed" ? "save failed" : null, invalid.FinishedUtc));
         else if (kind == "deleted-rvt") File.Delete(invalid.OutputPath);
