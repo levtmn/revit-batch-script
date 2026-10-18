@@ -6,7 +6,7 @@ echo Revit Batch emergency report >"%RB_REPORT%"
 ver >>"%RB_REPORT%"
 echo Date: %DATE% %TIME% >>"%RB_REPORT%"
 echo === Boot logs === >>"%RB_REPORT%"
-for %%F in ("%LOCALAPPDATA%\RevitBatch\boot\boot-*.log" "%TEMP%\boot-*.log") do if exist "%%~fF" type "%%~fF" >>"%RB_REPORT%"
+for %%F in ("%LOCALAPPDATA%\RevitBatch\boot\boot-*.log" "%LOCALAPPDATA%\RevitBatch\boot\boot-*.log.exit.txt" "%TEMP%\boot-*.log" "%TEMP%\boot-*.log.exit.txt") do if exist "%%~fF" type "%%~fF" >>"%RB_REPORT%"
 echo Перетащите папку задания сюда. Enter — только сведения запуска.
 set /p "RB_FOLDER=Папка: "
 set "RB_FOLDER=%RB_FOLDER:"=%"
