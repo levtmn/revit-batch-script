@@ -373,6 +373,80 @@ await Test("Verification report includes full inventories and distinguishes comp
     writer.Write("verificationFailed", "finished", new { reason = "mismatch" });
     Check(ReportExporter.Describe(EventReader.Read(writer.PrimaryPath).Events).StartsWith("Ошибка:"));
 }));
+await Test("Verification TXT includes original save and ownership evidence without changing its outcome", () => WithDirectory(dir =>
+{
+    var target = SavedProbe(dir, "probe", DateTimeOffset.UtcNow);
+    var originalLogs = Path.Combine(target.RunDirectory, "_logs");
+    File.WriteAllText(Path.Combine(originalLogs, "session-1.events.jsonl"), "");
+    var probe = new EventWriter(originalLogs, target.RunId, "session-1", 1);
+    var journalPath = Path.Combine(dir, "original-journal.txt");
+    File.WriteAllText(journalPath, "original Probe closing journal evidence");
+    probe.Write("ready", "startup", new { username = target.RevitUser, journalPath });
+    probe.Write("documentSnapshot", "afterSave", new { owner = "Talan", token = "PROBE_SECRET" });
+    probe.Write("apiStarting", "RelinquishOwnership");
+    probe.Write("apiReturned", "RelinquishOwnership");
+    probe.Write("documentSnapshot", "afterRelinquish", new { owner = "" });
+    probe.Write("probeFailed", "test", new { reason = "must not replace verification outcome" });
+    Contract.WriteJson(Path.Combine(originalLogs, "build-info.json"), new { buildId = "older-probe-build", password = "BUILD_SECRET" });
+    var verify = Path.Combine(dir, "verify");
+    Contract.WriteJson(Path.Combine(verify, "_logs", "run-plan.json"), new { runId = Guid.NewGuid().ToString("N"), operation = "verify-detach", verification = target });
+    using var plan = JsonDocument.Parse(File.ReadAllText(Path.Combine(verify, "_logs", "run-plan.json")));
+    new EventWriter(Path.Combine(verify, "_logs"), plan.RootElement.GetProperty("runId").GetString()!, "session-1", 1).Write("verificationCompleted", "finished");
+    var report = File.ReadAllText(ReportExporter.Export(verify));
+    Check(report.Contains("=== ИСХОДНЫЙ PROBE ===")); Check(report.Contains("afterSave")); Check(report.Contains("RelinquishOwnership")); Check(report.Contains("afterRelinquish"));
+    Check(report.Contains("older-probe-build")); Check(!report.Contains("PROBE_SECRET")); Check(!report.Contains("BUILD_SECRET"));
+    Check(report.Contains("=== PROBE REVIT JOURNAL ===")); Check(report.Contains("=== PROBE JOURNAL RAW BYTES BASE64; SHA256="));
+    Check(report.Contains("original Probe closing journal evidence"));
+    var primary = report.Split("=== ИСХОДНЫЙ PROBE ===")[0];
+    Check(primary.Contains("UniqueId элементов подтверждено")); Check(!primary.Contains("must not replace verification outcome"));
+}));
+await Test("Original Probe export rejects foreign provenance and tolerates missing reference data", () => WithDirectory(dir =>
+{
+    var target = SavedProbe(dir, "probe", DateTimeOffset.UtcNow);
+    var verify = Path.Combine(dir, "verify"); var logs = Path.Combine(verify, "_logs");
+    Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId = Guid.NewGuid().ToString("N"), operation = "verify-detach", verification = target });
+    var originalPlan = Path.Combine(target.RunDirectory, "_logs", "run-plan.json");
+    Contract.WriteJson(originalPlan, new { runId = Guid.NewGuid().ToString("N"), mode = "detach", source = "FOREIGN_DATA_MARKER" });
+    var report = File.ReadAllText(ReportExporter.Export(verify));
+    Check(report.Contains("Исходный Probe не включён:")); Check(!report.Contains("FOREIGN_DATA_MARKER"));
+    File.Delete(originalPlan);
+    Check(File.ReadAllText(ReportExporter.Export(verify)).Contains("Исходный Probe не включён:"));
+}));
+await Test("Original Probe evidence survives missing RVT/result and partial events without rewriting old reports", () => WithDirectory(dir =>
+{
+    var target = SavedProbe(dir, "probe", DateTimeOffset.UtcNow);
+    var originalLogs = Path.Combine(target.RunDirectory, "_logs");
+    File.Delete(target.OutputPath); File.Delete(Path.Combine(originalLogs, "session-1.result.json"));
+    File.AppendAllText(Path.Combine(originalLogs, "session-1.events.jsonl"), "{\"unfinished\":");
+    File.WriteAllText(Path.Combine(target.RunDirectory, "previous-report.txt"), "keep original report");
+    var verify = Path.Combine(dir, "verify");
+    Contract.WriteJson(Path.Combine(verify, "_logs", "run-plan.json"), new { runId = Guid.NewGuid().ToString("N"), operation = "verify-detach", verification = target });
+    var report = File.ReadAllText(ReportExporter.Export(verify));
+    Check(report.Contains("=== ИСХОДНЫЙ PROBE ===")); Check(report.Contains("ready")); Check(report.Contains("ПОЛНОТА ИСХОДНОГО PROBE"));
+    Check(report.Contains("Файл отсутствует.")); Check(!report.Contains("Исходный Probe не включён:"));
+    Equal("keep original report", File.ReadAllText(Path.Combine(target.RunDirectory, "previous-report.txt")));
+    Equal(0, Directory.GetFiles(target.RunDirectory, "RevitBatch_Diagnostic_*.txt").Length);
+}));
+await Test("Original Probe TXT recovers fallback events and excludes foreign result/events", () => WithDirectory(dir =>
+{
+    var target = SavedProbe(dir, "probe", DateTimeOffset.UtcNow);
+    var originalLogs = Path.Combine(target.RunDirectory, "_logs");
+    File.Delete(Path.Combine(originalLogs, "session-1.events.jsonl"));
+    Contract.WriteJson(Path.Combine(originalLogs, "session-1.result.json"), new SessionResult(Guid.NewGuid().ToString("N"), 1, "failed", "FOREIGN_RESULT", null, target.FinishedUtc));
+    new EventWriter(originalLogs, Guid.NewGuid().ToString("N"), "foreign", 1).Write("probeFailed", "FOREIGN_EVENT");
+    var fallback = Path.Combine(Path.GetTempPath(), "RevitBatch", target.RunId);
+    try
+    {
+        new EventWriter(fallback, target.RunId, "session-1", 1).Write("apiReturned", "RelinquishOwnership", new { authorization = "FALLBACK_SECRET" });
+        var verify = Path.Combine(dir, "verify");
+        Contract.WriteJson(Path.Combine(verify, "_logs", "run-plan.json"), new { runId = Guid.NewGuid().ToString("N"), operation = "verify-detach", verification = target });
+        var report = File.ReadAllText(ReportExporter.Export(verify));
+        Check(report.Contains("RelinquishOwnership")); Check(report.Contains("Чужие события в исходном Probe исключены"));
+        Check(report.Contains("RunId результата исходного Probe не совпадает"));
+        Check(!report.Contains("FOREIGN_RESULT")); Check(!report.Contains("FOREIGN_EVENT")); Check(!report.Contains("FALLBACK_SECRET"));
+    }
+    finally { if (Directory.Exists(fallback)) Directory.Delete(fallback, true); }
+}));
 await TestAsync("REST BOM and model presence; non-success is unverified", async () =>
 {
     await WithServer(200, "\uFEFF{\"Models\":[{\"Name\":\"x.rvt\"}]}", async (settings, events) => Equal("found", await RestProbe.CheckModel(settings, RsnPath.Parse("RSN://localhost/Test/X.RVT"), events)));

@@ -112,29 +112,13 @@ public static class ReportExporter
         }
         b.AppendLine("\n=== СОБЫТИЯ (JSONL) ===");
         b.Append(evidence);
+        AppendOriginalProbe(b, logs, runDirectory);
         var boot = events.FirstOrDefault(e => e.Type == "launcherStarting");
         var bootPath = boot?.Data.TryGetProperty("bootLogPath", out var bootValue) == true && bootValue.ValueKind == JsonValueKind.String ? bootValue.GetString() : null;
         b.AppendLine("\n=== BOOT LOG ===");
         try { b.AppendLine(!string.IsNullOrEmpty(bootPath) && File.Exists(bootPath) ? ReadShared(bootPath) : "Не получен; запуск мог выполняться без Start.cmd."); }
         catch (Exception ex) { b.AppendLine("Недоступен: " + ex.Message); }
-        var journal = ready?.Data.TryGetProperty("journalPath", out var j) == true ? j.GetString() : null;
-        b.AppendLine("\n=== REVIT JOURNAL ===");
-        if (!string.IsNullOrEmpty(journal))
-        {
-            try
-            {
-                var snapshot = JournalSnapshot.Read(journal);
-                b.AppendLine($"Источник: {journal}; размер при чтении: {snapshot.FileLength}; начальное смещение байтов: {snapshot.ByteOffset}; байт в снимке: {snapshot.Bytes.Length}.");
-                b.AppendLine($"Кодировка: {snapshot.EncodingDescription}. Текст: последние <=1000 строк из <=2 MiB; первая неполная строка отброшена при обрезке.");
-                b.AppendLine(snapshot.Text);
-                b.AppendLine($"\n=== JOURNAL RAW BYTES BASE64; SHA256={snapshot.Sha256} ===");
-                b.AppendLine("Исходный фрагмент до преобразования текста, включая неполную первую строку; может содержать больше 1000 строк.");
-                b.AppendLine(Convert.ToBase64String(snapshot.Bytes, Base64FormattingOptions.InsertLineBreaks));
-                b.AppendLine("=== END JOURNAL RAW BYTES ===");
-            }
-            catch (Exception ex) { b.AppendLine("Не удалось прочитать journal: " + ex); }
-        }
-        else b.AppendLine("Путь не получен от add-in; journal постороннего сеанса не подставляется.");
+        AppendJournal(b, ready, "");
         var target = Path.Combine(runDirectory, $"RevitBatch_Diagnostic_{runId ?? "unknown"}.txt");
         try { File.WriteAllText(target, b.ToString(), new UTF8Encoding(true)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -145,6 +129,110 @@ public static class ReportExporter
             File.WriteAllText(target, b.AppendLine("\nОтказ записи отчёта в папку задания: " + ex).ToString(), new UTF8Encoding(true));
         }
         return target;
+    }
+
+    private static void AppendJournal(StringBuilder report, DiagnosticEvent? ready, string prefix)
+    {
+        string? journal;
+        try { journal = ready?.Data.TryGetProperty("journalPath", out var j) == true ? j.GetString() : null; }
+        catch (Exception ex) { report.AppendLine("Не удалось прочитать путь journal: " + ex); return; }
+        report.AppendLine($"\n=== {prefix}REVIT JOURNAL ===");
+        if (!string.IsNullOrEmpty(journal))
+        {
+            try
+            {
+                var snapshot = JournalSnapshot.Read(journal);
+                report.AppendLine($"Источник: {journal}; размер при чтении: {snapshot.FileLength}; начальное смещение байтов: {snapshot.ByteOffset}; байт в снимке: {snapshot.Bytes.Length}.");
+                report.AppendLine($"Кодировка: {snapshot.EncodingDescription}. Текст: последние <=1000 строк из <=2 MiB; первая неполная строка отброшена при обрезке.");
+                report.AppendLine(snapshot.Text);
+                report.AppendLine($"\n=== {prefix}JOURNAL RAW BYTES BASE64; SHA256={snapshot.Sha256} ===");
+                report.AppendLine("Исходный фрагмент до преобразования текста, включая неполную первую строку; может содержать больше 1000 строк.");
+                report.AppendLine(Convert.ToBase64String(snapshot.Bytes, Base64FormattingOptions.InsertLineBreaks));
+                report.AppendLine($"=== END {prefix}JOURNAL RAW BYTES ===");
+            }
+            catch (Exception ex) { report.AppendLine("Не удалось прочитать journal: " + ex); }
+        }
+        else report.AppendLine("Путь не получен от add-in; journal постороннего сеанса не подставляется.");
+    }
+
+    private static void AppendOriginalProbe(StringBuilder report, string verificationLogs, string verificationDirectory)
+    {
+        try
+        {
+            using var plan = JsonDocument.Parse(ReadShared(Path.Combine(verificationLogs, "run-plan.json")));
+            if (!plan.RootElement.TryGetProperty("operation", out var operation) || operation.GetString() != "verify-detach") return;
+            report.AppendLine("\n=== ИСХОДНЫЙ PROBE ===");
+            var reference = plan.RootElement.GetProperty("verification").Deserialize<VerificationTarget>(Contract.Json)
+                ?? throw new InvalidDataException("В плане проверки отсутствует ссылка на Probe.");
+            if (!Guid.TryParseExact(reference.RunId, "N", out _) || !Path.IsPathFullyQualified(reference.RunDirectory) ||
+                reference.RunDirectory.StartsWith(@"\\") || reference.RunDirectory.StartsWith("//") || VerificationTarget.SamePath(reference.RunDirectory, verificationDirectory))
+                throw new InvalidDataException("Неверная локальная папка или RunId исходного Probe.");
+            var logs = Path.Combine(reference.RunDirectory, "_logs");
+            var sourcePlan = ReadShared(Path.Combine(logs, "run-plan.json"));
+            using var original = JsonDocument.Parse(sourcePlan);
+            var p = original.RootElement;
+            if (p.GetProperty("runId").GetString() != reference.RunId || p.GetProperty("mode").GetString() != "detach" ||
+                RsnPath.Parse(p.GetProperty("source").GetString()!).Normalized != reference.SourcePath ||
+                p.GetProperty("audit").GetBoolean() != reference.Audit || p.GetProperty("openAllWorksets").GetBoolean() != reference.OpenAllWorksets ||
+                p.TryGetProperty("operation", out var originalOperation) && originalOperation.GetString() != "probe")
+                throw new InvalidDataException("План исходного Probe не соответствует выбранной ссылке.");
+            report.AppendLine($"RunId: {reference.RunId}; папка: {reference.RunDirectory}");
+            report.AppendLine("Данные сохранения приведены отдельно; они не изменяют итог текущей проверки. RVT для экспорта не открывается и не изменяется.");
+            foreach (var name in new[] { "run-plan.json", "session-1.result.json", "build-info.json", "session-1.pid.json" })
+            {
+                report.AppendLine($"\n=== PROBE {name} ===");
+                try
+                {
+                    var path = Path.Combine(logs, name);
+                    if (!File.Exists(path)) { report.AppendLine("Файл отсутствует."); continue; }
+                    var content = name == "run-plan.json" ? sourcePlan : ReadShared(path);
+                    if (name is "session-1.result.json")
+                    {
+                        using var result = JsonDocument.Parse(content);
+                        if (result.RootElement.GetProperty("runId").GetString() != reference.RunId) throw new InvalidDataException("RunId результата исходного Probe не совпадает.");
+                    }
+                    report.AppendLine(Redact(content));
+                }
+                catch (Exception ex) { report.AppendLine("Недоступен: " + ex); }
+            }
+            List<string> issues = [];
+            List<DiagnosticEvent> events = [];
+            foreach (var directory in new[] { logs, Path.Combine(Contract.LocalLogs, reference.RunId), Path.Combine(Path.GetTempPath(), "RevitBatch", reference.RunId) }.Distinct(StringComparer.OrdinalIgnoreCase).Where(Directory.Exists))
+            {
+                try
+                {
+                    foreach (var path in Directory.GetFiles(directory, "*.events.jsonl").Order())
+                    {
+                        try
+                        {
+                            var read = EventReader.Read(path);
+                            issues.AddRange(read.Issues);
+                            if (read.Events.Any(e => e.RunId != reference.RunId)) issues.Add("Чужие события в исходном Probe исключены: " + path);
+                            report.AppendLine($"\n=== PROBE {path} ===");
+                            foreach (var e in read.Events.Where(e => e.RunId == reference.RunId))
+                            {
+                                events.Add(e);
+                                report.AppendLine(Redact(JsonSerializer.Serialize(e, Contract.Json), false));
+                            }
+                        }
+                        catch (Exception ex) { issues.Add(path + ": " + ex); }
+                    }
+                }
+                catch (Exception ex) { issues.Add(directory + ": " + ex); }
+            }
+            var ordered = events.DistinctBy(e => (e.RunId, e.Source, e.Pid, e.Sequence)).OrderBy(e => e.TimestampUtc).ThenBy(e => e.Sequence).ToList();
+            if (ordered.Count == 0) issues.Add("Нет читаемых событий исходного Probe.");
+            foreach (var stream in ordered.GroupBy(e => (e.Source, e.Pid)))
+            {
+                var sequences = stream.Select(e => e.Sequence).Order().ToArray();
+                if (sequences[0] != 1 || sequences.Zip(sequences.Skip(1)).Any(pair => pair.Second != pair.First + 1)) issues.Add($"Пробел в последовательности исходного Probe: {stream.Key}.");
+            }
+            report.AppendLine("\n=== ПОЛНОТА ИСХОДНОГО PROBE ===");
+            report.AppendLine(issues.Count == 0 ? "Повреждения читаемых событий исходного Probe не обнаружены. Отсутствующие события восстановить невозможно." : string.Join('\n', issues));
+            report.AppendLine("Итог только по событиям исходного Probe: " + Describe(ordered));
+            AppendJournal(report, ordered.LastOrDefault(e => e.Type == "ready"), "PROBE ");
+        }
+        catch (Exception ex) { report.AppendLine("Исходный Probe не включён: " + ex); }
     }
 
     public static string Describe(IReadOnlyList<DiagnosticEvent> events)
