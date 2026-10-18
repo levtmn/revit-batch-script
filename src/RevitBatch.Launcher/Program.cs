@@ -14,9 +14,9 @@ try
     if (command == "--menu")
     {
         Console.WriteLine($"Revit Batch — диагностический прототип {Contract.BuildId}");
-        Console.WriteLine("[1] - Проверка среды без открытия моделей\n[2] - Проверка одной тестовой модели\n[3] - Собрать TXT по папке задания\n[4] - Установить add-in\n[5] - Удалить add-in\n[6] - Сравнить сохранённую отсоединённую модель с источником\n[0] - Выход");
-        command = ReadChoice("Выберите действие:", "0", "1", "2", "3", "4", "5", "6") switch
-        { "1" => "--diagnose", "2" => "--probe", "3" => "--export-report", "4" => "--install-addin", "5" => "--uninstall-addin", "6" => "--verify-detach", _ => "--exit" };
+        Console.WriteLine("[1] - Проверка среды без открытия моделей\n[2] - Проверка одной тестовой модели\n[3] - Собрать TXT по папке задания\n[4] - Установить add-in\n[5] - Удалить add-in\n[6] - Сравнить сохранённую отсоединённую модель с источником\n[7] - Две тестовые модели по очереди в одном Revit\n[0] - Выход");
+        command = ReadChoice("Выберите действие:", "0", "1", "2", "3", "4", "5", "6", "7") switch
+        { "1" => "--diagnose", "2" => "--probe", "3" => "--export-report", "4" => "--install-addin", "5" => "--uninstall-addin", "6" => "--verify-detach", "7" => "--probe-sequence", _ => "--exit" };
     }
     if (command == "--exit") return 0;
     if (command is "--install-addin" or "--uninstall-addin") { Installer.Change(command == "--uninstall-addin"); return 0; }
@@ -27,7 +27,7 @@ try
         Console.WriteLine("Отчёт: " + ReportExporter.Export(Unquote(path)));
         return 0;
     }
-    if (command is not ("--diagnose" or "--probe" or "--verify-detach")) throw new ArgumentException("Неизвестный режим. Используйте --diagnose, --probe, --verify-detach, --export-report, --install-addin или --uninstall-addin.");
+    if (command is not ("--diagnose" or "--probe" or "--verify-detach" or "--probe-sequence")) throw new ArgumentException("Неизвестный режим. Используйте --diagnose, --probe, --probe-sequence, --verify-detach, --export-report, --install-addin или --uninstall-addin.");
     var runId = Guid.NewGuid().ToString("N");
     runDirectory = Path.Combine(Contract.LocalLogs, runId);
     var logs = Path.Combine(runDirectory, "_logs");
@@ -48,6 +48,7 @@ try
     if (!EnvironmentProbe.IsTarget(exe)) throw new InvalidOperationException($"Требуется Revit 2025.1 (сборка 25.1.0.44); найдено: {(exe is null || !File.Exists(exe) ? "не установлен" : FileVersionInfo.GetVersionInfo(exe).FileVersion)}.");
     Console.WriteLine("Это диагностический этап. Пакетная обработка ещё не реализована. Все диалоги Revit обрабатываются вручную.");
     VerificationTarget? verification = null;
+    string[] sequenceSources = [];
     RsnPath source;
     string mode;
     bool audit, all;
@@ -56,6 +57,24 @@ try
         verification = ReadVerificationTarget(args.Length > 1 ? args[1] : null);
         source = RsnPath.Parse(verification.SourcePath); mode = "detach"; audit = verification.Audit; all = verification.OpenAllWorksets;
         log.Write("verificationSelected", "verification", verification);
+    }
+    else if (command == "--probe-sequence")
+    {
+        Console.WriteLine("Последовательный Probe: один новый Revit, две разные тестовые модели.\nРежим: новый локальный; Audit: Нет; рабочие наборы: Редактируемые (все пользовательские закрыты).\nПосле обработки обе модели остаются открытыми. Это ещё не полный пакетный режим.");
+        while (true)
+        {
+            var first = Read("Модель 1 (Enter: RSN://revit/Test/Test_S1_R25.rvt):", "RSN://revit/Test/Test_S1_R25.rvt");
+            var second = Read("Модель 2 (Enter: RSN://revit/Test/Test_S2_R25.rvt):", "RSN://revit/Test/Test_S2_R25.rvt");
+            try
+            {
+                sequenceSources = new[] { first, second }.Select(p => RsnPath.Parse(p).Normalized).ToArray();
+                ProbeQueue.ValidateSources(sequenceSources);
+                break;
+            }
+            catch (Exception ex) when (ex is FormatException or InvalidDataException)
+            { Console.WriteLine("Список двух моделей не принят: " + ex.Message + " Повторите ввод."); }
+        }
+        source = RsnPath.Parse(sequenceSources[0]); mode = "local"; audit = all = false;
     }
     else
     {
@@ -66,13 +85,20 @@ try
         all = ReadChoice("Выберите способ открытия рабочих наборов:\n[1] - Редактируемые\n[2] - Все", "1", "2") == "2";
     }
     var output = OutputFolderPrompt.Read(Console.In, Console.Out, log);
-    var check = await RestProbe.CheckModel(settings, source, log);
-    log.Write("precheck", "REST", new { source = source.Normalized, outcome = check });
-    if (check == "missing") throw new InvalidOperationException("Модель отсутствует в успешно прочитанном списке Models сервера. Revit не запущен.");
-    if (check == "unverified" && ReadChoice("Наличие модели не подтверждено REST.\n[1] - Продолжить без проверки\n[2] - Отмена", "1", "2") == "2")
+    var sources = sequenceSources.Length == 0 ? new[] { source } : sequenceSources.Select(RsnPath.Parse).ToArray();
+    var checks = await RestProbe.CheckModels(settings, sources, log);
+    foreach (var item in checks) log.Write("precheck", "REST", new { source = item.Key, outcome = item.Value });
+    if (checks.Any(c => c.Value == "missing")) throw new InvalidOperationException("Модель отсутствует в успешно прочитанном списке Models сервера. Revit не запущен.\n" + string.Join('\n', checks.Where(c => c.Value == "missing").Select(c => c.Key)));
+    if (checks.Any(c => c.Value == "unverified") && ReadChoice("Наличие модели не подтверждено REST.\n[1] - Продолжить без проверки\n[2] - Отмена", "1", "2") == "2")
     { log.Write("cancelled", "confirmation"); Console.WriteLine("Отчёт: " + ReportExporter.Export(runDirectory)); return 0; }
     if (verification != null)
         Console.WriteLine($"Проверяемый RVT: {verification.OutputPath}\nИсточник сравнения: {source.Normalized}\nПроверка выполняется без сохранения моделей и без синхронизации. Исходник открывается временно отсоединённым.\nФоновые документы проверки будут закрыты без сохранения; другие сеансы Revit не используются.\nЗакройте проверяемую модель в других сеансах, чтобы она не менялась во время сравнения.\nОбычная настройка загрузки UI и геометрия/параметры элементов этой командой не проверяются.\nПапка журналов: {output}\\Revit_Batch_<время>");
+    else if (sequenceSources.Length != 0)
+    {
+        foreach (var model in new ProbeQueue(sequenceSources, Environment.UserName).Models)
+            Console.WriteLine($"[Сеанс 1] {model.Index}/2: {model.SourcePath}\n  Имя результата (оценка по пользователю Windows): {model.OutputFileName}");
+        Console.WriteLine($"При сохранении используется имя пользователя Revit.\nРежим: новый локальный; Audit: Нет; все пользовательские наборы закрыты.\nПапка результатов: {output}\\Revit_Batch_<время>\nСинхронизация с исходными моделями не выполняется.");
+    }
     else
         Console.WriteLine($"Модель: {source.Normalized}\nРежим: {mode}; Audit: {audit}; все рабочие наборы: {all}\nПапка результатов: {output}\\Revit_Batch_<время>\nСинхронизация с исходной моделью не выполняется.");
     if (ReadChoice("Начать обработку?\n[1] - Да\n[2] - Нет", "1", "2") == "2")
@@ -84,10 +110,10 @@ try
     logs = targetLogs;
     log = new EventWriter(logs, runId, "session-launcher");
     log.Write("confirmed", "launch", new { originalDirectory, runDirectory });
-    var manifest = new SessionManifest { RunId = runId, RunDirectory = runDirectory, SourcePath = source.Normalized, Mode = mode, Audit = audit, OpenAllWorksets = all, Operation = verification == null ? "probe" : "verify-detach", Verification = verification };
+    var manifest = new SessionManifest { RunId = runId, RunDirectory = runDirectory, SourcePath = source.Normalized, Mode = mode, Audit = audit, OpenAllWorksets = all, Operation = command == "--probe-sequence" ? "probe-sequence" : verification == null ? "probe" : "verify-detach", Verification = verification, SequenceSources = sequenceSources };
     var manifestPath = Path.Combine(logs, "session-1.manifest.json");
     Contract.WriteJson(manifestPath, manifest);
-    Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId, buildId = Contract.BuildId, sessionIndex = 1, source = source.Normalized, mode, audit, openAllWorksets = all, operation = manifest.Operation, verification, runDirectory, initialDiagnosticDirectory = originalDirectory });
+    Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId, buildId = Contract.BuildId, sessionIndex = 1, source = source.Normalized, mode, audit, openAllWorksets = all, operation = manifest.Operation, sequenceSources, verification, runDirectory, initialDiagnosticDirectory = originalDirectory });
     Contract.WriteJson(Path.Combine(originalDirectory, "_logs", "run-location.json"), new RunLocation(runId, runDirectory));
     var start = new ProcessStartInfo(exe!) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe!)! };
     start.ArgumentList.Add("/language"); start.ArgumentList.Add("RUS");
@@ -109,9 +135,10 @@ try
         var paths = new[] { Path.Combine(logs, "session-1.events.jsonl"), Path.Combine(Contract.LocalLogs, runId, "session-1.events.jsonl"), Path.Combine(Path.GetTempPath(), "RevitBatch", runId, "session-1.events.jsonl") };
         foreach (var e in paths.Where(File.Exists).SelectMany(p => EventReader.Read(p).Events).Where(e => e.RunId == runId && e.Sequence > printed).OrderBy(e => e.Sequence))
         {
-            Console.WriteLine($"[Сеанс 1] {e.Stage}: {e.Type}"); printed = e.Sequence;
+            var modelLabel = e.Data.TryGetProperty("modelIndex", out var index) && index.ValueKind == JsonValueKind.Number ? $" {index}/2" : "";
+            Console.WriteLine($"[Сеанс 1]{modelLabel} {e.Stage}: {e.Type}"); printed = e.Sequence;
             if (e.Pid != revit.Id) log.Write("pidMismatch", "monitor", new { expected = revit.Id, reported = e.Pid });
-            if (e.Type is "probeCompleted" or "probeFailed" or "verificationCompleted" or "verificationFailed" or "failedToStart") terminalType = e.Type;
+            if (e.Type is "probeCompleted" or "probeFailed" or "verificationCompleted" or "verificationFailed" or "sequenceCompleted" or "sequenceFailed" or "failedToStart") terminalType = e.Type;
         }
         if (!warned && clock.Elapsed.TotalSeconds > settings.ReadinessWarningSeconds)
         { Console.WriteLine("Ожидание продолжается. Проверьте диалоги и запрос загрузки add-in в Revit. Процесс по таймеру не завершается."); warned = true; }
@@ -120,8 +147,24 @@ try
     if (!File.Exists(resultPath) && revit.HasExited) log.Write("processExited", "monitor", new { revit.ExitCode });
     else if (!File.Exists(resultPath)) log.Write("resultUnavailable", "monitor", new { terminalType });
     else log.Write("sessionFinished", "monitor", new { result = Contract.ReadJson<SessionResult>(resultPath) });
+    if (sequenceSources.Length != 0)
+    {
+        var progressPath = Path.Combine(logs, "sequence-progress.json");
+        try
+        {
+            var progress = Contract.ReadJson<ProbeQueueProgress>(progressPath);
+            if (progress.RunId != runId) throw new InvalidDataException("RunId результатов очереди не совпадает.");
+            foreach (var model in progress.Models)
+            {
+                var result = progress.Results.SingleOrDefault(r => r.Model.Index == model.Index);
+                var status = result == null ? "Не обработана: результат не подтверждён" : result.Outcome == "savedVerified" ? "Готово: " + result.OutputPath : "Пропускается: " + result.Error?.Split('\n')[0].TrimEnd('\r');
+                Console.WriteLine($"[Сеанс 1] {model.Index}/2 {model.SourcePath} — {status}");
+            }
+        }
+        catch (Exception ex) { log.Write("queueSummaryUnavailable", "monitor", new { exception = ex.ToString() }); Console.WriteLine("Сводка очереди недоступна: " + ex.Message + " См. TXT."); }
+    }
     Console.WriteLine("Отчёт: " + ReportExporter.Export(runDirectory));
-    return terminalType is "probeCompleted" or "verificationCompleted" || File.Exists(resultPath) && Contract.ReadJson<SessionResult>(resultPath).Outcome is "savedVerified" or "contentVerified" ? 0 : 1;
+    return terminalType is "probeCompleted" or "verificationCompleted" or "sequenceCompleted" || File.Exists(resultPath) && Contract.ReadJson<SessionResult>(resultPath).Outcome is "savedVerified" or "contentVerified" or "sequenceVerified" ? 0 : 1;
 }
 catch (Exception ex)
 {

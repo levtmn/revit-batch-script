@@ -22,6 +22,10 @@ public sealed class DiagnosticApplication : IExternalApplication
     private bool active;
     private bool scheduled;
     private bool initialized;
+    private bool executing;
+    private bool readyRecorded;
+    private ProbeQueue? queue;
+    private ProbeQueueModel? currentModel;
     private string stage = "bootstrap";
     private string? outputPath;
 
@@ -70,7 +74,7 @@ public sealed class DiagnosticApplication : IExternalApplication
     }
     private void Idling(object? sender, IdlingEventArgs e)
     {
-        if (finished || !initialized) return;
+        if (finished || !initialized || executing) return;
         e.SetRaiseWithoutDelay();
         if (!scheduled) Schedule();
     }
@@ -89,20 +93,26 @@ public sealed class DiagnosticApplication : IExternalApplication
 
     private void Execute(UIApplication ui)
     {
-        if (finished || manifest == null || log == null) return;
+        if (finished || executing || manifest == null || log == null) return;
+        executing = true;
+        scheduled = false;
         try
         {
             var app = ui.Application;
-            log.Write("ready", "ExternalEvent.Execute", new
+            if (!readyRecorded)
             {
-                app.VersionNumber, app.SubVersionNumber, app.VersionBuild, app.Username,
-                language = app.Language.ToString(), journalPath = app.RecordingJournalFilename,
-                buildId = Contract.BuildId, pid = Environment.ProcessId,
-                loadedAssemblies = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.FullName).ToArray(),
-                collaborationModules = AppDomain.CurrentDomain.GetAssemblies().Where(a =>
-                    new[] { "Collaborate", "CloudWorksharing", "A360", "ModelBrowser" }.Any(name => a.GetName().Name?.Contains(name, StringComparison.OrdinalIgnoreCase) == true))
-                    .Select(AssemblyEvidence).ToArray()
-            });
+                log.Write("ready", "ExternalEvent.Execute", new
+                {
+                    app.VersionNumber, app.SubVersionNumber, app.VersionBuild, app.Username,
+                    language = app.Language.ToString(), journalPath = app.RecordingJournalFilename,
+                    buildId = Contract.BuildId, pid = Environment.ProcessId,
+                    loadedAssemblies = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.FullName).ToArray(),
+                    collaborationModules = AppDomain.CurrentDomain.GetAssemblies().Where(a =>
+                        new[] { "Collaborate", "CloudWorksharing", "A360", "ModelBrowser" }.Any(name => a.GetName().Name?.Contains(name, StringComparison.OrdinalIgnoreCase) == true))
+                        .Select(AssemblyEvidence).ToArray()
+                });
+                readyRecorded = true;
+            }
             ui.DialogBoxShowing += Dialog;
             app.FailuresProcessing += Failures;
             active = true;
@@ -115,83 +125,126 @@ public sealed class DiagnosticApplication : IExternalApplication
                 Finish(outcome, comparison.Passed ? null : string.Join("\n", comparison.Issues));
                 return;
             }
-            var source = RsnPath.Parse(manifest.SourcePath);
-            var user = string.IsNullOrWhiteSpace(app.Username) ? Environment.UserName : app.Username;
-            outputPath = Path.Combine(manifest.RunDirectory, source.OutputName(manifest.Mode, user));
-            if (outputPath.Length > 220) throw new IOException("Путь результата длиннее 220 символов: консервативный предел прототипа с запасом для _backup.");
-            if (File.Exists(outputPath) || Directory.Exists(outputPath)) throw new IOException("Файл результата уже существует: " + outputPath);
-            var serverPath = ModelPathUtils.ConvertUserVisiblePathToModelPath(source.Normalized);
-            if (!serverPath.ServerPath) throw new InvalidOperationException("Путь не распознан Revit как серверный.");
-            using var options = new OpenOptions { Audit = manifest.Audit, DetachFromCentralOption = manifest.Mode == "local" ? DetachFromCentralOption.DoNotDetach : DetachFromCentralOption.DetachAndPreserveWorksets };
-            using var worksets = new WorksetConfiguration(manifest.OpenAllWorksets ? WorksetConfigurationOption.OpenAllWorksets : WorksetConfigurationOption.CloseAllWorksets);
-            options.SetOpenWorksetsConfiguration(worksets);
-            log.Write("options", "open", new { manifest.SourcePath, outputPath, manifest.Mode, manifest.Audit, manifest.OpenAllWorksets, revitUser = user, detachAndPrompt = false, overwrite = false, automaticDialogActions = false });
-            ModelPath openPath;
-            if (manifest.Mode == "local")
+            if (manifest.Operation == "probe-sequence")
             {
-                openPath = ModelPathUtils.ConvertUserVisiblePathToModelPath(outputPath);
-                Call("CreateNewLocal", () => WorksharingUtils.CreateNewLocal(serverPath, openPath));
-            }
-            else openPath = serverPath;
-            UIDocument? opened = null;
-            Call("OpenAndActivateDocument", () => opened = ui.OpenAndActivateDocument(openPath, options, false));
-            var doc = opened!.Document;
-            RecordDocument(doc, "afterOpen");
-            if (!doc.IsWorkshared) throw new InvalidOperationException("Открытая модель не поддерживает совместную работу.");
-            if (new FilteredWorksetCollector(doc).OfKind(WorksetKind.UserWorkset).Any(w => w.IsOpen != manifest.OpenAllWorksets)) throw new InvalidOperationException("Фактическое состояние пользовательских рабочих наборов не соответствует выбору.");
-            if (manifest.Mode == "local")
-            {
-                var central = doc.GetWorksharingCentralModelPath();
-                if (doc.IsDetached || !central.ServerPath || !SamePath(ModelPathUtils.ConvertModelPathToUserVisiblePath(central), source.Normalized)) throw new InvalidOperationException("Локальная копия не связана с исходной центральной моделью.");
-                using var save = new SaveOptions();
-                Call("Save", () => doc.Save(save));
-            }
-            else
-            {
-                if (!doc.IsDetached) throw new InvalidOperationException("Модель не отсоединена.");
-                using var save = new SaveAsOptions { OverwriteExistingFile = false };
-                using var sharing = new WorksharingSaveAsOptions
+                if (queue == null)
                 {
-                    SaveAsCentral = true, ClearTransmitted = false,
-                    OpenWorksetsDefault = manifest.OpenAllWorksets ? SimpleWorksetConfiguration.AllWorksets : SimpleWorksetConfiguration.AllEditable
-                };
-                save.SetWorksharingOptions(sharing);
-                Call("SaveAs", () => doc.SaveAs(outputPath, save));
-                var central = ModelPathUtils.ConvertModelPathToUserVisiblePath(doc.GetWorksharingCentralModelPath());
-                if (doc.IsDetached || !SamePath(central, outputPath)) throw new InvalidOperationException("Независимый центральный путь результата не подтверждён.");
+                    if (app.Documents.Size != 0) throw new InvalidOperationException("Последовательный Probe требует пустой новый сеанс Revit.");
+                    var user = string.IsNullOrWhiteSpace(app.Username) ? Environment.UserName : app.Username;
+                    queue = new ProbeQueue(manifest.SequenceSources, user);
+                    log.Write("sequencePlanned", "queue", new { models = queue.Models, revitUser = user, automaticDialogActions = false });
+                    WriteQueueProgress();
+                }
+                var result = queue.Advance(model =>
+                {
+                    currentModel = model;
+                    outputPath = null;
+                    log.Write("sequenceModelStarting", "queue", new { modelIndex = model.Index, model.SourcePath, model.OutputFileName });
+                    return RunProbe(ui, model.SourcePath, model.OutputFileName);
+                });
+                log.Write("sequenceModelFinished", "queue", new { modelIndex = result.Model.Index, result, failedStage = result.Error == null ? null : stage, attemptedOutputPath = outputPath, note = "Открытый документ автоматически не закрывается." });
+                WriteQueueProgress();
+                if (!queue.IsComplete) return; // Idling schedules the next ExternalEvent after this one returns.
+                var documents = app.Documents.Cast<Document>().Select(d => new { d.Title, d.PathName, d.IsModified }).ToArray();
+                var missing = queue.Results.Where(r => r.Outcome == "savedVerified" && !documents.Any(d => SamePath(d.PathName, r.OutputPath!))).Select(r => r.Model.Index).ToArray();
+                log.Write("sequenceDocumentsChecked", "verification", new { documents, missingSuccessfulModels = missing });
+                var passed = queue.Passed && missing.Length == 0;
+                log.Write(passed ? "sequenceCompleted" : "sequenceFailed", "finished", new { results = queue.Results, missingSuccessfulModels = missing, outcome = passed ? "sequenceVerified" : "sequenceIncomplete" });
+                outputPath = null;
+                Finish(passed ? "sequenceVerified" : "sequenceIncomplete", passed ? null : "Не все модели сохранены и оставлены открытыми. См. результаты каждой модели и sequence-progress.json.");
+                return;
             }
-            RecordDocument(doc, "afterSave");
-            if (manifest.Mode == "detach" && new FilteredWorksetCollector(doc).OfKind(WorksetKind.UserWorkset).Any(w => !string.IsNullOrEmpty(w.Owner)))
-            {
-                var central = doc.GetWorksharingCentralModelPath();
-                if (doc.IsDetached || central.ServerPath || !SamePath(ModelPathUtils.ConvertModelPathToUserVisiblePath(central), outputPath) || !SamePath(doc.PathName, outputPath))
-                    throw new InvalidOperationException("Освобождение владения разрешено только в новой центральной модели результата.");
-                if (doc.IsModified || doc.IsModifiable) throw new InvalidOperationException("Перед освобождением владения есть несохранённые изменения или открытая транзакция. Автоматическая синхронизация не выполняется.");
-                using var relinquish = new RelinquishOptions(true);
-                using var access = new TransactWithCentralOptions();
-                Call("RelinquishOwnership", () => WorksharingUtils.RelinquishOwnership(doc, relinquish, access));
-                RecordDocument(doc, "afterRelinquish");
-            }
-            if (manifest.Mode == "detach" && new FilteredWorksetCollector(doc).OfKind(WorksetKind.UserWorkset).Any(w => !string.IsNullOrEmpty(w.Owner)))
-                throw new InvalidOperationException("После сохранения и освобождения владения остались владельцы пользовательских рабочих наборов. Результат требует ручной проверки.");
-            var target = new System.IO.FileInfo(outputPath);
-            if (!target.Exists) throw new IOException("После сохранения файл результата отсутствует.");
-            log.Write("modelVerified", "verification", new { outputPath, length = target.Exists ? target.Length : 0, target.LastWriteTimeUtc, note = "Сохранность элементов закрытых рабочих наборов и настройки при повторном открытии требуют отдельной проверки." });
+            outputPath = RunProbe(ui, manifest.SourcePath);
             log.Write("probeCompleted", "finished", new { outputPath, outcome = "savedVerified" });
             Finish("savedVerified", null);
         }
         catch (Exception ex)
         {
-            log.Write(manifest.Operation == "verify-detach" ? "verificationFailed" : "probeFailed", stage, new { outputPath, exception = ex.ToString(), note = manifest.Operation == "verify-detach" ? "Закрываются только временные фоновые документы проверки, без сохранения." : "Открытый документ автоматически не закрывается." });
+            log.Write(manifest.Operation == "verify-detach" ? "verificationFailed" : manifest.Operation == "probe-sequence" ? "sequenceFailed" : "probeFailed", stage, new { outputPath, exception = ex.ToString(), note = manifest.Operation == "verify-detach" ? "Закрываются только временные фоновые документы проверки, без сохранения." : "Открытый документ автоматически не закрывается." });
             Finish("failed", ex.ToString());
         }
         finally
         {
+            executing = false;
             active = false;
             ui.DialogBoxShowing -= Dialog;
             ui.Application.FailuresProcessing -= Failures;
-            Unsubscribe();
+            if (finished) Unsubscribe();
         }
+    }
+
+    private void WriteQueueProgress() => Contract.WriteJson(Path.Combine(manifest!.LogsDirectory, "sequence-progress.json"),
+        new ProbeQueueProgress(manifest.RunId, queue!.Models.ToArray(), queue.Results.ToArray(), queue.IsComplete, queue.Passed));
+
+    private string RunProbe(UIApplication ui, string sourcePath, string? plannedOutputName = null)
+    {
+        stage = "modelPreparation";
+        var manifest = this.manifest!;
+        var log = this.log!;
+        var app = ui.Application;
+        var source = RsnPath.Parse(sourcePath);
+        var user = string.IsNullOrWhiteSpace(app.Username) ? Environment.UserName : app.Username;
+        outputPath = Path.Combine(manifest.RunDirectory, plannedOutputName ?? source.OutputName(manifest.Mode, user));
+        if (outputPath.Length > 220) throw new IOException("Путь результата длиннее 220 символов: консервативный предел прототипа с запасом для _backup.");
+        if (File.Exists(outputPath) || Directory.Exists(outputPath)) throw new IOException("Файл результата уже существует: " + outputPath);
+        var serverPath = ModelPathUtils.ConvertUserVisiblePathToModelPath(source.Normalized);
+        if (!serverPath.ServerPath) throw new InvalidOperationException("Путь не распознан Revit как серверный.");
+        using var options = new OpenOptions { Audit = manifest.Audit, DetachFromCentralOption = manifest.Mode == "local" ? DetachFromCentralOption.DoNotDetach : DetachFromCentralOption.DetachAndPreserveWorksets };
+        using var worksets = new WorksetConfiguration(manifest.OpenAllWorksets ? WorksetConfigurationOption.OpenAllWorksets : WorksetConfigurationOption.CloseAllWorksets);
+        options.SetOpenWorksetsConfiguration(worksets);
+        log.Write("options", "open", new { modelIndex = currentModel?.Index, sourcePath = source.Normalized, outputPath, manifest.Mode, manifest.Audit, manifest.OpenAllWorksets, revitUser = user, detachAndPrompt = false, overwrite = false, automaticDialogActions = false });
+        ModelPath openPath;
+        if (manifest.Mode == "local")
+        {
+            openPath = ModelPathUtils.ConvertUserVisiblePathToModelPath(outputPath);
+            Call("CreateNewLocal", () => WorksharingUtils.CreateNewLocal(serverPath, openPath));
+        }
+        else openPath = serverPath;
+        UIDocument? opened = null;
+        Call("OpenAndActivateDocument", () => opened = ui.OpenAndActivateDocument(openPath, options, false));
+        var doc = opened!.Document;
+        RecordDocument(doc, "afterOpen");
+        if (!doc.IsWorkshared) throw new InvalidOperationException("Открытая модель не поддерживает совместную работу.");
+        if (new FilteredWorksetCollector(doc).OfKind(WorksetKind.UserWorkset).Any(w => w.IsOpen != manifest.OpenAllWorksets)) throw new InvalidOperationException("Фактическое состояние пользовательских рабочих наборов не соответствует выбору.");
+        if (manifest.Mode == "local")
+        {
+            var central = doc.GetWorksharingCentralModelPath();
+            if (doc.IsDetached || !central.ServerPath || !SamePath(ModelPathUtils.ConvertModelPathToUserVisiblePath(central), source.Normalized)) throw new InvalidOperationException("Локальная копия не связана с исходной центральной моделью.");
+            using var save = new SaveOptions();
+            Call("Save", () => doc.Save(save));
+        }
+        else
+        {
+            if (!doc.IsDetached) throw new InvalidOperationException("Модель не отсоединена.");
+            using var save = new SaveAsOptions { OverwriteExistingFile = false };
+            using var sharing = new WorksharingSaveAsOptions
+            {
+                SaveAsCentral = true, ClearTransmitted = false,
+                OpenWorksetsDefault = manifest.OpenAllWorksets ? SimpleWorksetConfiguration.AllWorksets : SimpleWorksetConfiguration.AllEditable
+            };
+            save.SetWorksharingOptions(sharing);
+            Call("SaveAs", () => doc.SaveAs(outputPath, save));
+            var central = ModelPathUtils.ConvertModelPathToUserVisiblePath(doc.GetWorksharingCentralModelPath());
+            if (doc.IsDetached || !SamePath(central, outputPath)) throw new InvalidOperationException("Независимый центральный путь результата не подтверждён.");
+        }
+        RecordDocument(doc, "afterSave");
+        if (manifest.Mode == "detach" && new FilteredWorksetCollector(doc).OfKind(WorksetKind.UserWorkset).Any(w => !string.IsNullOrEmpty(w.Owner)))
+        {
+            var central = doc.GetWorksharingCentralModelPath();
+            if (doc.IsDetached || central.ServerPath || !SamePath(ModelPathUtils.ConvertModelPathToUserVisiblePath(central), outputPath) || !SamePath(doc.PathName, outputPath))
+                throw new InvalidOperationException("Освобождение владения разрешено только в новой центральной модели результата.");
+            if (doc.IsModified || doc.IsModifiable) throw new InvalidOperationException("Перед освобождением владения есть несохранённые изменения или открытая транзакция. Автоматическая синхронизация не выполняется.");
+            using var relinquish = new RelinquishOptions(true);
+            using var access = new TransactWithCentralOptions();
+            Call("RelinquishOwnership", () => WorksharingUtils.RelinquishOwnership(doc, relinquish, access));
+            RecordDocument(doc, "afterRelinquish");
+        }
+        if (manifest.Mode == "detach" && new FilteredWorksetCollector(doc).OfKind(WorksetKind.UserWorkset).Any(w => !string.IsNullOrEmpty(w.Owner)))
+            throw new InvalidOperationException("После сохранения и освобождения владения остались владельцы пользовательских рабочих наборов. Результат требует ручной проверки.");
+        var target = new System.IO.FileInfo(outputPath);
+        if (!target.Exists) throw new IOException("После сохранения файл результата отсутствует.");
+        log.Write("modelVerified", "verification", new { modelIndex = currentModel?.Index, sourcePath = source.Normalized, outputPath, length = target.Exists ? target.Length : 0, target.LastWriteTimeUtc, note = "Сохранность элементов закрытых рабочих наборов и настройки при повторном открытии требуют отдельной проверки." });
+        return outputPath;
     }
 
     private static object AssemblyEvidence(Assembly assembly)
@@ -209,15 +262,15 @@ public sealed class DiagnosticApplication : IExternalApplication
     {
         stage = api;
         var watch = Stopwatch.StartNew();
-        log!.Write("apiStarting", api, new { outputPath });
+        log!.Write("apiStarting", api, new { modelIndex = currentModel?.Index, sourcePath = currentModel?.SourcePath, outputPath });
         action();
-        log.Write("apiReturned", api, new { elapsedMs = watch.ElapsedMilliseconds, outputPath });
+        log.Write("apiReturned", api, new { modelIndex = currentModel?.Index, sourcePath = currentModel?.SourcePath, elapsedMs = watch.ElapsedMilliseconds, outputPath });
     }
     private void RecordDocument(Document doc, string when)
     {
         var states = new FilteredWorksetCollector(doc).OfKind(WorksetKind.UserWorkset).Select(w => new { id = w.Id.IntegerValue, w.Name, w.IsOpen, w.Owner, w.IsEditable }).ToArray();
         var central = doc.IsWorkshared && !doc.IsDetached ? ModelPathUtils.ConvertModelPathToUserVisiblePath(doc.GetWorksharingCentralModelPath()) : null;
-        log!.Write("documentSnapshot", when, new { doc.Title, doc.PathName, doc.IsWorkshared, doc.IsDetached, doc.IsModified, centralPath = central, worksets = states });
+        log!.Write("documentSnapshot", when, new { modelIndex = currentModel?.Index, sourcePath = currentModel?.SourcePath, doc.Title, doc.PathName, doc.IsWorkshared, doc.IsDetached, doc.IsModified, centralPath = central, worksets = states });
     }
     private static bool SamePath(string a, string b) => string.Equals(a.Replace('\\', '/').TrimEnd('/'), b.Replace('\\', '/').TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
 
@@ -227,7 +280,7 @@ public sealed class DiagnosticApplication : IExternalApplication
         try
         {
             var message = e is TaskDialogShowingEventArgs task ? task.Message : e is MessageBoxShowingEventArgs box ? box.Message : null;
-            log!.Write("awaitingUser", stage, new { e.DialogId, message, argsType = e.GetType().FullName, action = "manual", outputPath });
+            log!.Write("awaitingUser", stage, new { modelIndex = currentModel?.Index, sourcePath = currentModel?.SourcePath, e.DialogId, message, argsType = e.GetType().FullName, action = "manual", outputPath });
         }
         catch (Exception ex) { log!.Write("observerFailed", "dialog", new { exception = ex.ToString() }); }
     }
@@ -242,7 +295,7 @@ public sealed class DiagnosticApplication : IExternalApplication
                 var id = failure.GetFailureDefinitionId();
                 log!.Write("failureObserved", stage, new
                 {
-                    failureDefinitionId = id.Guid, severity = failure.GetSeverity().ToString(), text = failure.GetDescriptionText(),
+                    modelIndex = currentModel?.Index, sourcePath = currentModel?.SourcePath, failureDefinitionId = id.Guid, severity = failure.GetSeverity().ToString(), text = failure.GetDescriptionText(),
                     failingElementIds = failure.GetFailingElementIds().Select(i => i.Value).ToArray(),
                     hasResolutions = failure.HasResolutions(), action = "manual", outputPath
                 });
@@ -250,7 +303,7 @@ public sealed class DiagnosticApplication : IExternalApplication
                 {
                     var definition = Application.GetFailureDefinitionRegistry().FindFailureDefinition(id);
                     var resolutions = definition.GetApplicableResolutionTypes().Select(r => new { type = r.ToString(), caption = definition.GetResolutionCaption(r), available = failure.HasResolutionOfType(r) }).ToArray();
-                    log.Write("failureResolutions", stage, new { failureDefinitionId = id.Guid, resolutions, defaultResolutionCaption = failure.HasResolutions() ? failure.GetDefaultResolutionCaption() : null });
+                    log.Write("failureResolutions", stage, new { modelIndex = currentModel?.Index, sourcePath = currentModel?.SourcePath, failureDefinitionId = id.Guid, resolutions, defaultResolutionCaption = failure.HasResolutions() ? failure.GetDefaultResolutionCaption() : null });
                 }
                 catch (Exception ex) { log.Write("observerFailed", "resolutions", new { failureDefinitionId = id.Guid, exception = ex.ToString() }); }
             }
@@ -282,6 +335,6 @@ public sealed class DiagnosticApplication : IExternalApplication
     private sealed class ProbeHandler(DiagnosticApplication owner) : IExternalEventHandler
     {
         public void Execute(UIApplication app) => owner.Execute(app);
-        public string GetName() => "Revit Batch single-model diagnostic";
+        public string GetName() => "Revit Batch diagnostic scheduler";
     }
 }

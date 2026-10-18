@@ -39,6 +39,74 @@ await Test("Manifest refuses token, build, schema and mode mismatches", () => Wi
     Throws<InvalidDataException>(() => (m with { SchemaVersion = 999 }).Validate(m.Token, Contract.BuildId));
     Throws<InvalidDataException>(() => (m with { Mode = "overwrite" }).Validate(m.Token, Contract.BuildId));
 }));
+await Test("Sequence plan preserves two sources and disambiguates equal output names", () =>
+{
+    var queue = new ProbeQueue(["RSN://revit/AR/x.rvt", "RSN://revit/KR/X.rvt"], "Иван:Петров");
+    Equal("RSN://revit/AR/x.rvt", queue.Models[0].SourcePath);
+    Equal("RSN://revit/KR/X.rvt", queue.Models[1].SourcePath);
+    Equal("x_Иван_Петров.rvt", queue.Models[0].OutputFileName);
+    Equal("X_Иван_Петров_02.rvt", queue.Models[1].OutputFileName);
+    Equal(1, queue.Models[0].Index); Equal(2, queue.Models[1].Index);
+    Check(!queue.IsComplete && !queue.Passed && queue.Results.Count == 0);
+    Throws<InvalidDataException>(() => new ProbeQueue(["RSN://revit/x.rvt", "rsn:\\\\REVIT\\X.RVT"], "user"));
+    Throws<InvalidDataException>(() => new ProbeQueue(["RSN://revit/x.rvt"], "user"));
+    Throws<InvalidDataException>(() => new ProbeQueue(["RSN://revit/x.rvt", ""], "user"));
+    Throws<InvalidDataException>(() => new ProbeQueue(null!, "user"));
+});
+await Test("Sequence manifest rejects other modes, options and mixed operations", () => WithDirectory(dir =>
+{
+    Directory.CreateDirectory(Path.Combine(dir, "_logs"));
+    var m = new SessionManifest { RunDirectory = dir, SourcePath = "RSN://revit/Test/x.rvt", Operation = "probe-sequence", SequenceSources = ["RSN://revit/Test/x.rvt", "RSN://revit/Test/y.rvt"] };
+    m.Validate(m.Token, Contract.BuildId);
+    foreach (var bad in new[] { m with { Mode = "detach" }, m with { Audit = true }, m with { OpenAllWorksets = true }, m with { SourcePath = m.SequenceSources[1] }, m with { Operation = "probe" }, m with { SequenceSources = null! } })
+        Throws<InvalidDataException>(() => bad.Validate(bad.Token, Contract.BuildId));
+}));
+await Test("Queue executes only one model per advance and cannot replay a finished queue", () =>
+{
+    var queue = new ProbeQueue(["RSN://revit/Test/x.rvt", "RSN://revit/Test/y.rvt"], "user");
+    var order = new List<int>();
+    var first = queue.Advance(model => { order.Add(model.Index); return model.OutputFileName; });
+    Equal(1, order.Count); Check(!queue.IsComplete && !queue.Passed);
+    var second = queue.Advance(model =>
+    {
+        Equal("savedVerified", queue.Results.Single().Outcome);
+        Check(first.FinishedUtc <= DateTimeOffset.UtcNow);
+        order.Add(model.Index); return model.OutputFileName;
+    });
+    Check(order.SequenceEqual(new[] { 1, 2 })); Check(queue.Passed && queue.IsComplete);
+    Check(second.StartedUtc >= first.FinishedUtc);
+    Throws<InvalidOperationException>(() => queue.Advance(_ => throw new Exception("must never run")));
+    Equal(2, queue.Results.Count);
+});
+await Test("Model exception is retained and the second model can still complete without session success", () =>
+{
+    var queue = new ProbeQueue(["RSN://revit/Test/x.rvt", "RSN://revit/Test/y.rvt"], "user");
+    var failedModel = queue.Advance(_ => throw new IOException("synthetic save failure, no Revit called"));
+    Equal("failed", failedModel.Outcome); Check(failedModel.Error!.Contains("synthetic save failure"));
+    Equal(null, failedModel.OutputPath); Equal(1, queue.Results.Count); Check(!queue.IsComplete);
+    var next = queue.Advance(model => { Equal(2, model.Index); return model.OutputFileName; });
+    Equal("savedVerified", next.Outcome); Check(queue.IsComplete && !queue.Passed);
+});
+await Test("Interrupted sequence TXT retains the first result without promoting it to session completion", () => WithDirectory(dir =>
+{
+    var logs = Path.Combine(dir, "_logs"); var id = Guid.NewGuid().ToString("N");
+    var queue = new ProbeQueue(["RSN://revit/Test/x.rvt", "RSN://revit/Test/y.rvt"], "user");
+    Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId = id, operation = "probe-sequence" });
+    var writer = new EventWriter(logs, id, "session-1", 1);
+    writer.Write("sequencePlanned", "queue", new { models = queue.Models });
+    var first = queue.Advance(m => Path.Combine(dir, m.OutputFileName));
+    Contract.WriteJson(Path.Combine(logs, "sequence-progress.json"), new ProbeQueueProgress(id, queue.Models.ToArray(), queue.Results.ToArray(), queue.IsComplete, queue.Passed));
+    var restored = Contract.ReadJson<ProbeQueueProgress>(Path.Combine(logs, "sequence-progress.json"));
+    Equal(1, restored.Results.Length); Equal(2, restored.Models.Length); Check(!restored.AllSavesVerified);
+    writer.Write("sequenceModelFinished", "queue", new { result = first });
+    var report = File.ReadAllText(ReportExporter.Export(dir));
+    Check(report.Contains("Последовательный Probe не завершён")); Check(report.Contains("=== sequence-progress.json ==="));
+    Check(report.Contains("y_user.rvt")); Check(report.Contains("savedVerified")); Check(report.Contains("\"isComplete\": false"));
+    writer.Write("sequenceFailed", "finished", new { reason = "synthetic interruption" });
+    Check(ReportExporter.Describe(EventReader.Read(writer.PrimaryPath).Events).Contains("Ошибка:"));
+    writer.Write("sequenceCompleted", "finished");
+    Check(ReportExporter.Describe(EventReader.Read(writer.PrimaryPath).Events).Contains("Две модели последовательно сохранены"));
+}));
 await Test("Durable events survive missing result and ignore unfinished line", () => WithDirectory(dir =>
 {
     var w = new EventWriter(dir, Guid.NewGuid().ToString("N"), "session-1", 1);
@@ -456,6 +524,15 @@ await TestAsync("REST BOM and model presence; non-success is unverified", async 
     await WithServer(200, "not json", async (settings, events) => Equal("unverified", await RestProbe.CheckModel(settings, RsnPath.Parse("RSN://localhost/Test/X.RVT"), events)));
     foreach (var malformed in new[] { "[]", "null", "{\"Models\":[{\"Name\":123}]}" })
         await WithServer(200, malformed, async (settings, events) => Equal("unverified", await RestProbe.CheckModel(settings, RsnPath.Parse("RSN://localhost/Test/X.RVT"), events)));
+});
+await TestAsync("Two-model precheck lists a shared folder once and evaluates both names", async () =>
+{
+    await WithServer(200, "{\"Models\":[{\"Name\":\"x.rvt\"}]}", async (settings, events) =>
+    {
+        var checks = await RestProbe.CheckModels(settings, [RsnPath.Parse("RSN://localhost/Test/X.RVT"), RsnPath.Parse("RSN://LOCALHOST/test/Y.rvt")], events);
+        Equal("found", checks["RSN://localhost/Test/X.RVT"]); Equal("missing", checks["RSN://LOCALHOST/test/Y.rvt"]);
+        Equal(1, EventReader.Read(events.PrimaryPath).Events.Count(e => e.Type == "restStarting"));
+    });
 });
 await TestAsync("REST refuses unlisted host before sending request", async () =>
 {

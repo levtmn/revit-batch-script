@@ -54,6 +54,23 @@ internal static class RestProbe
     public static async Task<string> CheckModel(Settings settings, RsnPath source, EventWriter events)
     {
         var body = await Request(settings, source.Host, source.RestFolder + "/contents", events);
+        return CheckResponse(body, source, events);
+    }
+
+    public static async Task<Dictionary<string, string>> CheckModels(Settings settings, IEnumerable<RsnPath> sources, EventWriter events)
+    {
+        var checks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var folder in sources.GroupBy(s => s.Host + "/" + s.RestFolder, StringComparer.OrdinalIgnoreCase))
+        {
+            var first = folder.First();
+            var body = await Request(settings, first.Host, first.RestFolder + "/contents", events);
+            foreach (var source in folder) checks[source.Normalized] = CheckResponse(body, source, events);
+        }
+        return checks;
+    }
+
+    private static string CheckResponse(string? body, RsnPath source, EventWriter events)
+    {
         if (body == null) return "unverified";
         try
         {

@@ -54,6 +54,7 @@ public sealed record SessionManifest
     public bool Audit { get; init; }
     public bool OpenAllWorksets { get; init; }
     public string Operation { get; init; } = "probe";
+    public string[] SequenceSources { get; init; } = [];
     public VerificationTarget? Verification { get; init; }
     public string LogsDirectory => Path.Combine(RunDirectory, "_logs");
     public void Validate(string token, string actualBuildId)
@@ -62,7 +63,14 @@ public sealed record SessionManifest
         if (!Guid.TryParseExact(RunId, "N", out _) || SessionIndex != 1) throw new InvalidDataException("Неверный идентификатор задания или сеанса.");
         if (Token.Length != 64 || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(Token), Encoding.UTF8.GetBytes(token))) throw new InvalidDataException("Неверный токен задания.");
         if (Mode is not ("local" or "detach")) throw new InvalidDataException("Неизвестный режим.");
-        if (Operation is not ("probe" or "verify-detach")) throw new InvalidDataException("Неизвестная операция задания.");
+        if (Operation is not ("probe" or "verify-detach" or "probe-sequence")) throw new InvalidDataException("Неизвестная операция задания.");
+        if (Operation == "probe-sequence")
+        {
+            ProbeQueue.ValidateSources(SequenceSources);
+            if (Mode != "local" || Audit || OpenAllWorksets || SourcePath != SequenceSources[0])
+                throw new InvalidDataException("Последовательный Probe поддерживает local, Audit Нет, закрытые наборы и согласованный первый путь.");
+        }
+        else if (SequenceSources == null || SequenceSources.Length != 0) throw new InvalidDataException("Очередь передана другой операции задания.");
         if (Operation == "verify-detach")
         {
             if (Verification == null || Mode != "detach" || SourcePath != Verification.SourcePath || OpenAllWorksets != Verification.OpenAllWorksets || Audit != Verification.Audit)
