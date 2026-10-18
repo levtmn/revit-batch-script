@@ -1,5 +1,7 @@
 # Diagnostic pilot validation
 
+18 October 2026, candidate .10: 63/63 independent groups pass on Linux; the add-in compiles against the private 25.1.0.44 API references with zero warnings/errors. Twelve new groups cover detached fault/manifest isolation and names, owned-directory lifecycle, destination race, path/reparse guards, unexpected success, foreign content/marker/replacement RVT/backup preservation, checkpoint failure, empty-path retained identity, second-central/incomplete-queue rejection, and TXT/error precedence. A failing empty-path test found and fixed the initial comparison defect. Synthetic callbacks/evidence never execute Revit; Windows collision/native exception/retention/continuation are pending owner TXT. Full П15 remains incomplete. See `saveas-failure-probe.md`.
+
 Local checks on Linux, 16 October 2026:
 
 - 22 independent test groups pass: previous RSN/manifest/event/REST/journal/export checks, plus output-folder persistence across launches, Enter reuse, accepted-history migration, corrupted preferences recovery, deleted-folder revalidation, rejected-value exclusion and non-fatal preference-write failure. HTTP tests use loopback synthetic responses only.

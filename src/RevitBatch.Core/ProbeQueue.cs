@@ -6,7 +6,7 @@ public sealed record ProbeModelResult(ProbeQueueModel Model, string Outcome, str
 public sealed record ProbeQueueProgress(string RunId, ProbeQueueModel[] Models, ProbeModelResult[] Results,
     bool IsComplete, bool AllSavesVerified);
 
-// Bounded Stage 1 pilot: one process, two local copies, no batch/group parser yet.
+// Bounded Stage 1 pilot: one process, two models, no batch/group parser yet.
 public sealed class ProbeQueue
 {
     private readonly ProbeQueueModel[] models;
@@ -16,14 +16,15 @@ public sealed class ProbeQueue
     public bool IsComplete => results.Count == models.Length;
     public bool Passed => IsComplete && results.All(r => r.Outcome == "savedVerified");
 
-    public ProbeQueue(string[] sources, string user)
+    public ProbeQueue(string[] sources, string user, string mode = "local")
     {
         ValidateSources(sources);
+        if (mode is not ("local" or "detach")) throw new InvalidDataException("Неизвестный режим очереди Probe.");
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         models = sources.Select((source, index) =>
         {
             var path = RsnPath.Parse(source);
-            var original = path.OutputName("local", user);
+            var original = path.OutputName(mode, user);
             var name = original;
             for (var suffix = 2; !names.Add(name); suffix++) name = original[..^4] + "_" + suffix.ToString("D2") + ".rvt";
             return new ProbeQueueModel(index + 1, path.Normalized, name);

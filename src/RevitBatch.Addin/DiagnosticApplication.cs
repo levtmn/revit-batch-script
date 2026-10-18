@@ -29,6 +29,9 @@ public sealed class DiagnosticApplication : IExternalApplication
     private ProbeQueueModel? currentModel;
     private SaveFaultEvidence? saveFaultEvidence;
     private bool saveFaultDialogObserved;
+    private SaveAsFaultEvidence? saveAsFaultEvidence;
+    private bool saveAsFaultDialogObserved;
+    private Document? retainedSaveAsDocument;
     private string stage = "bootstrap";
     private string? outputPath;
 
@@ -128,13 +131,13 @@ public sealed class DiagnosticApplication : IExternalApplication
                 Finish(outcome, comparison.Passed ? null : string.Join("\n", comparison.Issues));
                 return;
             }
-            if (manifest.Operation is "probe-sequence" or "probe-save-failure")
+            if (manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure")
             {
                 if (queue == null)
                 {
                     if (app.Documents.Size != 0) throw new InvalidOperationException("Последовательный Probe требует пустой новый сеанс Revit.");
                     var user = string.IsNullOrWhiteSpace(app.Username) ? Environment.UserName : app.Username;
-                    queue = new ProbeQueue(manifest.SequenceSources, user);
+                    queue = new ProbeQueue(manifest.SequenceSources, user, manifest.Mode);
                     log.Write("sequencePlanned", "queue", new { models = queue.Models, revitUser = user, automaticDialogActions = false, manifest.SaveFailureModelIndex });
                     WriteQueueProgress();
                 }
@@ -149,8 +152,12 @@ public sealed class DiagnosticApplication : IExternalApplication
                 WriteQueueProgress();
                 if (saveFaultEvidence is { CleanupError: not null } || saveFaultEvidence is { Armed: true, AttributesRestored: false })
                     throw new IOException("После тестового отказа не подтверждено восстановление файла. Очередь остановлена; см. TXT.");
+                if (saveAsFaultEvidence is { SetupError: not null } || saveAsFaultEvidence is { CleanupError: not null } || saveAsFaultEvidence is { Armed: true, CollisionRemoved: false } || saveAsFaultEvidence?.UnexpectedEntries.Length > 0)
+                    throw new IOException("Не удалось подготовить или завершить тест SaveAs: удаление собственной папки не подтверждено либо найден неожиданный результат. Очередь остановлена; см. TXT.");
                 if (!queue.IsComplete) return; // Idling schedules the next ExternalEvent after this one returns.
-                var documents = app.Documents.Cast<Document>().Select(d => new ProbeOpenDocument(d.Title, d.PathName, d.IsModified, d.IsReadOnly)).ToArray();
+                var documents = app.Documents.Cast<Document>().Select(d => new ProbeOpenDocument(d.Title, d.PathName, d.IsModified, d.IsReadOnly,
+                    d.IsDetached, d.IsWorkshared, d.IsWorkshared && !d.IsDetached ? ModelPathUtils.ConvertModelPathToUserVisiblePath(d.GetWorksharingCentralModelPath()) : null,
+                    retainedSaveAsDocument is { IsValidObject: true } && d.Equals(retainedSaveAsDocument))).ToArray();
                 var missing = queue.Results.Where(r => r.Outcome == "savedVerified" && !documents.Any(d => SamePath(d.PathName, r.OutputPath!))).Select(r => r.Model.Index).ToArray();
                 log.Write("sequenceDocumentsChecked", "verification", new { documents, missingSuccessfulModels = missing });
                 var passed = queue.Passed && missing.Length == 0;
@@ -160,6 +167,13 @@ public sealed class DiagnosticApplication : IExternalApplication
                     Contract.WriteJson(Path.Combine(manifest.LogsDirectory, "save-failure-check.json"), check);
                     log.Write("saveFailureProbeChecked", "verification", check);
                     passed = false; // An expected failed Save never becomes a successful queue.
+                }
+                if (manifest.Operation == "probe-saveas-failure")
+                {
+                    var check = SaveAsFailureCheck.Evaluate(saveAsFaultEvidence, queue.Results, documents);
+                    Contract.WriteJson(Path.Combine(manifest.LogsDirectory, "saveas-failure-check.json"), check);
+                    log.Write("saveAsFailureProbeChecked", "verification", check);
+                    passed = false;
                 }
                 log.Write(passed ? "sequenceCompleted" : "sequenceFailed", "finished", new { results = queue.Results, missingSuccessfulModels = missing, outcome = passed ? "sequenceVerified" : "sequenceIncomplete" });
                 outputPath = null;
@@ -172,7 +186,7 @@ public sealed class DiagnosticApplication : IExternalApplication
         }
         catch (Exception ex)
         {
-            log.Write(manifest.Operation == "verify-detach" ? "verificationFailed" : manifest.Operation is "probe-sequence" or "probe-save-failure" ? "sequenceFailed" : "probeFailed", stage, new { outputPath, exception = ex.ToString(), note = manifest.Operation == "verify-detach" ? "Закрываются только временные фоновые документы проверки, без сохранения." : "Открытый документ автоматически не закрывается." });
+            log.Write(manifest.Operation == "verify-detach" ? "verificationFailed" : manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" ? "sequenceFailed" : "probeFailed", stage, new { outputPath, exception = ex.ToString(), note = manifest.Operation == "verify-detach" ? "Закрываются только временные фоновые документы проверки, без сохранения." : "Открытый документ автоматически не закрывается." });
             Finish("failed", ex.ToString());
         }
         finally
@@ -253,6 +267,26 @@ public sealed class DiagnosticApplication : IExternalApplication
                 OpenWorksetsDefault = manifest.OpenAllWorksets ? SimpleWorksetConfiguration.AllWorksets : SimpleWorksetConfiguration.AllEditable
             };
             save.SetWorksharingOptions(sharing);
+            if (manifest.Operation == "probe-saveas-failure" && currentModel is { } faultModel && faultModel.Index == manifest.SaveFailureModelIndex)
+            {
+                if (!doc.IsWorkshared || !doc.IsDetached || doc.IsReadOnly || doc.IsModifiable)
+                    throw new InvalidOperationException("Тестовый отказ SaveAs разрешён только в открытом отсоединённом документе с рабочими наборами без транзакции.");
+                retainedSaveAsDocument = doc;
+                stage = "testFaultInjection";
+                var attempt = DirectorySaveAsFault.Run(manifest.RunDirectory, outputPath, () => Call("SaveAs", () => doc.SaveAs(outputPath, save)), evidence =>
+                {
+                    evidence = evidence with { SaveAsDialogObserved = saveAsFaultDialogObserved };
+                    saveAsFaultEvidence = evidence;
+                    log.Write(evidence.Phase == "preparing" ? "saveAsFaultPreparing" : evidence.Phase == "armed" ? "saveAsFaultArmed" : "saveAsFaultFinished", "testFaultInjection", new { modelIndex = faultModel.Index, sourcePath = source.Normalized, evidence });
+                    try { Contract.WriteJson(Path.Combine(manifest.LogsDirectory, "saveas-failure-evidence.json"), evidence); }
+                    catch (Exception ex) { saveAsFaultEvidence = evidence with { SetupError = ex.ToString() }; throw; }
+                });
+                RecordDocument(doc, "afterInjectedSaveAsAttempt");
+                if (attempt.Evidence.CleanupError != null || !attempt.Evidence.CollisionRemoved || attempt.Evidence.UnexpectedEntries.Length != 0)
+                    throw new IOException("Собственная тестовая папка SaveAs не удалена или найден неожиданный результат. Содержимое сохранено; см. TXT.");
+                if (attempt.SaveAsException != null) ExceptionDispatchInfo.Capture(attempt.SaveAsException).Throw();
+                throw new InvalidOperationException("Ожидаемый отказ SaveAs не получен. Тест не подтверждён; см. saveas-failure-evidence.json.");
+            }
             Call("SaveAs", () => doc.SaveAs(outputPath, save));
             var central = ModelPathUtils.ConvertModelPathToUserVisiblePath(doc.GetWorksharingCentralModelPath());
             if (doc.IsDetached || !SamePath(central, outputPath)) throw new InvalidOperationException("Независимый центральный путь результата не подтверждён.");
@@ -308,6 +342,7 @@ public sealed class DiagnosticApplication : IExternalApplication
     {
         if (!active) return;
         if (manifest?.Operation == "probe-save-failure" && currentModel?.Index == 1 && stage == "Save") saveFaultDialogObserved = true;
+        if (manifest?.Operation == "probe-saveas-failure" && currentModel?.Index == 1 && stage == "SaveAs") saveAsFaultDialogObserved = true;
         try
         {
             var message = e is TaskDialogShowingEventArgs task ? task.Message : e is MessageBoxShowingEventArgs box ? box.Message : null;

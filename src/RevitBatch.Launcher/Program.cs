@@ -14,9 +14,9 @@ try
     if (command == "--menu")
     {
         Console.WriteLine($"Revit Batch — диагностический прототип {Contract.BuildId}");
-        Console.WriteLine("[1] - Проверка среды без открытия моделей\n[2] - Проверка одной тестовой модели\n[3] - Собрать TXT по папке задания\n[4] - Установить add-in\n[5] - Удалить add-in\n[6] - Сравнить сохранённую отсоединённую модель с источником\n[7] - Две тестовые модели по очереди в одном Revit\n[8] - Тест отказа Save первой модели и продолжения второй\n[0] - Выход");
-        command = ReadChoice("Выберите действие:", "0", "1", "2", "3", "4", "5", "6", "7", "8") switch
-        { "1" => "--diagnose", "2" => "--probe", "3" => "--export-report", "4" => "--install-addin", "5" => "--uninstall-addin", "6" => "--verify-detach", "7" => "--probe-sequence", "8" => "--probe-save-failure", _ => "--exit" };
+        Console.WriteLine("[1] - Проверка среды без открытия моделей\n[2] - Проверка одной тестовой модели\n[3] - Собрать TXT по папке задания\n[4] - Установить add-in\n[5] - Удалить add-in\n[6] - Сравнить сохранённую отсоединённую модель с источником\n[7] - Две тестовые модели по очереди в одном Revit\n[8] - Тест отказа Save первой модели и продолжения второй\n[9] - Тест отказа SaveAs отсоединённой модели и продолжения второй\n[0] - Выход");
+        command = ReadChoice("Выберите действие:", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9") switch
+        { "1" => "--diagnose", "2" => "--probe", "3" => "--export-report", "4" => "--install-addin", "5" => "--uninstall-addin", "6" => "--verify-detach", "7" => "--probe-sequence", "8" => "--probe-save-failure", "9" => "--probe-saveas-failure", _ => "--exit" };
     }
     if (command == "--exit") return 0;
     if (command is "--install-addin" or "--uninstall-addin") { Installer.Change(command == "--uninstall-addin"); return 0; }
@@ -27,7 +27,7 @@ try
         Console.WriteLine("Отчёт: " + ReportExporter.Export(Unquote(path)));
         return 0;
     }
-    if (command is not ("--diagnose" or "--probe" or "--verify-detach" or "--probe-sequence" or "--probe-save-failure")) throw new ArgumentException("Неизвестный режим. Используйте --diagnose, --probe, --probe-sequence, --probe-save-failure, --verify-detach, --export-report, --install-addin или --uninstall-addin.");
+    if (command is not ("--diagnose" or "--probe" or "--verify-detach" or "--probe-sequence" or "--probe-save-failure" or "--probe-saveas-failure")) throw new ArgumentException("Неизвестный режим. Используйте --diagnose, --probe, --probe-sequence, --probe-save-failure, --probe-saveas-failure, --verify-detach, --export-report, --install-addin или --uninstall-addin.");
     var runId = Guid.NewGuid().ToString("N");
     runDirectory = Path.Combine(Contract.LocalLogs, runId);
     var logs = Path.Combine(runDirectory, "_logs");
@@ -58,10 +58,12 @@ try
         source = RsnPath.Parse(verification.SourcePath); mode = "detach"; audit = verification.Audit; all = verification.OpenAllWorksets;
         log.Write("verificationSelected", "verification", verification);
     }
-    else if (command is "--probe-sequence" or "--probe-save-failure")
+    else if (command is "--probe-sequence" or "--probe-save-failure" or "--probe-saveas-failure")
     {
-        Console.WriteLine("Последовательный Probe: один новый Revit, две разные тестовые модели.\nРежим: новый локальный; Audit: Нет; рабочие наборы: Редактируемые (все пользовательские закрыты).\nПосле обработки обе модели остаются открытыми. Это ещё не полный пакетный режим.");
+        mode = command == "--probe-saveas-failure" ? "detach" : "local";
+        Console.WriteLine($"Последовательный Probe: один новый Revit, две разные тестовые модели.\nРежим: {(mode == "detach" ? "отсоединение с сохранением рабочих наборов" : "новый локальный")}; Audit: Нет; рабочие наборы: Редактируемые (все пользовательские закрыты).\nПосле обработки обе модели остаются открытыми. Это ещё не полный пакетный режим.");
         if (command == "--probe-save-failure") Console.WriteLine("ТЕСТ ОТКАЗА SAVE: перед сохранением первой локальной копии временно включается только чтение.\nОжидаются отказ Save первой модели и успешное сохранение второй. Итог очереди остаётся неполным, ExitCode 1 ожидаем.\nАтрибут файла восстанавливается после вызова. Дополнительные изменения в модель для теста не вносятся.");
+        if (command == "--probe-saveas-failure") Console.WriteLine("ТЕСТ ОТКАЗА SAVEAS: перед SaveAs первой отсоединённой модели создаётся собственная временная папка с именем будущего RVT.\nОжидаются отказ SaveAs первой модели и успешное сохранение второй как независимого файла хранилища.\nТестовая папка удаляется только при подтверждении её принадлежности и содержимого. При неожиданном содержимом очередь останавливается.\nПервая модель остаётся открытой без сохранения. Итог очереди неполный; ExitCode 1 ожидаем. Дополнительные изменения в модели не вносятся.");
         while (true)
         {
             var first = Read("Модель 1 (Enter: RSN://revit/Test/Test_S1_R25.rvt):", "RSN://revit/Test/Test_S1_R25.rvt");
@@ -75,7 +77,7 @@ try
             catch (Exception ex) when (ex is FormatException or InvalidDataException)
             { Console.WriteLine("Список двух моделей не принят: " + ex.Message + " Повторите ввод."); }
         }
-        source = RsnPath.Parse(sequenceSources[0]); mode = "local"; audit = all = false;
+        source = RsnPath.Parse(sequenceSources[0]); audit = all = false;
     }
     else
     {
@@ -96,10 +98,11 @@ try
         Console.WriteLine($"Проверяемый RVT: {verification.OutputPath}\nИсточник сравнения: {source.Normalized}\nПроверка выполняется без сохранения моделей и без синхронизации. Исходник открывается временно отсоединённым.\nФоновые документы проверки будут закрыты без сохранения; другие сеансы Revit не используются.\nЗакройте проверяемую модель в других сеансах, чтобы она не менялась во время сравнения.\nОбычная настройка загрузки UI и геометрия/параметры элементов этой командой не проверяются.\nПапка журналов: {output}\\Revit_Batch_<время>");
     else if (sequenceSources.Length != 0)
     {
-        foreach (var model in new ProbeQueue(sequenceSources, Environment.UserName).Models)
-            Console.WriteLine($"[Сеанс 1] {model.Index}/2: {model.SourcePath}\n  Имя результата (оценка по пользователю Windows): {model.OutputFileName}");
-        Console.WriteLine($"При сохранении используется имя пользователя Revit.\nРежим: новый локальный; Audit: Нет; все пользовательские наборы закрыты.\nПапка результатов: {output}\\Revit_Batch_<время>\nСинхронизация с исходными моделями не выполняется.");
+        foreach (var model in new ProbeQueue(sequenceSources, Environment.UserName, mode).Models)
+            Console.WriteLine($"[Сеанс 1] {model.Index}/2: {model.SourcePath}\n  {(mode == "local" ? "Имя результата (оценка по пользователю Windows)" : "Имя результата")}: {model.OutputFileName}");
+        Console.WriteLine($"{(mode == "local" ? "При сохранении используется имя пользователя Revit.\nРежим: новый локальный" : "Режим: отсоединение с сохранением рабочих наборов")}; Audit: Нет; все пользовательские наборы закрыты.\nПапка результатов: {output}\\Revit_Batch_<время>\nСинхронизация с исходными моделями не выполняется.");
         if (command == "--probe-save-failure") Console.WriteLine("ТЕСТОВЫЙ ОТКАЗ: Save модели 1 будет вызван при атрибуте только чтение у её нового файла. Это проверка продолжения после ошибки.");
+        if (command == "--probe-saveas-failure") Console.WriteLine("ТЕСТОВЫЙ ОТКАЗ: SaveAs модели 1 будет вызван при папке с именем будущего RVT. Первая модель не будет сохранена; затем проверяется сохранение второй.");
     }
     else
         Console.WriteLine($"Модель: {source.Normalized}\nРежим: {mode}; Audit: {audit}; все рабочие наборы: {all}\nПапка результатов: {output}\\Revit_Batch_<время>\nСинхронизация с исходной моделью не выполняется.");
@@ -112,11 +115,11 @@ try
     logs = targetLogs;
     log = new EventWriter(logs, runId, "session-launcher");
     log.Write("confirmed", "launch", new { originalDirectory, runDirectory });
-    var manifest = new SessionManifest { RunId = runId, RunDirectory = runDirectory, SourcePath = source.Normalized, Mode = mode, Audit = audit, OpenAllWorksets = all, Operation = command == "--probe-save-failure" ? "probe-save-failure" : command == "--probe-sequence" ? "probe-sequence" : verification == null ? "probe" : "verify-detach", Verification = verification, SequenceSources = sequenceSources, SaveFailureModelIndex = command == "--probe-save-failure" ? 1 : null };
+    var manifest = new SessionManifest { RunId = runId, RunDirectory = runDirectory, SourcePath = source.Normalized, Mode = mode, Audit = audit, OpenAllWorksets = all, Operation = command == "--probe-saveas-failure" ? "probe-saveas-failure" : command == "--probe-save-failure" ? "probe-save-failure" : command == "--probe-sequence" ? "probe-sequence" : verification == null ? "probe" : "verify-detach", Verification = verification, SequenceSources = sequenceSources, SaveFailureModelIndex = command is "--probe-save-failure" or "--probe-saveas-failure" ? 1 : null };
     var manifestPath = Path.Combine(logs, "session-1.manifest.json");
     Contract.WriteJson(manifestPath, manifest);
     Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId, buildId = Contract.BuildId, sessionIndex = 1, source = source.Normalized, mode, audit, openAllWorksets = all, operation = manifest.Operation, sequenceSources, manifest.SaveFailureModelIndex, verification, runDirectory, initialDiagnosticDirectory = originalDirectory });
-    if (manifest.SaveFailureModelIndex != null) log.Write("testFaultInjectionEnabled", "testFaultInjection", new { manifest.SaveFailureModelIndex, mode = "readOnlyLocalFile", automaticRetry = false });
+    if (manifest.SaveFailureModelIndex != null) log.Write("testFaultInjectionEnabled", "testFaultInjection", new { manifest.SaveFailureModelIndex, mode = command == "--probe-saveas-failure" ? "directoryCollision" : "readOnlyLocalFile", automaticRetry = false });
     Contract.WriteJson(Path.Combine(originalDirectory, "_logs", "run-location.json"), new RunLocation(runId, runDirectory));
     var start = new ProcessStartInfo(exe!) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe!)! };
     start.ArgumentList.Add("/language"); start.ArgumentList.Add("RUS");
@@ -175,6 +178,15 @@ try
             Console.WriteLine(check.Passed ? "Проверка отказа Save подтверждена. Очередь остаётся неполной из-за первой модели; ExitCode 1 ожидаем." : "Проверка отказа Save не подтверждена: " + string.Join("; ", check.Issues));
         }
         catch (Exception ex) { log.Write("saveFailureCheckUnavailable", "monitor", new { exception = ex.ToString() }); Console.WriteLine("Итог проверки отказа Save отсутствует. Верните TXT; повторный запуск автоматически не выполняется."); }
+    }
+    if (command == "--probe-saveas-failure")
+    {
+        try
+        {
+            var check = Contract.ReadJson<SaveAsFailureCheck>(Path.Combine(logs, "saveas-failure-check.json"));
+            Console.WriteLine(check.Passed ? "Проверка отказа SaveAs подтверждена. Первая модель открыта без сохранения, вторая сохранена; ExitCode 1 ожидаем из-за неполной очереди." : "Проверка отказа SaveAs не подтверждена: " + string.Join("; ", check.Issues));
+        }
+        catch (Exception ex) { log.Write("saveAsFailureCheckUnavailable", "monitor", new { exception = ex.ToString() }); Console.WriteLine("Итог проверки отказа SaveAs отсутствует. Верните TXT; повторный запуск автоматически не выполняется."); }
     }
     Console.WriteLine("Отчёт: " + ReportExporter.Export(runDirectory));
     return terminalType is "probeCompleted" or "verificationCompleted" or "sequenceCompleted" || File.Exists(resultPath) && Contract.ReadJson<SessionResult>(resultPath).Outcome is "savedVerified" or "contentVerified" or "sequenceVerified" ? 0 : 1;

@@ -64,14 +64,14 @@ public sealed record SessionManifest
         if (!Guid.TryParseExact(RunId, "N", out _) || SessionIndex != 1) throw new InvalidDataException("Неверный идентификатор задания или сеанса.");
         if (Token.Length != 64 || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(Token), Encoding.UTF8.GetBytes(token))) throw new InvalidDataException("Неверный токен задания.");
         if (Mode is not ("local" or "detach")) throw new InvalidDataException("Неизвестный режим.");
-        if (Operation is not ("probe" or "verify-detach" or "probe-sequence" or "probe-save-failure")) throw new InvalidDataException("Неизвестная операция задания.");
-        if (Operation == "probe-save-failure" ? SaveFailureModelIndex != 1 : SaveFailureModelIndex != null)
-            throw new InvalidDataException("Отказ Save первой модели разрешён только отдельной тестовой командой.");
-        if (Operation is "probe-sequence" or "probe-save-failure")
+        if (Operation is not ("probe" or "verify-detach" or "probe-sequence" or "probe-save-failure" or "probe-saveas-failure")) throw new InvalidDataException("Неизвестная операция задания.");
+        if (Operation is "probe-save-failure" or "probe-saveas-failure" ? SaveFailureModelIndex != 1 : SaveFailureModelIndex != null)
+            throw new InvalidDataException("Тестовый отказ сохранения первой модели разрешён только отдельной командой.");
+        if (Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure")
         {
             ProbeQueue.ValidateSources(SequenceSources);
-            if (Mode != "local" || Audit || OpenAllWorksets || SourcePath != SequenceSources[0])
-                throw new InvalidDataException("Последовательный Probe поддерживает local, Audit Нет, закрытые наборы и согласованный первый путь.");
+            if (Mode != (Operation == "probe-saveas-failure" ? "detach" : "local") || Audit || OpenAllWorksets || SourcePath != SequenceSources[0])
+                throw new InvalidDataException("Режим, параметры или первый путь последовательного опыта не согласованы с его командой.");
         }
         else if (SequenceSources == null || SequenceSources.Length != 0) throw new InvalidDataException("Очередь передана другой операции задания.");
         if (Operation == "verify-detach")

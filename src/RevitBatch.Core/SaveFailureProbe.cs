@@ -19,7 +19,8 @@ public sealed record SaveFaultEvidence(string OutputPath)
     public string? CleanupError { get; init; }
 }
 public sealed record SaveFaultAttempt(SaveFaultEvidence Evidence, Exception? SaveException);
-public sealed record ProbeOpenDocument(string Title, string PathName, bool IsModified, bool IsReadOnly);
+public sealed record ProbeOpenDocument(string Title, string PathName, bool IsModified, bool IsReadOnly,
+    bool IsDetached = false, bool IsWorkshared = false, string? CentralPath = null, bool IsFaultDocument = false);
 public sealed record SaveFailureCheck(bool Passed, string[] Issues)
 {
     public static SaveFailureCheck Evaluate(SaveFaultEvidence? evidence, IReadOnlyList<ProbeModelResult> results, ProbeOpenDocument[] documents)
