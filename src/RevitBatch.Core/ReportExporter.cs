@@ -103,7 +103,7 @@ public static class ReportExporter
         b.AppendLine("\n=== ПОЛНОТА ДАННЫХ ===");
         if (events.Count == 0) issues.Add("Нет читаемых событий.");
         b.AppendLine(issues.Count == 0 ? "Повреждения читаемых событий не обнаружены. Отсутствующие события восстановить невозможно." : string.Join('\n', issues));
-        foreach (var name in new[] { "run-plan.json", "run-location.json", "environment.json", "settings.snapshot.json", "build-info.json", "session-1.pid.json", "session-1.result.json", "sequence-progress.json", "verification-summary.json", "verification-controlled.json", "verification-source.json", "verification-output.json" })
+        foreach (var name in new[] { "run-plan.json", "run-location.json", "environment.json", "settings.snapshot.json", "build-info.json", "session-1.pid.json", "session-1.result.json", "sequence-progress.json", "save-failure-evidence.json", "save-failure-check.json", "verification-summary.json", "verification-controlled.json", "verification-source.json", "verification-output.json" })
         {
             var path = Path.Combine(logs, name);
             b.AppendLine($"\n=== {name} ===");
@@ -238,6 +238,9 @@ public static class ReportExporter
     public static string Describe(IReadOnlyList<DiagnosticEvent> events)
     {
         var completed = events.LastOrDefault(e => e.Type is "probeCompleted" or "probeFailed" or "verificationCompleted" or "verificationFailed" or "sequenceCompleted" or "sequenceFailed" or "failedToStart" or "launcherFailed");
+        var faultCheck = events.LastOrDefault(e => e.Type == "saveFailureProbeChecked");
+        if (completed?.Type == "sequenceFailed" && completed.Data.TryGetProperty("outcome", out var outcome) && outcome.ValueKind == JsonValueKind.String && outcome.GetString() == "sequenceIncomplete" && faultCheck?.Data.TryGetProperty("passed", out var observed) == true && observed.ValueKind == JsonValueKind.True)
+            return "Управляемый отказ Save первой модели и продолжение второй подтверждены add-in. Первая модель остаётся открытой, атрибуты файла восстановлены. Итог очереди остаётся неполным; ExitCode 1 в этом опыте ожидаем. Это не полная приёмка П15.";
         if (completed?.Type == "sequenceCompleted") return "Две модели последовательно сохранены и остались открытыми по проверке add-in. Это не проверка параллельных сеансов, содержимого элементов или полная приёмка.";
         if (completed?.Type == "verificationCompleted") return "Сравнение структуры, владельцев, заданной загрузки, количества и UniqueId элементов подтверждено add-in. Обычная настройка загрузки UI и геометрия/параметры элементов не проверены; это не полная приёмка.";
         if (completed?.Type == "probeCompleted") return "Сохранение и основные постусловия подтверждены add-in. Остальные проверки приёмки не выполнены.";

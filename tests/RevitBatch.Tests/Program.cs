@@ -107,6 +107,123 @@ await Test("Interrupted sequence TXT retains the first result without promoting 
     writer.Write("sequenceCompleted", "finished");
     Check(ReportExporter.Describe(EventReader.Read(writer.PrimaryPath).Events).Contains("Две модели последовательно сохранены"));
 }));
+await Test("Save-failure command is explicitly isolated from ordinary manifests", () => WithDirectory(dir =>
+{
+    Directory.CreateDirectory(Path.Combine(dir, "_logs"));
+    var m = new SessionManifest { RunDirectory = dir, SourcePath = "RSN://revit/Test/x.rvt", SequenceSources = ["RSN://revit/Test/x.rvt", "RSN://revit/Test/y.rvt"], Operation = "probe-save-failure", SaveFailureModelIndex = 1 };
+    m.Validate(m.Token, Contract.BuildId);
+    foreach (var bad in new[] { m with { SaveFailureModelIndex = null }, m with { SaveFailureModelIndex = 2 }, m with { Operation = "probe-sequence" }, m with { Mode = "detach" }, m with { Audit = true }, m with { OpenAllWorksets = true } })
+        Throws<InvalidDataException>(() => bad.Validate(bad.Token, Contract.BuildId));
+}));
+await Test("Read-only injection surrounds the supplied save and preserves its exception and file", () => WithDirectory(dir =>
+{
+    var path = Path.Combine(dir, "x.rvt"); File.WriteAllText(path, "synthetic fixture, not an RVT");
+    var before = File.GetAttributes(path); var hash = Contract.Hash(path); var error = new IOException("synthetic native delegate failure");
+    var phases = new List<string>();
+    var attempt = ReadOnlySaveFault.Run(dir, path, () =>
+    {
+        Check((File.GetAttributes(path) & FileAttributes.ReadOnly) != 0);
+        Check(phases.SequenceEqual(new[] { "armed" })); throw error;
+    }, e => phases.Add(e.Phase));
+    Check(ReferenceEquals(error, attempt.SaveException)); Check(phases.SequenceEqual(new[] { "armed", "completed" }));
+    var evidence = attempt.Evidence;
+    Check(evidence.Armed && evidence.SaveAttempted && !evidence.SaveReturned && evidence.AttributesRestored);
+    Equal(typeof(IOException).FullName, evidence.SaveExceptionType); Equal(null, evidence.SetupError); Equal(null, evidence.CleanupError);
+    Equal(before, File.GetAttributes(path)); Equal(hash, evidence.BeforeSha256); Equal(hash, evidence.AfterSha256);
+}));
+await Test("Fault guards reject outside, non-RVT, missing and already read-only files without calling Save", () => WithDirectory(dir =>
+{
+    var root = Path.Combine(dir, "job"); Directory.CreateDirectory(root);
+    var outside = Path.Combine(dir, "outside.rvt"); var text = Path.Combine(root, "x.txt"); var locked = Path.Combine(root, "readonly.rvt");
+    foreach (var p in new[] { outside, text, locked }) File.WriteAllText(p, "keep");
+    var original = File.GetAttributes(locked); File.SetAttributes(locked, original | FileAttributes.ReadOnly);
+    try
+    {
+        foreach (var p in new[] { outside, text, locked, Path.Combine(root, "missing.rvt") })
+        {
+            var called = false;
+            var attempt = ReadOnlySaveFault.Run(root, p, () => called = true, _ => { });
+            Check(!called && !attempt.Evidence.Armed && !attempt.Evidence.SaveAttempted); Check(attempt.Evidence.SetupError != null);
+        }
+        Equal("keep", File.ReadAllText(outside)); Check((File.GetAttributes(locked) & FileAttributes.ReadOnly) != 0);
+    }
+    finally { File.SetAttributes(locked, original); }
+}));
+await Test("Fault guard refuses a symlink file or job folder", () => WithDirectory(dir =>
+{
+    if (OperatingSystem.IsWindows()) return; // Creating symlinks on Windows requires separate host permissions.
+    var real = Path.Combine(dir, "real"); Directory.CreateDirectory(real);
+    var path = Path.Combine(real, "x.rvt"); File.WriteAllText(path, "keep");
+    var fileLink = Path.Combine(real, "link.rvt"); File.CreateSymbolicLink(fileLink, path);
+    var folderLink = Path.Combine(dir, "link"); Directory.CreateSymbolicLink(folderLink, real);
+    foreach (var pair in new[] { (real, fileLink), (folderLink, Path.Combine(folderLink, "x.rvt")) })
+    {
+        var called = false; var result = ReadOnlySaveFault.Run(pair.Item1, pair.Item2, () => called = true, _ => { });
+        Check(!called && result.Evidence.SetupError != null);
+    }
+    Check((File.GetAttributes(path) & FileAttributes.ReadOnly) == 0); Equal("keep", File.ReadAllText(path));
+}));
+await Test("Unexpected Save success is recorded and attributes restore even if the file changed", () => WithDirectory(dir =>
+{
+    var path = Path.Combine(dir, "x.rvt"); File.WriteAllText(path, "before"); var before = File.GetAttributes(path);
+    var attempt = ReadOnlySaveFault.Run(dir, path, () =>
+    {
+        File.SetAttributes(path, before); File.WriteAllText(path, "simulated unexpected save");
+    }, _ => { });
+    Check(attempt.Evidence.SaveReturned && attempt.SaveException == null && attempt.Evidence.AttributesRestored);
+    Check(attempt.Evidence.BeforeSha256 != attempt.Evidence.AfterSha256); Equal(before, File.GetAttributes(path));
+}));
+await Test("Checkpoint failure before Save still restores attributes and does not invent a native exception", () => WithDirectory(dir =>
+{
+    var path = Path.Combine(dir, "x.rvt"); File.WriteAllText(path, "keep"); var before = File.GetAttributes(path); var called = false;
+    var attempt = ReadOnlySaveFault.Run(dir, path, () => called = true, e => { if (e.Phase == "armed") throw new IOException("checkpoint unavailable"); });
+    Check(!called && !attempt.Evidence.SaveAttempted && attempt.SaveException == null);
+    Check(attempt.Evidence.SetupError!.Contains("checkpoint unavailable")); Check(attempt.Evidence.AttributesRestored);
+    Equal(before, File.GetAttributes(path)); Equal(attempt.Evidence.BeforeSha256, attempt.Evidence.AfterSha256);
+}));
+await Test("Cleanup failure is explicit and never replaces the captured save exception", () => WithDirectory(dir =>
+{
+    var path = Path.Combine(dir, "x.rvt"); File.WriteAllText(path, "keep"); var original = File.GetAttributes(path); var error = new IOException("save failed");
+    var attempt = ReadOnlySaveFault.Run(dir, path, () => { File.SetAttributes(path, original); File.Delete(path); throw error; }, _ => { });
+    Check(ReferenceEquals(error, attempt.SaveException)); Check(!attempt.Evidence.AttributesRestored && attempt.Evidence.CleanupError != null);
+    Equal(null, attempt.Evidence.AfterSha256);
+}));
+await Test("Fault acceptance requires actual failure, restoration, unchanged bytes and both open documents", () => WithDirectory(dir =>
+{
+    var queue = new ProbeQueue(["RSN://revit/Test/x.rvt", "RSN://revit/Test/y.rvt"], "user");
+    var firstPath = Path.Combine(dir, queue.Models[0].OutputFileName); var secondPath = Path.Combine(dir, queue.Models[1].OutputFileName); File.WriteAllText(firstPath, "keep");
+    var attempt = ReadOnlySaveFault.Run(dir, firstPath, () => throw new IOException("synthetic Save failed"), _ => { });
+    queue.Advance(_ => throw attempt.SaveException!); queue.Advance(_ => secondPath);
+    ProbeOpenDocument[] documents = [new("x", firstPath, false, false), new("y", secondPath, false, false)];
+    Check(SaveFailureCheck.Evaluate(attempt.Evidence, queue.Results, documents).Passed); Check(queue.IsComplete && !queue.Passed);
+    foreach (var bad in new[] { attempt.Evidence with { SaveReturned = true }, attempt.Evidence with { SaveAttempted = false }, attempt.Evidence with { Armed = false }, attempt.Evidence with { BeforeSha256 = null }, attempt.Evidence with { AfterSha256 = "changed" }, attempt.Evidence with { AttributesRestored = false }, attempt.Evidence with { SetupError = "setup" }, attempt.Evidence with { CleanupError = "cleanup" }, attempt.Evidence with { SaveDialogObserved = true }, attempt.Evidence with { SaveExceptionType = "Autodesk.Revit.Exceptions.OperationCanceledException" } })
+        Check(!SaveFailureCheck.Evaluate(bad, queue.Results, documents).Passed);
+    Check(!SaveFailureCheck.Evaluate(null, queue.Results, documents).Passed);
+    Check(!SaveFailureCheck.Evaluate(attempt.Evidence, queue.Results.Take(1).ToArray(), documents).Passed);
+    Check(!SaveFailureCheck.Evaluate(attempt.Evidence, queue.Results, documents.Skip(1).ToArray()).Passed);
+    Check(!SaveFailureCheck.Evaluate(attempt.Evidence, queue.Results, [documents[0] with { IsReadOnly = true }, documents[1]]).Passed);
+    Check(!SaveFailureCheck.Evaluate(attempt.Evidence, queue.Results, [documents[0], documents[1] with { IsModified = true }]).Passed);
+    Check(!SaveFailureCheck.Evaluate(attempt.Evidence, queue.Results, [documents[0], documents[1] with { IsReadOnly = true }]).Passed);
+    Check(!SaveFailureCheck.Evaluate(attempt.Evidence with { OutputPath = secondPath }, queue.Results, documents).Passed);
+}));
+await Test("Fault TXT preserves partial queue semantics and cannot mask a later launcher failure", () => WithDirectory(dir =>
+{
+    var id = Guid.NewGuid().ToString("N"); var logs = Path.Combine(dir, "_logs"); var writer = new EventWriter(logs, id, "session-1", 1);
+    Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId = id, operation = "probe-save-failure", saveFailureModelIndex = 1 });
+    Contract.WriteJson(Path.Combine(logs, "save-failure-evidence.json"), new SaveFaultEvidence(Path.Combine(dir, "x.rvt")) { Phase = "armed", Armed = true });
+    writer.Write("sequencePlanned", "queue");
+    writer.Write("apiStarting", "Save");
+    Check(File.ReadAllText(ReportExporter.Export(dir)).Contains("Последовательный Probe не завершён"));
+    var check = new SaveFailureCheck(true, []); Contract.WriteJson(Path.Combine(logs, "save-failure-check.json"), check);
+    writer.Write("saveFailureProbeChecked", "verification", check); writer.Write("sequenceFailed", "finished", new { outcome = "sequenceIncomplete" });
+    var report = File.ReadAllText(ReportExporter.Export(dir));
+    Check(report.Contains("ExitCode 1 в этом опыте ожидаем")); Check(report.Contains("=== save-failure-evidence.json ===")); Check(report.Contains("=== save-failure-check.json ==="));
+    Check(!report.Contains("Две модели последовательно сохранены"));
+    writer.Write("sequenceFailed", "finished", new { exception = "failure after the check" });
+    Check(ReportExporter.Describe(EventReader.Read(writer.PrimaryPath).Events).Contains("Ошибка:"));
+    writer.Write("launcherFailed", "monitor", new { error = "later failure" });
+    Check(ReportExporter.Describe(EventReader.Read(writer.PrimaryPath).Events).Contains("Ошибка:"));
+}));
 await Test("Durable events survive missing result and ignore unfinished line", () => WithDirectory(dir =>
 {
     var w = new EventWriter(dir, Guid.NewGuid().ToString("N"), "session-1", 1);
