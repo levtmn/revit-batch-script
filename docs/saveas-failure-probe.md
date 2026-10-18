@@ -1,6 +1,6 @@
 # Detached SaveAs failure and continuation probe
 
-Implemented 18 October 2026 for candidate .10. This is the next bounded Stage 1 diagnostic after the native .9 local Save-failure gate. Requirements v1.3 are unchanged. Do not repeat the completed local-failure, happy-path, manual-view or content checks. Native Windows results for this new branch are pending.
+Implemented 18 October 2026 for candidate .10. This is the next bounded Stage 1 diagnostic after the native .9 local Save-failure gate. Requirements v1.3 are unchanged. Do not repeat the completed local-failure, happy-path, manual-view or content checks. Native Windows results now pass in 6f252a37; see `field-test-2026-10-18-saveas-failure11.md`.
 
 ## Execution and ownership
 
@@ -27,3 +27,8 @@ A passed diagnostic expectation still yields sequenceFailed/sequenceIncomplete a
 63 independent groups pass, including twelve new groups for manifest/mode isolation, detached naming, actual owned-directory lifecycle around a synthetic callback, occupied-target race, path/reparse guards, unexpected callback success, altered marker/foreign files/replacement RVT/backup preservation, checkpoint failure, identity-bound empty-path retention, second independent central, incomplete queues and TXT/error precedence. The initial empty-path assertion failure found a real comparison defect; it was corrected before packaging. These Linux tests do not invoke Autodesk code or prove Windows filesystem/Revit behavior. The add-in builds with no warnings/errors against exact 25.1.0.44 references.
 
 Operator handoff: `ПРОВЕРКА отказ SaveAs.txt`. Require package/build/API/PID/claim identity and contiguous streams; preparing/armed then first native SaveAs start, actual Autodesk error without SaveAs UI/normal return, completed owned cleanup/no unexpected output, failed first result before second callback, second open/SaveAs and any guarded release returns, final two-document identity/central state, passed check and incomplete session. The returned journal must independently support the call sequence. A pending/unexpected result needs analysis before retry; do not ask the novice owner to save first or edit geometry.
+
+
+## Native field outcome
+
+.10 / 6f252a37, PID 10944: the real directory-collision SaveAs throws Autodesk.Revit.Exceptions.FileAccessException / COleException 0x80030005 without SaveAs UI. Owned cleanup completes, the first document remains detached/modified/API-writable by actual identity (PathName is relative in this run), and the second callback saves its independent central and releases its closed user worksets. Diagnostic passed=true remains distinct from sequenceIncomplete. Exact package/API/module hashes, all 15/34/5 events and 468,331 raw journal bytes/hash agree. No returned RVT or actual post-exit code is claimed. This bounded gate and the earlier .9 local gate need no repeat. The protocol above records the original criteria; full П15 and remaining Stage 1 gates are unchanged. No executable fix or new package is needed.

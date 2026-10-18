@@ -13,3 +13,6 @@ This package implements the next bounded Stage 1 gate after the verified .9 loca
 Release: https://github.com/levtmn/revit-batch-script/releases/tag/v0.1.0-diagnostic.10
 
 GitHub publication is verified: draft=false, prerelease=true, exact executable target, both assets uploaded, sizes and SHA-256 digests match the local ZIP/checksum. Ignored evidence is retained in `artifacts/diagnostic10-handoff/`: package-validation.json, github-release.json, build-info/inventory, ZIP/checksum and release notes. The later delivery-doc commit does not change these executable bytes. Completed local/happy-path/content/manual gates need no repetition. No edited-element recovery, full П15, stored UI defaults, remaining variants, parallel/full batch or complete acceptance is claimed.
+
+
+Subsequent field review: .10 / 6f252a37 now confirms the native SaveAs exception, owned cleanup, first retained modified detached Document and second independent-central save/release. No executable defect/new package is indicated. Original delivery-time limits above are preserved; current results and remaining gates are in `field-test-2026-10-18-saveas-failure11.md`.
