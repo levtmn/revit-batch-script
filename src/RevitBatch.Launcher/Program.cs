@@ -14,11 +14,12 @@ try
     if (command == "--menu")
     {
         Console.WriteLine($"Revit Batch — диагностический прототип {Contract.BuildId}");
-        Console.WriteLine("[1] - Проверка среды без открытия моделей\n[2] - Проверка одной тестовой модели\n[3] - Собрать TXT по папке задания\n[4] - Установить add-in\n[5] - Удалить add-in\n[6] - Сравнить сохранённую отсоединённую модель с источником\n[7] - Две тестовые модели по очереди в одном Revit\n[8] - Тест отказа Save первой модели и продолжения второй\n[9] - Тест отказа SaveAs отсоединённой модели и продолжения второй\n[0] - Выход");
-        command = ReadChoice("Выберите действие:", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9") switch
-        { "1" => "--diagnose", "2" => "--probe", "3" => "--export-report", "4" => "--install-addin", "5" => "--uninstall-addin", "6" => "--verify-detach", "7" => "--probe-sequence", "8" => "--probe-save-failure", "9" => "--probe-saveas-failure", _ => "--exit" };
+        Console.WriteLine("[1] - Проверка среды без открытия моделей\n[2] - Проверка одной тестовой модели\n[3] - Собрать TXT по папке задания\n[4] - Установить add-in\n[5] - Удалить add-in\n[6] - Сравнить сохранённую отсоединённую модель с источником\n[7] - Две тестовые модели по очереди в одном Revit\n[8] - Тест отказа Save первой модели и продолжения второй\n[9] - Тест отказа SaveAs отсоединённой модели и продолжения второй\n[10] - Проверить формат списка и группы без запуска Revit\n[0] - Выход");
+        command = ReadChoice("Выберите действие:", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10") switch
+        { "1" => "--diagnose", "2" => "--probe", "3" => "--export-report", "4" => "--install-addin", "5" => "--uninstall-addin", "6" => "--verify-detach", "7" => "--probe-sequence", "8" => "--probe-save-failure", "9" => "--probe-saveas-failure", "10" => "--validate-list", _ => "--exit" };
     }
     if (command == "--exit") return 0;
+    if (command == "--validate-list") return ListValidationCommand.Run(args.Length > 1 ? args[1] : null, Console.In, Console.Out);
     if (command is "--install-addin" or "--uninstall-addin") { Installer.Change(command == "--uninstall-addin"); return 0; }
     if (command == "--export-report")
     {
@@ -27,7 +28,7 @@ try
         Console.WriteLine("Отчёт: " + ReportExporter.Export(Unquote(path)));
         return 0;
     }
-    if (command is not ("--diagnose" or "--probe" or "--verify-detach" or "--probe-sequence" or "--probe-save-failure" or "--probe-saveas-failure")) throw new ArgumentException("Неизвестный режим. Используйте --diagnose, --probe, --probe-sequence, --probe-save-failure, --probe-saveas-failure, --verify-detach, --export-report, --install-addin или --uninstall-addin.");
+    if (command is not ("--diagnose" or "--probe" or "--verify-detach" or "--probe-sequence" or "--probe-save-failure" or "--probe-saveas-failure")) throw new ArgumentException("Неизвестный режим. Используйте --validate-list, --diagnose, --probe, --probe-sequence, --probe-save-failure, --probe-saveas-failure, --verify-detach, --export-report, --install-addin или --uninstall-addin.");
     var runId = Guid.NewGuid().ToString("N");
     runDirectory = Path.Combine(Contract.LocalLogs, runId);
     var logs = Path.Combine(runDirectory, "_logs");

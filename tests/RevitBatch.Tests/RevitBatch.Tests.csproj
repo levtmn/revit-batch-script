@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
+    <Content Include="../../examples/*.txt" Link="fixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/RevitBatch.Core/RevitBatch.Core.csproj" />
     <ProjectReference Include="../../src/RevitBatch.Launcher/RevitBatch.Launcher.csproj" />
   </ItemGroup>

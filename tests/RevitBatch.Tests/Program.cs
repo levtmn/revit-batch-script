@@ -16,6 +16,7 @@ if (args.FirstOrDefault() == "--reference-info")
 
 var failed = 0;
 var count = 0;
+foreach (var test in BatchListParserTests.Cases()) await Test(test.Name, test.Run);
 foreach (var test in SaveAsFailureTests.Cases()) await Test(test.Name, test.Run);
 await Test("RSN normalization, Cyrillic, folder escaping and names", () =>
 {

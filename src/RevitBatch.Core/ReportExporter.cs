@@ -103,7 +103,7 @@ public static class ReportExporter
         b.AppendLine("\n=== ПОЛНОТА ДАННЫХ ===");
         if (events.Count == 0) issues.Add("Нет читаемых событий.");
         b.AppendLine(issues.Count == 0 ? "Повреждения читаемых событий не обнаружены. Отсутствующие события восстановить невозможно." : string.Join('\n', issues));
-        foreach (var name in new[] { "run-plan.json", "run-location.json", "environment.json", "settings.snapshot.json", "build-info.json", "session-1.pid.json", "session-1.result.json", "sequence-progress.json", "save-failure-evidence.json", "save-failure-check.json", "saveas-failure-evidence.json", "saveas-failure-check.json", "verification-summary.json", "verification-controlled.json", "verification-source.json", "verification-output.json" })
+        foreach (var name in new[] { "run-plan.json", "run-location.json", "environment.json", "settings.snapshot.json", "build-info.json", "list-validation.json", "session-1.pid.json", "session-1.result.json", "sequence-progress.json", "save-failure-evidence.json", "save-failure-check.json", "saveas-failure-evidence.json", "saveas-failure-check.json", "verification-summary.json", "verification-controlled.json", "verification-source.json", "verification-output.json" })
         {
             var path = Path.Combine(logs, name);
             b.AppendLine($"\n=== {name} ===");
@@ -237,7 +237,10 @@ public static class ReportExporter
 
     public static string Describe(IReadOnlyList<DiagnosticEvent> events)
     {
-        var completed = events.LastOrDefault(e => e.Type is "probeCompleted" or "probeFailed" or "verificationCompleted" or "verificationFailed" or "sequenceCompleted" or "sequenceFailed" or "failedToStart" or "launcherFailed");
+        var completed = events.LastOrDefault(e => e.Type is "probeCompleted" or "probeFailed" or "verificationCompleted" or "verificationFailed" or "sequenceCompleted" or "sequenceFailed" or "failedToStart" or "launcherFailed" or "listValidationCompleted" or "listValidationFailed" or "listValidationCancelled");
+        if (completed?.Type == "listValidationCompleted") return "Формат списка и группы проверены. Revit не запускался; наличие моделей на сервере не проверялось. Это не результат обработки моделей или полная приёмка П01–П19.";
+        if (completed?.Type == "listValidationCancelled") return "Проверка списка завершена без принятого файла. См. ошибки попыток; Revit не запускался.";
+        if (completed?.Type == "listValidationFailed") return "Ошибка проверки списка: " + Redact(completed.Data.GetRawText(), false);
         var faultCheck = events.LastOrDefault(e => e.Type == "saveFailureProbeChecked");
         var saveAsCheck = events.LastOrDefault(e => e.Type == "saveAsFailureProbeChecked");
         if (completed?.Type == "sequenceFailed" && completed.Data.TryGetProperty("outcome", out var saveAsOutcome) && saveAsOutcome.ValueKind == JsonValueKind.String && saveAsOutcome.GetString() == "sequenceIncomplete" && saveAsCheck?.Data.TryGetProperty("passed", out var saveAsObserved) == true && saveAsObserved.ValueKind == JsonValueKind.True)
@@ -252,6 +255,7 @@ public static class ReportExporter
             var prelaunch = completed.Type == "launcherFailed" && !events.Any(e => e.Type is "processStarting" or "processStarted" or "bootstrapValidated" or "ready" or "apiStarting");
             return (prelaunch ? "Ошибка до запуска Revit: " : "Ошибка: ") + Redact(completed.Data.GetRawText(), false);
         }
+        if (events.Any(e => e.Type == "listValidationStarting")) return "Проверка списка не завершена. См. сохранённые попытки; Revit не запускался.";
         if (events.Any(e => e.Type == "sequencePlanned")) return "Последовательный Probe не завершён. Результат каждой модели смотрите в sequence-progress.json и событиях; оставшиеся модели не подтверждены.";
         if (events.Any(e => e.Type == "apiReturned" && e.Stage is "Save" or "SaveAs")) return "Save/SaveAs вернулся, но итоговая проверка не подтверждена. Автоматический повтор не выполняется.";
         if (events.Any(e => e.Type == "apiStarting")) return "Операция начата; результат не подтверждён. Процесс мог ещё работать или завершиться аварийно.";
