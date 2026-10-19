@@ -1,5 +1,7 @@
 # Caveats and internal usage notes
 
+Candidate .12 bounds the next change to list-to-REST diagnostics (docs/list-server-check.md). Loopback/synthetic tests do not verify actual IIS absent-folder filtering, Windows authentication/proxy behavior or the complete launch workflow. Anonymous direct access was observed earlier; the new retry/ancestor/multi-host flow still needs its own field TXT. A bypass leaves per-model facts unverified, never found; missing takes priority. Explicit credential allowlist and same-host/no-redirect policy apply to the new command; no automatic RSN.ini import or broad credential forwarding is added. Old native probes remain anonymous. No native gate is closed by this increment.
+
 This document is for maintainers, coding agents, and migration work. It is deliberately more explicit than the user-facing technical specification (ТЗ v1.3).
 
 ## Diagnostic pilot status (18 October 2026)

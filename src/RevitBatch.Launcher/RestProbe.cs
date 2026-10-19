@@ -5,9 +5,14 @@ using RevitBatch.Core;
 
 namespace RevitBatch.Launcher;
 
+internal sealed record RestReply(int? Status, string? Body, string? Error);
+
 internal static class RestProbe
 {
     public static async Task<string?> Request(Settings settings, string host, string resource, EventWriter events)
+        => (await RequestDetailed(settings, host, resource, events)).Body;
+
+    public static async Task<RestReply> RequestDetailed(Settings settings, string host, string resource, EventWriter events, bool allowCredentials = false)
     {
         var operationId = Guid.NewGuid().ToString();
         var watch = Stopwatch.StartNew();
@@ -16,18 +21,25 @@ internal static class RestProbe
         {
             if (!settings.ServerHosts.Contains(host, StringComparer.OrdinalIgnoreCase)) throw new InvalidOperationException("Сервер отсутствует в разрешённом списке serverHosts.");
             if (Uri.CheckHostName(host) == UriHostNameType.Unknown) throw new FormatException("Неверное имя сервера.");
-            url = settings.RestEndpointTemplate.Replace("{server}", host).TrimEnd('/') + "/" + resource;
-            var uri = new Uri(url, UriKind.Absolute);
+            var template = settings.RestEndpointTemplates.FirstOrDefault(p => string.Equals(p.Key, host, StringComparison.OrdinalIgnoreCase)).Value ?? settings.RestEndpointTemplate;
+            var uriHost = Uri.CheckHostName(host.Trim('[', ']')) == UriHostNameType.IPv6 ? "[" + host.Trim('[', ']') + "]" : host;
+            var candidate = template.Replace("{server}", uriHost).TrimEnd('/') + "/" + resource;
+            if (!Uri.TryCreate(candidate, UriKind.Absolute, out var uri)) throw new FormatException("Неверный адрес сервиса REST.");
             if (uri.Scheme is not ("http" or "https")) throw new FormatException("REST требует HTTP или HTTPS.");
-            // First probe is anonymous; no credentials are forwarded, including on redirects.
-            using var handler = new HttpClientHandler { UseDefaultCredentials = false, UseProxy = settings.RestUseProxy, AllowAutoRedirect = false };
+            if (!string.Equals(uri.Host.Trim('[', ']'), host.Trim('[', ']'), StringComparison.OrdinalIgnoreCase) || uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0)
+                throw new FormatException("Адрес REST должен указывать на сервер из RSN-пути, без учётных данных, запроса и фрагмента.");
+            url = uri.AbsoluteUri;
+            // Existing probes remain anonymous; the list diagnostic can opt in only for explicitly trusted hosts.
+            var credentials = allowCredentials && settings.RestCredentialHosts.Contains(host, StringComparer.OrdinalIgnoreCase);
+            using var handler = new HttpClientHandler { UseDefaultCredentials = credentials, UseProxy = settings.RestUseProxy, AllowAutoRedirect = false };
             using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(Math.Clamp(settings.RestTimeoutSeconds, 1, 60)) };
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             static string Ascii(string s) => new(s.Select(c => c is >= ' ' and <= '~' ? c : '_').ToArray());
             request.Headers.Add("User-Name", Ascii(Environment.UserName));
             request.Headers.Add("User-Machine-Name", Ascii(Environment.MachineName));
             request.Headers.Add("Operation-GUID", operationId);
-            events.Write("restStarting", "REST", new { url = uri.AbsoluteUri, operationId, useProxy = settings.RestUseProxy, authentication = "anonymous" });
+            var proxy = settings.RestUseProxy && !HttpClient.DefaultProxy.IsBypassed(uri) ? HttpClient.DefaultProxy.GetProxy(uri) : null;
+            events.Write("restStarting", "REST", new { url = uri.AbsoluteUri, operationId, useProxy = settings.RestUseProxy, proxyRoute = proxy == null || proxy == uri ? "direct" : proxy.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped), authentication = credentials ? "windows-default" : "anonymous" });
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
             using var stream = await response.Content.ReadAsStreamAsync();
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(Math.Clamp(settings.RestTimeoutSeconds, 1, 60)));
@@ -40,14 +52,14 @@ internal static class RestProbe
                 if (memory.Length + n > 4 * 1024 * 1024) throw new InvalidDataException("Ответ REST превышает 4 MiB.");
                 memory.Write(buffer, 0, n);
             }
-            var body = System.Text.Encoding.UTF8.GetString(memory.ToArray()).TrimStart('\uFEFF');
+            var body = new System.Text.UTF8Encoding(false, true).GetString(memory.ToArray()).TrimStart('\uFEFF');
             events.Write("restReturned", "REST", new { url, operationId, status = (int)response.StatusCode, elapsedMs = watch.ElapsedMilliseconds, body });
-            return response.StatusCode == HttpStatusCode.OK ? body : null;
+            return response.StatusCode == HttpStatusCode.OK ? new(200, body, null) : new((int)response.StatusCode, null, $"HTTP {(int)response.StatusCode} ({response.ReasonPhrase})");
         }
         catch (Exception ex)
         {
             events.Write("restFailed", "REST", new { url, operationId, elapsedMs = watch.ElapsedMilliseconds, exception = ex.ToString() });
-            return null;
+            return new(null, null, ex.Message);
         }
     }
 

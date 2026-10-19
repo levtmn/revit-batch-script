@@ -36,6 +36,8 @@ public sealed record Settings
     public string TestModel { get; init; } = "RSN://revit/Test/Test_S1_R25.rvt";
     public string[] ServerHosts { get; init; } = ["revit", "revit.vertikal.local", "192.168.0.99"];
     public string RestEndpointTemplate { get; init; } = "http://{server}/RevitServerAdminRESTService2025/AdminRESTService.svc";
+    public Dictionary<string, string> RestEndpointTemplates { get; init; } = [];
+    public string[] RestCredentialHosts { get; init; } = [];
     public int RestTimeoutSeconds { get; init; } = 8;
     public bool RestUseProxy { get; init; }
     public int ReadinessWarningSeconds { get; init; } = 180;
