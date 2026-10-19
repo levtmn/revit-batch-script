@@ -1,5 +1,7 @@
 # Independent output planning (.13)
 
+Field update: 73e5ff1e passes the bounded Windows local/Audit=true/all-workset preview, including unavailable-root recovery, two groups/four names, _02 suffixes, short-path estimates, fixed +05:00 timestamp, nine consistent events and complete summary/boot TXT. The options differ validly from the initial 1/1/1 handoff; no repeat is needed. Native operations, Enter reuse and other branches are not established. See field-test-2026-10-20-plan14.md.
+
 After the .12 Windows REST happy path, this bounded Stage 2 increment implements the independent naming/path/summary portions of ТЗ v1.3 §§5.2 and 6. Requirements are unchanged. `Preview-Plan.cmd`, `--preview-plan [list path]`, menu 12 use an accepted single-read parser snapshot and the mode/Audit/worksets/output-root inputs. This diagnostic does not perform REST/environment checks, inspect/install the add-in, create a result folder or launch Revit. It is not the full §5 confirmation/launch flow or П05/П11 acceptance. The default fixture is explicitly offline-only, with two pairs of equal model names from different test paths, two groups.
 
 ## Naming and path policy

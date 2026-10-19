@@ -1,5 +1,7 @@
 # Diagnostic .13 output-plan handoff (19 October 2026)
 
+Post-delivery field review: 73e5ff1e passes the Windows local/Audit=true/all-workset preview with root retry, groups 2/2, names/path lengths, original timestamp and nine consistent events. No executable change/repackaging/repeated run is needed. See field-test-2026-10-20-plan14.md. Initial handoff descriptions below are retained as publication history.
+
 The next bounded Stage 2 increment adds independent names, timestamp/folder occupation, path estimates and summary rendering after the .12 REST field pass. Method and limits: `output-plan.md`. Requirements remain ТЗ v1.3; no REST/native/parallel acceptance is added by this preview.
 
 - Executable commit: `46b98bba1a1b3a2002f6f4a439cf62b52025138b`.
@@ -16,4 +18,4 @@ Publication confirmed: draft=false/prerelease=true, exact target commit and both
 
 Owner action: extract the ZIP into a fresh folder, run only Preview-Plan.cmd once, Enter for the offline fixture, choose 1/1/1, choose an existing local output root (Enter reuses a shown valid root) and return the TXT named by «Отчёт:». Exact instructions: `ПРОВЕРКА плана.txt`. No add-in installation, result-folder/model creation or repeated successful parser/REST/native test is needed.
 
-Windows preview/console behavior remains pending. Real REST negative/deployment variants, remaining Stage 1 defaults/background/linked/two-process gates, actual username/backup/path bounds, atomic folder creation/replanning, full input/confirmation/session wiring, warning rules, parallel processing and П01–П19 remain open.
+The bounded Windows preview/console handoff now passes by 73e5ff1e; other branches remain separate gates. Real REST negative/deployment variants, remaining Stage 1 defaults/background/linked/two-process gates, actual username/backup/path bounds, atomic folder creation/replanning, full input/confirmation/session wiring, warning rules, parallel processing and П01–П19 remain open.
