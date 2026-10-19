@@ -1,5 +1,7 @@
 # List-to-REST diagnostic (.12)
 
+Field update, 19 October: report `69eaef2c3ee9495eaed1ac4b1070dc8f` passes the bounded Windows happy path: one default group/two models, serverProperties + one shared Test/contents listing, HTTP 200/200, anonymous/direct, 12 consistent events and embedded boot log. No executable fix or repeated successful test is needed. Details and remaining deployment/native gates: `field-test-2026-10-19-rest13.md`. The validation/handoff descriptions below record the original package baseline; its initial happy-path field handoff is now complete.
+
 Implements the next bounded Stage 2 increment after the .11/.11.1 format-only Windows gate. Requirements remain ТЗ v1.3 §§4, 5.1, 5.2; this is a separate diagnostic entry point, not the full §5 launch flow or complete П03 acceptance.
 
 `Check-List-Server.cmd`, `--check-list-server [list path]`, menu 11 run before environment/Revit checks and never create a Revit process or result RVT. Default input contains only the two previously tested `RSN://revit/Test/Test_S1_R25.rvt` / `Test_S2_R25.rvt` models, one group. No add-in installation is needed for this command. The existing native Probe paths retain their anonymous, simplified precheck and model behavior.
@@ -25,7 +27,7 @@ LocalAppData/RevitBatch/logs/<RunId>/_logs contains run-plan.json (diagnosticOnl
 
 ## Validation and remaining gates
 
-Validation: 98/98 independent test groups pass; exact 25.1.0.44 add-in compilation passes with zero warnings/errors. Two Linux CLI smoke runs (direct flag and menu 11 + Enter) each produce a verified TXT after exactly serverProperties + one shared-folder GET against loopback, with no Revit PID/RVT. These are local harness results; Windows CMD and the real service remain untested for this increment.
+Validation: 98/98 independent test groups pass; exact 25.1.0.44 add-in compilation passes with zero warnings/errors. Two Linux CLI smoke runs (direct flag and menu 11 + Enter) each produce a verified TXT after exactly serverProperties + one shared-folder GET against loopback, with no Revit PID/RVT. Those were local harness results; the subsequent 69eaef2c report verifies the bounded Windows/real-service happy path described above.
 
 Independent tests cover multi-host/order/cache/size, folders versus models, 404 ancestors and ambiguous paths, malformed lists/JSON/schema, HTTP failures, escaping, settings reload and snapshot retention, mixed missing/unverified precedence, bypass/cancel/EOF/interrupted export, boot inclusion, real loopback HTTP through the complete command, redirects, credential policy, endpoint secret exclusion and body bounds. They do not prove the target Windows shell, real IIS path filtering, credentials or server deployment behavior. Exact Revit API compilation is a compatibility check only; this command does not use that API.
 
