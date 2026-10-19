@@ -113,7 +113,7 @@ public static class ReportExporter
         b.AppendLine("\n=== СОБЫТИЯ (JSONL) ===");
         b.Append(evidence);
         AppendOriginalProbe(b, logs, runDirectory);
-        var boot = events.FirstOrDefault(e => e.Type == "launcherStarting");
+        var boot = events.FirstOrDefault(e => e.Type is "launcherStarting" or "listValidationStarting");
         var bootPath = boot?.Data.TryGetProperty("bootLogPath", out var bootValue) == true && bootValue.ValueKind == JsonValueKind.String ? bootValue.GetString() : null;
         b.AppendLine("\n=== BOOT LOG ===");
         try { b.AppendLine(!string.IsNullOrEmpty(bootPath) && File.Exists(bootPath) ? ReadShared(bootPath) : "Не получен; запуск мог выполняться без Start.cmd."); }

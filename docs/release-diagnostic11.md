@@ -13,3 +13,6 @@ This increment prepares independent Stage 2 list input while remaining Stage 1 n
 Release: https://github.com/levtmn/revit-batch-script/releases/tag/v0.1.0-diagnostic.11
 
 GitHub publication is confirmed: draft=false, prerelease=true, exact executable target, both assets uploaded with matching local sizes and SHA-256 digests. Evidence is retained outside Git in `artifacts/diagnostic11-handoff/`: package-validation.json, github-release.json, exact package/inventory/ZIP/checksum and release notes. The clean build log is `artifacts/diagnostic11-build.log`; CLI smoke data is `artifacts/list-cli-profile/`. The later delivery-doc commit changes no executable bytes. No add-in installation is needed for this format command. Previously completed native model/failure/content tests need no repetition; remaining stored defaults, linked/all-open, background/parallel and full execution integration remain separate gates.
+
+
+19 October field update: report 8996a555 now confirms the Windows UTF-8 errors/retry/acceptance workflow. The separate bootstrap inclusion defect is corrected by patch .11.1; the original .11 package remains unchanged. No successful parser/model test needs repeating. See `field-test-2026-10-19-list12.md`.

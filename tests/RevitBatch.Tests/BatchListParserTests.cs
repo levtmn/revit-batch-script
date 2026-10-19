@@ -126,6 +126,22 @@ internal static class BatchListParserTests
             var job = Directory.GetDirectories(dir).Single();
             Check(File.ReadAllBytes(Path.Combine(job, "_logs", "list.txt")).SequenceEqual(File.ReadAllBytes(Fixture("acceptance-test"))));
         }));
+        yield return ("Exporter includes bootstrap text for list validation and ordinary launcher starts", () => InDirectory(dir =>
+        {
+            foreach (var type in new[] { "listValidationStarting", "launcherStarting" })
+            {
+                var job = Path.Combine(dir, type); var logs = Path.Combine(job, "_logs"); var id = Guid.NewGuid().ToString("N");
+                var boot = Path.Combine(dir, "boot с пробелами " + type + ".log"); File.WriteAllText(boot, "Revit Batch bootstrap\nbootstrap evidence " + type);
+                Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId = id, operation = "validate-list" });
+                var writer = new EventWriter(logs, id, "list-validator");
+                writer.Write(type, "startup", new { bootLogPath = boot }); writer.Write("listValidationCompleted", "list");
+                var report = File.ReadAllText(ReportExporter.Export(job));
+                Check(report.Contains("bootstrap evidence " + type) && !report.Contains("Не получен; запуск мог выполняться без Start.cmd."));
+                File.Delete(boot);
+                report = File.ReadAllText(ReportExporter.Export(job));
+                Check(report.Contains("Не получен; запуск мог выполняться без Start.cmd.") && report.Contains("Формат списка и группы проверены"));
+            }
+        }));
         yield return ("EOF after list rejection produces a partial TXT and no accepted file", () => InDirectory(dir =>
         {
             var output = new StringWriter(); Check(ListValidationCommand.Run(Path.Combine(dir, "missing.txt"), new StringReader(""), output, dir) == 1);
