@@ -5,14 +5,15 @@ namespace RevitBatch.Launcher;
 
 public static class OutputFolderPrompt
 {
-    public static string Read(TextReader input, TextWriter output, EventWriter log, string? profileDirectory = null)
+    public static string Read(TextReader input, TextWriter output, EventWriter log, string? profileDirectory = null,
+        Func<string, string?>? validate = null, string? prompt = null)
     {
         profileDirectory ??= Path.GetDirectoryName(Contract.LocalLogs)!;
         var preferencesPath = Path.Combine(profileDirectory, "preferences.json");
         var previous = LoadPrevious(profileDirectory, preferencesPath, log);
         while (true)
         {
-            output.WriteLine("Укажите существующую локальную папку для сохранения тестового результата:");
+            output.WriteLine(prompt ?? "Укажите существующую локальную папку для сохранения тестового результата:");
             if (previous != null) output.WriteLine($"Последняя папка: {previous}\nНажмите Enter, чтобы использовать её, или введите другой полный путь.");
             var raw = input.ReadLine() ?? throw new OperationCanceledException("Ввод закрыт пользователем.");
             string? normalized = null;
@@ -31,6 +32,9 @@ public static class OutputFolderPrompt
                 reason = "writeProbeFailed";
                 var probe = Path.Combine(normalized, ".revitbatch-write-" + Guid.NewGuid().ToString("N"));
                 using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)) { }
+                reason = "planRejected";
+                var rejection = validate?.Invoke(normalized);
+                if (rejection != null) throw new IOException(rejection);
                 log.Write("outputFolderAccepted", "outputFolder", new { rawInput = raw, normalizedPath = normalized, usedPreviousPath });
                 try { Contract.WriteJson(preferencesPath, new OutputFolderPreferences(normalized)); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

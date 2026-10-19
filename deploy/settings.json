@@ -7,5 +7,7 @@
   "restCredentialHosts": [],
   "restTimeoutSeconds": 8,
   "restUseProxy": false,
-  "readinessWarningSeconds": 180
+  "readinessWarningSeconds": 180,
+  "maxResultPathLength": 250,
+  "sessionWarningThreshold": 4
 }

@@ -41,6 +41,8 @@ public sealed record Settings
     public int RestTimeoutSeconds { get; init; } = 8;
     public bool RestUseProxy { get; init; }
     public int ReadinessWarningSeconds { get; init; } = 180;
+    public int MaxResultPathLength { get; init; } = 250;
+    public int SessionWarningThreshold { get; init; } = 4;
 }
 
 public sealed record SessionManifest
