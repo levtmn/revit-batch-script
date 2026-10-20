@@ -1,12 +1,16 @@
 # Revit API pilot findings
 
-Current status, 20 October 2026: partial Stage 1 native evidence includes the earlier single-model/detached-content/sequential/fault gates and now the bounded two-process proof. These are not full П01–П19 acceptance. Earlier dated sections below retain observations and limitations at the time of each review; subsequent findings supersede their pending items.
+Current status, 20 October 2026: partial Stage 1 native evidence includes the earlier single-model/detached-content/sequential/fault gates and now the bounded two-/three-process queue proofs. These are not full П01–П19 acceptance. Earlier dated sections below retain observations and limitations at the time of each review; subsequent findings supersede their pending items.
 
 The add-in references the owner's 25.1.0.44 RevitAPI.dll/RevitAPIUI.dll with CopyLocal=false. Windows desktop framework references resolve the Microsoft.VisualBasic, System.Drawing and WindowsBase identities used by those DLLs. None of the Autodesk binaries are in Git or the packaged product.
 
 The candidate calls compile: IExternalApplication startup, ApplicationInitialized, ExternalEvent.Create/Raise/Execute, temporary Idling wake-up, CreateNewLocal, OpenAndActivateDocument, OpenOptions/Audit/workset configuration, Save, SaveAsCentral, OpenWorksetsDefault, central-path inspection, user-workset state/ownership, DialogBoxShowing and FailuresProcessing observation, failure-definition resolution captions, and RecordingJournalFilename.
 
 At the initial review, compilation alone did not confirm runtime behavior. Field runs then confirmed scheduling, basic opening/saving and guarded closed-workset relinquishing twice, while per-workset detached element preservation, AllEditable reopen defaults and failure handling remain unverified. The pilot leaves all dialogs manual and never synchronizes to the source central.
+
+## Three-process/two-model queues, 20 October 2026
+
+Run d3a0a09e / .16 verifies PIDs 12692/15884/16080, six saved locals and two Accepted callbacks/main documents per process, including AR1 REST/open/save. Eighteen API pairs, three scoped checkpoints/results/claims, 140 events and full journal hashes agree. Parent observes all three alive at third start and after all results; start gaps 15.259/15.339 seconds, ready latencies 15.193/15.193/15.380. During session-2 manual link dialog (13:54:31.4422995–13:54:34.722 UTC, answer 1002 from native journal), session 3 completes CreateNewLocal (13:54:33.0317655–13:54:34.0541513) and starts opening its own model before that answer. This is narrow native sibling progress under a manual dialog, not full П14/rule automation or simultaneous-dialog acceptance. API intervals overlap between sessions 1/2 and 2/3, but all three model API queues are not active at once. Ten-minute background, peak resources, closure/loaded-link/default/warning/general acceptance remain separate. No executable correction or repeat. Full evidence: field-test-2026-10-20-three18.md.
 
 ## Two-process/two-model queues, 20 October 2026
 

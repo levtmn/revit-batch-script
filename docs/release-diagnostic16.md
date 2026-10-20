@@ -1,5 +1,7 @@
 # Diagnostic .16 three-queue handoff (20 October 2026)
 
+Post-delivery native update: d3a0a09e passes the fixed three-process/two-model recipe. All six locals remain open, all three processes are alive after results, all 140 events/three checkpoints/package hashes and full journal hashes agree. AR1 precheck/open/save passes; session 3 completes CreateNewLocal during session 2's manual dialog, before its journal-confirmed 1002 answer. No rebuild/reinstall/repeat. See field-test-2026-10-20-three18.md. Initial delivery facts and then-pending statements below are publication history; remaining background/full acceptance variants stay open.
+
 After .15/c5036717 passes two processes/two models, .16 adds a bounded third queue. Scope: three-queue-probe.md. Requirements remain ТЗ v1.3. Native three-process behavior is pending; local tests do not establish it.
 
 - Executable commit: `ab7ac84ba0f4740e4eece8c3d32927e8cd75a15b`.
