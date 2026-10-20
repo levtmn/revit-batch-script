@@ -12,13 +12,15 @@ internal static class RestProbe
     public static async Task<string?> Request(Settings settings, string host, string resource, EventWriter events)
         => (await RequestDetailed(settings, host, resource, events)).Body;
 
-    public static async Task<RestReply> RequestDetailed(Settings settings, string host, string resource, EventWriter events, bool allowCredentials = false)
+    public static async Task<RestReply> RequestDetailed(Settings settings, string host, string resource, EventWriter events, bool allowCredentials = false,
+        CancellationToken cancellationToken = default)
     {
         var operationId = Guid.NewGuid().ToString();
         var watch = Stopwatch.StartNew();
         string? url = null;
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!settings.ServerHosts.Contains(host, StringComparer.OrdinalIgnoreCase)) throw new InvalidOperationException("Сервер отсутствует в разрешённом списке serverHosts.");
             if (Uri.CheckHostName(host) == UriHostNameType.Unknown) throw new FormatException("Неверное имя сервера.");
             var template = settings.RestEndpointTemplates.FirstOrDefault(p => string.Equals(p.Key, host, StringComparison.OrdinalIgnoreCase)).Value ?? settings.RestEndpointTemplate;
@@ -40,9 +42,10 @@ internal static class RestProbe
             request.Headers.Add("Operation-GUID", operationId);
             var proxy = settings.RestUseProxy && !HttpClient.DefaultProxy.IsBypassed(uri) ? HttpClient.DefaultProxy.GetProxy(uri) : null;
             events.Write("restStarting", "REST", new { url = uri.AbsoluteUri, operationId, useProxy = settings.RestUseProxy, proxyRoute = proxy == null || proxy == uri ? "direct" : proxy.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped), authentication = credentials ? "windows-default" : "anonymous" });
-            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
-            using var stream = await response.Content.ReadAsStreamAsync();
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(Math.Clamp(settings.RestTimeoutSeconds, 1, 60)));
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(settings.RestTimeoutSeconds, 1, 60)));
             using var memory = new MemoryStream();
             var buffer = new byte[8192];
             while (true)
@@ -56,6 +59,7 @@ internal static class RestProbe
             events.Write("restReturned", "REST", new { url, operationId, status = (int)response.StatusCode, elapsedMs = watch.ElapsedMilliseconds, body });
             return response.StatusCode == HttpStatusCode.OK ? new(200, body, null) : new((int)response.StatusCode, null, $"HTTP {(int)response.StatusCode} ({response.ReasonPhrase})");
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             events.Write("restFailed", "REST", new { url, operationId, elapsedMs = watch.ElapsedMilliseconds, exception = ex.ToString() });

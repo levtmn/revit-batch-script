@@ -17,14 +17,15 @@ internal sealed record ListServerCheckResult(ListModelCheck[] Models)
 internal static class ListServerCheck
 {
     public static async Task<ListServerCheckResult> Check(BatchListDocument document, Settings settings, EventWriter events,
-        Func<string, string, Task<RestReply>>? request = null)
+        Func<string, string, Task<RestReply>>? request = null, CancellationToken cancellationToken = default)
     {
         if (!document.Accepted) throw new ArgumentException("Проверка сервера требует принятого списка.");
-        request ??= (host, resource) => RestProbe.RequestDetailed(settings, host, resource, events, allowCredentials: true);
+        request ??= (host, resource) => RestProbe.RequestDetailed(settings, host, resource, events, allowCredentials: true, cancellationToken: cancellationToken);
         List<ListModelCheck> result = [];
         foreach (var host in document.Groups.SelectMany(g => g.Models.Select(m => (g.SessionIndex, Model: m, Path: RsnPath.Parse(m.SourcePath))))
                      .GroupBy(m => m.Path.Host, StringComparer.OrdinalIgnoreCase))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var alive = await request(host.Key, "serverProperties");
             var aliveError = ObjectError(alive);
             var folders = new Dictionary<string, RestReply>(StringComparer.OrdinalIgnoreCase);
@@ -40,6 +41,7 @@ internal static class ListServerCheck
             }
             foreach (var item in host)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 string status = "unverified";
                 string? reason = aliveError;
                 long? size = null;

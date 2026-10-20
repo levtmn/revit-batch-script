@@ -1,0 +1,237 @@
+using System.Diagnostics;
+using RevitBatch.Core;
+
+namespace RevitBatch.Launcher;
+
+// Integrated preparation only. No process factory, manifest token or result-folder creator belongs here.
+internal static class PrepareRunCommand
+{
+    internal sealed record RevitEnvironment(bool Windows, string? Path, string? Version)
+    {
+        public bool Valid => Windows && Version == Contract.RevitVersion && Path != null;
+    }
+
+    public static async Task<int> Run(string? supplied, TextReader input, TextWriter output, string? logsRoot = null,
+        string? defaultFile = null, string? settingsPath = null, string? profileDirectory = null,
+        DateTimeOffset? startedLocal = null, Func<Settings, RevitEnvironment>? inspect = null,
+        Func<BatchListDocument, Settings, EventWriter, CancellationToken, Task<ListServerCheckResult>>? check = null,
+        CancellationToken cancellationToken = default)
+    {
+        var started = startedLocal ?? DateTimeOffset.Now;
+        var id = Guid.NewGuid().ToString("N");
+        var directory = Path.Combine(logsRoot ?? Contract.LocalLogs, id);
+        var logs = Path.Combine(directory, "_logs");
+        Directory.CreateDirectory(logs);
+        var log = new EventWriter(logs, id, "run-preparation");
+        Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId = id, buildId = Contract.BuildId,
+            operation = "prepare-run", diagnosticOnly = true, revitStarted = false, startedLocal = started });
+        var buildInfo = Path.Combine(AppContext.BaseDirectory, "build-info.json");
+        if (File.Exists(buildInfo)) File.Copy(buildInfo, Path.Combine(logs, "build-info.json"));
+        log.Write("launcherStarting", "preparation", new { command = "--prepare-run", bootLogPath = Environment.GetEnvironmentVariable("REVIT_BATCH_BOOT_LOG") });
+        log.Write("runPreparationStarting", "preparation");
+        output.WriteLine("Подготовка задания: список, REST, настройки открытия и пути результатов. Revit не запускается.");
+        output.WriteLine("Папка диагностического задания: " + directory);
+        settingsPath ??= Path.Combine(AppContext.BaseDirectory, "settings.json");
+        var example = defaultFile ?? Path.Combine(AppContext.BaseDirectory, "examples", "Revit_Batch_prepare-run.txt");
+        inspect ??= settings =>
+        {
+            var exe = EnvironmentProbe.FindRevit(settings);
+            return new(OperatingSystem.IsWindows(), exe, exe != null && File.Exists(exe) ? FileVersionInfo.GetVersionInfo(exe).FileVersion : null);
+        };
+        check ??= (document, settings, events, token) => ListServerCheck.Check(document, settings, events, cancellationToken: token);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        ConsoleCancelEventHandler cancel = (_, e) => { e.Cancel = true; stop.Cancel(); };
+        Console.CancelKeyPress += cancel;
+        var reader = new CancellableReader(input, stop.Token);
+        List<BatchListDocument> inputs = [];
+        List<object> serverAttempts = [];
+        List<BatchOutputPlan> pathAttempts = [];
+        BatchOutputPlan? plan = null;
+        ListServerCheckResult? acceptedCheck = null;
+        string outcome = "incomplete";
+        void Persist() => Contract.WriteJson(Path.Combine(logs, "run-preparation.json"), new { runId = id,
+            buildId = Contract.BuildId, diagnosticOnly = true, revitStarted = false, resultDirectoryCreated = false,
+            outcome, inputs, serverAttempts, pathAttempts, acceptedCheck, plan });
+        Persist();
+        var exitCode = 1;
+        try
+        {
+            var settings = Contract.ReadJson<Settings>(settingsPath);
+            Guard(settings); // Before the first input prompt and before any REST request.
+            BatchListDocument document;
+            while (true)
+            {
+                stop.Token.ThrowIfCancellationRequested();
+                var path = supplied;
+                supplied = null;
+                if (path == null)
+                {
+                    output.WriteLine("Выберите файл со списком файлов:");
+                    if (File.Exists(example)) output.WriteLine("Enter: " + example);
+                    path = reader.ReadLine() ?? throw new OperationCanceledException("Ввод закрыт пользователем.");
+                    if (string.IsNullOrWhiteSpace(path) && File.Exists(example)) path = example;
+                    else if (string.IsNullOrWhiteSpace(path)) { output.WriteLine("Введите путь к текстовому файлу."); continue; }
+                }
+                document = BatchListParser.Read(path);
+                inputs.Add(document);
+                if (document.OriginalBytes != null) File.WriteAllBytes(Path.Combine(logs, $"list-attempt-{inputs.Count:D3}.txt"), document.OriginalBytes);
+                log.Write("runPreparationInputRead", "list", new { attempt = inputs.Count, document,
+                    originalBytesBase64 = document.OriginalBytes == null ? null : Convert.ToBase64String(document.OriginalBytes) });
+                Persist();
+                if (!document.Accepted)
+                {
+                    output.WriteLine($"Ошибки в файле {document.FilePath}:");
+                    foreach (var issue in document.Issues) output.WriteLine(issue.LineNumber is { } line ? $"  строка {line}: {issue.Message}" : issue.Message);
+                    output.WriteLine("Исправьте файл или выберите другой; путь запрашивается повторно.");
+                    continue;
+                }
+                while (true)
+                {
+                    stop.Token.ThrowIfCancellationRequested();
+                    // Retry always rereads settings; failed reads must never silently reuse the old endpoint.
+                    Settings? restSettings = null;
+                    string? settingsError = null;
+                    try
+                    {
+                        restSettings = Contract.ReadJson<Settings>(settingsPath);
+                        Guard(restSettings);
+                        settings = restSettings;
+                        if (restSettings.ServerHosts == null || restSettings.RestEndpointTemplate == null || restSettings.RestEndpointTemplates == null ||
+                            restSettings.RestCredentialHosts == null || restSettings.RestEndpointTemplates.Values.Any(v => v == null))
+                            throw new InvalidDataException("Параметры REST не могут иметь значение null.");
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+                    { restSettings = null; settingsError = "Не удалось прочитать настройки " + settingsPath + ": " + ex.Message; }
+                    log.Write("runPreparationSettingsRead", "REST", new { settingsPath, settings = SafeSettings(restSettings), error = settingsError });
+                    output.WriteLine("Проверка наличия моделей на Revit Server…");
+                    var result = restSettings == null
+                        ? new ListServerCheckResult(document.Groups.SelectMany(g => g.Models.Select(m => new ListModelCheck(g.SessionIndex, m.LineNumber, m.SourcePath, "unverified", settingsError))).ToArray())
+                        : await check(document, restSettings, log, stop.Token);
+                    stop.Token.ThrowIfCancellationRequested();
+                    ValidateCheck(document, result);
+                    serverAttempts.Add(new { inputAttempt = inputs.Count, settings = SafeSettings(restSettings), settingsError, result });
+                    log.Write("runPreparationServerChecked", "REST", new { attempt = serverAttempts.Count, inputAttempt = inputs.Count, result });
+                    Persist();
+                    if (result.HasMissing)
+                    {
+                        output.WriteLine("Модели не найдены на Revit Server:");
+                        foreach (var model in result.Models.Where(m => m.Status == "missing"))
+                            output.WriteLine($"  строка {model.LineNumber}: {model.SourcePath}" + (model.Reason == "папка не найдена" ? " (папка не найдена)" : ""));
+                        output.WriteLine("Исправьте файл или выберите другой; путь запрашивается повторно.");
+                        break; // Missing takes priority over any unverified host; never offer bypass here.
+                    }
+                    if (result.HasUnverified)
+                    {
+                        var reason = string.Join("; ", result.Models.Where(m => m.Status == "unverified")
+                            .Select(m => RsnPath.Parse(m.SourcePath).Host + " — " + m.Reason).Distinct());
+                        var choice = Choice("Не удалось проверить наличие моделей на Revit Server: " + reason + ".\n[1] - Повторить проверку\n[2] - Продолжить без проверки\n[3] - Отмена", "1", "2", "3");
+                        log.Write("runPreparationServerChoice", "REST", new { attempt = serverAttempts.Count, choice });
+                        if (choice == "1") continue;
+                        if (choice == "3") throw new OperationCanceledException("Проверка сервера отменена пользователем.");
+                    }
+                    acceptedCheck = result;
+                    break;
+                }
+                if (acceptedCheck != null) break;
+            }
+            File.WriteAllBytes(Path.Combine(logs, "list.txt"), document.OriginalBytes!);
+            BatchOutputPlanner.ValidateLimits(settings.MaxResultPathLength, settings.SessionWarningThreshold);
+            var mode = Choice("Выберите вариант открытия файлов:\n[1] - Создать новый локальный\n[2] - Отсоединить от файла хранилища", "1", "2") == "1" ? "local" : "detach";
+            var audit = Choice("Выполнить проверку моделей?\n[1] - Нет\n[2] - Да", "1", "2") == "2";
+            var all = Choice("Выберите способ открытия рабочих наборов:\n[1] - Редактируемые\n[2] - Все", "1", "2") == "2";
+            log.Write("runPreparationOptions", "preparation", new { mode, audit, openAllWorksets = all });
+            OutputFolderPrompt.Read(reader, output, log, profileDirectory, root =>
+            {
+                stop.Token.ThrowIfCancellationRequested();
+                var candidate = BatchOutputPlanner.Create(document, root, started, mode, audit, all,
+                    Environment.UserName, settings.MaxResultPathLength, settings.SessionWarningThreshold);
+                pathAttempts.Add(candidate);
+                log.Write("runPreparationPathsCalculated", "preparation", new { attempt = pathAttempts.Count, candidate });
+                Persist();
+                if (candidate.Valid) { plan = candidate; return null; }
+                return "Пути результатов не приняты:\n" + string.Join('\n', candidate.Issues.Select(e =>
+                    $"  строка {e.LineNumber}: {e.SourcePath} — {e.Reason}: {e.Length}, допустимо {e.Limit}."));
+            }, "Укажите путь для сохранения файлов:");
+            var summary = BatchOutputPlanner.Summary(plan!, acceptedCheck.AcceptedSummary());
+            File.WriteAllText(Path.Combine(logs, "plan-summary.txt"), summary);
+            outcome = "awaitingConfirmation";
+            Persist();
+            output.WriteLine(summary);
+            output.WriteLine("Подтверждение ниже сохраняет только диагностический план. Папка результатов и сеансы Revit этим действием не создаются.");
+            var confirm = Choice("Сохранить подготовленный план?\n[1] - Да\n[2] - Нет", "1", "2");
+            log.Write("runPreparationConfirmation", "preparation", new { choice = confirm });
+            if (confirm == "2") throw new OperationCanceledException("Сохранение подготовленного плана отменено пользователем.");
+            stop.Token.ThrowIfCancellationRequested();
+            Contract.WriteJson(Path.Combine(logs, "prepared-plan.json"), new { schemaVersion = 1, runId = id,
+                buildId = Contract.BuildId, diagnosticOnly = true, executable = false, confirmedUtc = DateTimeOffset.UtcNow,
+                plan, availabilitySummary = acceptedCheck.AcceptedSummary(), serverCheck = acceptedCheck });
+            outcome = "prepared";
+            Persist();
+            log.Write("runPreparationCompleted", "preparation", new { document.Sha256, groups = plan!.Groups.Length,
+                models = plan.ModelCount, plan.RunDirectory, availabilitySummary = acceptedCheck.AcceptedSummary(), revitStarted = false, resultDirectoryCreated = false });
+            output.WriteLine("Подготовленный план сохранён. Revit не запускался; обработка моделей не выполнялась.");
+            exitCode = 0;
+        }
+        catch (OperationCanceledException ex)
+        {
+            outcome = "cancelled"; Persist();
+            log.Write("runPreparationCancelled", "preparation", new { reason = ex.Message });
+            output.WriteLine("Подготовка задания отменена. Revit не запускался.");
+        }
+        catch (Exception ex)
+        {
+            outcome = "failed"; Persist();
+            log.Write("runPreparationFailed", "preparation", new { exception = ex.ToString() });
+            output.WriteLine("Ошибка подготовки задания: " + ex.Message);
+        }
+        finally { Console.CancelKeyPress -= cancel; }
+        output.WriteLine("Отчёт: " + ReportExporter.Export(directory));
+        return exitCode;
+
+        void Guard(Settings settings)
+        {
+            stop.Token.ThrowIfCancellationRequested();
+            var found = inspect(settings);
+            log.Write("runPreparationEnvironmentChecked", "environment", found);
+            if (!found.Valid) throw new InvalidOperationException($"Требуется Revit 2025.1 (сборка 25.1.0.44); найдено: {found.Version ?? "не установлен"}." +
+                (found.Windows ? "" : " Подготовка задания выполняется на Windows."));
+        }
+        string Choice(string prompt, params string[] choices)
+        {
+            while (true)
+            {
+                output.WriteLine(prompt);
+                var value = reader.ReadLine() ?? throw new OperationCanceledException("Ввод закрыт пользователем.");
+                if (choices.Contains(value)) return value;
+                output.WriteLine(choices.Length == 2 ? "Введите 1 или 2." : "Введите 1, 2 или 3.");
+            }
+        }
+    }
+
+    private static Settings? SafeSettings(Settings? settings)
+    {
+        static string Endpoint(string value) => Uri.TryCreate(value.Replace("{server}", "revit"), UriKind.Absolute, out var uri) &&
+            uri.Scheme is "http" or "https" && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0
+                ? value : "[недопустимый адрес исключён]";
+        return settings == null ? null : settings with { RestEndpointTemplate = Endpoint(settings.RestEndpointTemplate),
+            RestEndpointTemplates = settings.RestEndpointTemplates.ToDictionary(p => p.Key, p => Endpoint(p.Value)) };
+    }
+
+    private static void ValidateCheck(BatchListDocument document, ListServerCheckResult result)
+    {
+        var expected = document.Groups.SelectMany(g => g.Models.Select(m => (g.SessionIndex, m.LineNumber, m.SourcePath))).ToArray();
+        if (!expected.SequenceEqual(result.Models.Select(m => (m.SessionIndex, m.LineNumber, m.SourcePath))) ||
+            result.Models.Any(m => m.Status is not ("found" or "missing" or "unverified")))
+            throw new InvalidDataException("Результат REST не соответствует принятому списку.");
+    }
+
+    private sealed class CancellableReader(TextReader inner, CancellationToken token) : TextReader
+    {
+        // Console.In can block synchronously even in ReadLineAsync. A cancelled console read remains only on a background thread.
+        public override string? ReadLine()
+        {
+            token.ThrowIfCancellationRequested();
+            return Task.Run(inner.ReadLine, token).WaitAsync(token).GetAwaiter().GetResult();
+        }
+    }
+}

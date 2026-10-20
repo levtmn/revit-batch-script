@@ -1,0 +1,9 @@
+# Подготовка по существующим тестовым путям. Revit не запускается.
+RSN://revit/Test/Test_S1_R25.rvt
+RSN://revit/Test/Test_S2_R25.rvt
+
+RSN://revit/Test/AR/Test_S1_AR_R25.rvt
+RSN://revit/Test/AR/Test_S2_AR_R25.rvt
+
+RSN://revit/Test/AR/AR1/Test_S1_AR1_R25.rvt
+RSN://revit/Test/AR/AR1/Test_S2_AR1_R25.rvt

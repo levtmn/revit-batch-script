@@ -107,7 +107,7 @@ public static class ReportExporter
         b.AppendLine("\n=== ПОЛНОТА ДАННЫХ ===");
         if (events.Count == 0) issues.Add("Нет читаемых событий.");
         b.AppendLine(issues.Count == 0 ? "Повреждения читаемых событий не обнаружены. Отсутствующие события восстановить невозможно." : string.Join('\n', issues));
-        foreach (var name in new[] { "run-plan.json", "run-location.json", "environment.json", "settings.snapshot.json", "build-info.json", "list-validation.json", "list-server-check.json", "preview-plan.json", "plan-summary.txt", "session-1.pid.json", "session-1.result.json", "sequence-progress.json", "save-failure-evidence.json", "save-failure-check.json", "saveas-failure-evidence.json", "saveas-failure-check.json", "verification-summary.json", "verification-controlled.json", "verification-source.json", "verification-output.json" }.Concat(parallel == null ? Array.Empty<string>() :
+        foreach (var name in new[] { "run-plan.json", "run-location.json", "environment.json", "settings.snapshot.json", "build-info.json", "list-validation.json", "list-server-check.json", "preview-plan.json", "run-preparation.json", "prepared-plan.json", "plan-summary.txt", "session-1.pid.json", "session-1.result.json", "sequence-progress.json", "save-failure-evidence.json", "save-failure-check.json", "saveas-failure-evidence.json", "saveas-failure-check.json", "verification-summary.json", "verification-controlled.json", "verification-source.json", "verification-output.json" }.Concat(parallel == null ? Array.Empty<string>() :
             new[] { "parallel-plan.json", "parallel-check.json" }
                 .Concat(Enumerable.Range(1, parallel.SessionCount).SelectMany(i => new[] { "manifest", "pid", "claim", "result", "launch-failure", "sequence-progress" }.Select(suffix => $"session-{i}.{suffix}.json")))
                 .Concat(parallel.Sessions.Where(s => s.Pid != null).Select(s => "bootstrap-rejection-" + s.Pid + ".json"))).Distinct())
@@ -245,12 +245,15 @@ public static class ReportExporter
 
     public static string Describe(IReadOnlyList<DiagnosticEvent> events)
     {
-        var completed = events.LastOrDefault(e => e.Type is "probeCompleted" or "probeFailed" or "verificationCompleted" or "verificationFailed" or "sequenceCompleted" or "sequenceFailed" or "failedToStart" or "launcherFailed" or "listValidationCompleted" or "listValidationFailed" or "listValidationCancelled" or "listServerCheckCompleted" or "listServerCheckCancelled" or "listServerCheckFailed" or "planPreviewCompleted" or "planPreviewCancelled" or "planPreviewFailed" or "parallelProbeCompleted" or "parallelProbeCancelled" or "parallelProbeFailed");
+        var completed = events.LastOrDefault(e => e.Type is "probeCompleted" or "probeFailed" or "verificationCompleted" or "verificationFailed" or "sequenceCompleted" or "sequenceFailed" or "failedToStart" or "launcherFailed" or "listValidationCompleted" or "listValidationFailed" or "listValidationCancelled" or "listServerCheckCompleted" or "listServerCheckCancelled" or "listServerCheckFailed" or "planPreviewCompleted" or "planPreviewCancelled" or "planPreviewFailed" or "parallelProbeCompleted" or "parallelProbeCancelled" or "parallelProbeFailed" or "runPreparationCompleted" or "runPreparationCancelled" or "runPreparationFailed");
         if (completed?.Type == "parallelProbeCompleted") return completed.Data.TryGetProperty("passed", out var passed) && passed.ValueKind == JsonValueKind.True
             ? "Launcher сообщил об успешном двухпроцессном Probe; независимая проверка выполняется при экспорте."
             : "Двухпроцессный Probe завершён без полного подтверждения; см. отдельные результаты.";
         if (completed?.Type == "parallelProbeCancelled") return "Двухпроцессный Probe отменён. Ранее запущенные Revit не закрываются.";
         if (completed?.Type == "parallelProbeFailed") return "Ошибка двухпроцессного Probe: " + Redact(completed.Data.GetRawText(), false);
+        if (completed?.Type == "runPreparationCompleted") return "Подготовка задания завершена: список, REST, параметры и пути объединены; диагностический план подтверждён. Revit не запускался, папка результатов не создавалась. Это не обработка моделей и не полная приёмка.";
+        if (completed?.Type == "runPreparationCancelled") return "Подготовка задания отменена. Подтверждённого плана нет; Revit не запускался, папка результатов не создавалась.";
+        if (completed?.Type == "runPreparationFailed") return "Ошибка подготовки задания: " + Redact(completed.Data.GetRawText(), false);
         if (completed?.Type == "planPreviewCompleted") return "Предварительный расчёт имён, путей и сводки завершён. Revit не запускался, папка результатов не создавалась; наличие моделей на сервере не проверялось. Это не подтверждение запуска или обработки моделей.";
         if (completed?.Type == "planPreviewCancelled") return "Предварительный расчёт отменён. Запуск и обработка моделей не выполнялись.";
         if (completed?.Type == "planPreviewFailed") return "Ошибка предварительного расчёта: " + Redact(completed.Data.GetRawText(), false);
@@ -275,6 +278,7 @@ public static class ReportExporter
             return (prelaunch ? "Ошибка до запуска Revit: " : "Ошибка: ") + Redact(completed.Data.GetRawText(), false);
         }
         if (events.Any(e => e.Type == "parallelProbeStarting")) return "Двухпроцессный Probe не завершён; см. сохранённый план и отдельные результаты.";
+        if (events.Any(e => e.Type == "runPreparationStarting")) return "Подготовка задания не завершена. См. сохранённые попытки; запуск и обработка моделей не выполнялись.";
         if (events.Any(e => e.Type == "planPreviewStarting")) return "Предварительный расчёт не завершён. См. сохранённые попытки; запуск и обработка моделей не выполнялись.";
         if (events.Any(e => e.Type == "listServerCheckStarting")) return "Проверка списка через REST не завершена. См. сохранённые попытки; Revit не запускался.";
         if (events.Any(e => e.Type == "listValidationStarting")) return "Проверка списка не завершена. См. сохранённые попытки; Revit не запускался.";
