@@ -1,5 +1,7 @@
 # Integrated run preparation (.18)
 
+Field update: bf907705 passes the Windows preparation happy path (27 consistent events, exact 351-byte input recovered from TXT, six REST-found models/three groups, 1/1/1 options, Enter preference reuse and diagnostic confirmation 1). No executable fix/rebuild/reinstall/repeat is indicated. This is preparation, not native model execution or full Stage 3/П05. See field-test-2026-10-20-preparation20.md. The original owner handoff below is completed history for this run.
+
 This bounded Stage 3 increment composes the accepted byte snapshot, list-to-REST validation, options, remembered output root, global name/path allocation, summary and explicit diagnostic-plan confirmation. Requirements remain ТЗ v1.3. `Prepare-Run.cmd`, `--prepare-run [list path]`, menu 17 produce one TXT. No add-in installation/trust step is needed. The default fixture uses the six already native-verified Test/AR/AR1 paths in three ordered pairs; production examples are never selected implicitly.
 
 ## Boundaries
