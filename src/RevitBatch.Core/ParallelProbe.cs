@@ -1,0 +1,195 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace RevitBatch.Core;
+
+public sealed record ParallelSessionPlan(int SessionIndex, string SourcePath);
+public sealed record ParallelProbePlan(string RunId, string BuildId, string RunDirectory, int LauncherPid, ParallelSessionPlan[] Sessions)
+{
+    public const string Operation = "probe-parallel";
+    public static string Source(int index) => index switch
+    {
+        1 => "RSN://revit/Test/Test_S1_R25.rvt",
+        2 => "RSN://revit/Test/Test_S2_R25.rvt",
+        _ => throw new InvalidDataException("Двухпроцессный Probe допускает только сеансы 1 и 2.")
+    };
+    public static ParallelProbePlan Create(string id, string directory) =>
+        new(id, Contract.BuildId, directory, Environment.ProcessId, [new(1, Source(1)), new(2, Source(2))]);
+    public void Validate()
+    {
+        if (!Guid.TryParseExact(RunId, "N", out _) || BuildId != Contract.BuildId || LauncherPid <= 0 ||
+            !Path.IsPathFullyQualified(RunDirectory) || Sessions == null || Sessions.Length != 2 ||
+            Sessions.Where((s, i) => s == null || s.SessionIndex != i + 1 || s.SourcePath != Source(i + 1)).Any())
+            throw new InvalidDataException("Неверный план двухпроцессного Probe.");
+    }
+    public void ValidateBinding(SessionManifest manifest, string? manifestPath)
+    {
+        Validate();
+        if (manifest.RunId != RunId || manifest.BuildId != BuildId || !VerificationTarget.SamePath(manifest.RunDirectory, RunDirectory) ||
+            manifestPath == null || !VerificationTarget.SamePath(manifestPath, Path.Combine(RunDirectory, "_logs", manifest.SessionName + ".manifest.json")) ||
+            manifest.SourcePath != Source(manifest.SessionIndex) || manifest.Mode != "local" || manifest.Audit || manifest.OpenAllWorksets)
+            throw new InvalidDataException("Задание не соответствует своему сеансу двухпроцессного Probe.");
+    }
+    public SessionManifest Manifest(int index) => new() { RunId = RunId, RunDirectory = RunDirectory,
+        SourcePath = Source(index), SessionIndex = index, Operation = Operation };
+    public static ParallelProbePlan Load(string directory)
+    {
+        var logs = Path.Combine(directory, "_logs");
+        var plan = Contract.ReadJson<ParallelProbePlan>(Path.Combine(logs, "parallel-plan.json")); plan.Validate();
+        var root = Contract.ReadJson<JsonElement>(Path.Combine(logs, "run-plan.json"));
+        if (!VerificationTarget.SamePath(directory, plan.RunDirectory) || root.GetProperty("runId").GetString() != plan.RunId ||
+            root.GetProperty("buildId").GetString() != plan.BuildId || root.GetProperty("operation").GetString() != Operation ||
+            !VerificationTarget.SamePath(root.GetProperty("runDirectory").GetString()!, directory))
+            throw new InvalidDataException("Двухпроцессный план не соответствует корневому заданию.");
+        return plan;
+    }
+    public static bool MayStartSecond(long elapsedMs, bool ready, bool exited, int timeoutSeconds) =>
+        elapsedMs >= 3000 && (ready || exited || elapsedMs >= (long)timeoutSeconds * 1000);
+}
+
+public sealed record SessionClaim(string RunId, int SessionIndex, string BuildId, int Pid, DateTimeOffset StartedUtc)
+{
+    public static void Write(SessionManifest manifest, int pid, DateTimeOffset startedUtc)
+    {
+        using var file = new FileStream(Path.Combine(manifest.LogsDirectory, manifest.SessionName + ".claim.json"),
+            FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+        JsonSerializer.Serialize(file, new SessionClaim(manifest.RunId, manifest.SessionIndex, manifest.BuildId, pid, startedUtc), Contract.Json);
+        file.Flush(true);
+    }
+}
+
+public sealed record ParallelSessionReview(int SessionIndex, string SourcePath, int? Pid, string? Outcome, string? OutputPath,
+    bool Passed, string[] Issues, [property: JsonIgnore] DiagnosticEvent? Ready)
+{
+    public DateTimeOffset? FinishedUtc { get; init; }
+    public string? RevitUser { get; init; }
+    public string? JournalPath => Ready != null && Ready.Data.TryGetProperty("journalPath", out var j) && j.ValueKind == JsonValueKind.String ? j.GetString() : null;
+}
+public sealed record ParallelProbeReview(bool Passed, bool ProcessOverlapObserved, bool CompletionLivenessObserved,
+    ParallelSessionReview[] Sessions, string[] Issues)
+{
+    public static IReadOnlyList<DiagnosticEvent> Events(string directory, string runId, string source, bool forensicPrefix = false)
+    {
+        var folders = new[] { Path.Combine(directory, "_logs"), Path.Combine(Contract.LocalLogs, runId), Path.Combine(Path.GetTempPath(), "RevitBatch", runId) };
+        var events = new List<DiagnosticEvent>();
+        foreach (var folder in folders.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var file = Path.Combine(folder, source + ".events.jsonl");
+            if (!File.Exists(file)) continue;
+            var read = EventReader.Read(file);
+            if (!forensicPrefix && read.Issues.Count > 0) throw new InvalidDataException("Повреждён поток событий " + source + ": " + string.Join("; ", read.Issues));
+            events.AddRange(read.Events);
+        }
+        if ((!forensicPrefix && events.Any(e => e.LogWriteError != null)) || events.GroupBy(e => (e.Pid, e.Sequence))
+            .Any(g => g.Select(e => JsonSerializer.Serialize(e, Contract.Json)).Distinct().Count() > 1))
+            throw new InvalidDataException("Ошибки записи или противоречивые дубликаты событий " + source + ".");
+        var ordered = events.DistinctBy(e => (e.Pid, e.Sequence)).OrderBy(e => e.Sequence).ToArray();
+        if (ordered.Where((e, i) => e.Sequence != i + 1 || e.RunId != runId || e.BuildId != Contract.BuildId || e.Source != source || (!forensicPrefix && e.LogWriteError != null)).Any())
+            throw new InvalidDataException("Нарушена последовательность или привязка событий " + source + ".");
+        return ordered;
+    }
+
+    private static DiagnosticEvent BoundReady(IReadOnlyList<DiagnosticEvent> events, int index, int pid, string build)
+    {
+        if (events.Any(e => e.SessionIndex != index || e.Pid != pid)) throw new InvalidDataException("Чужой PID или номер сеанса в потоке.");
+        var ready = events.SingleOrDefault(e => e.Type == "ready");
+        var bootstrap = events.SingleOrDefault(e => e.Type == "bootstrapValidated");
+        var journal = ready?.Data.GetProperty("journalPath").GetString();
+        if (ready == null || bootstrap == null || bootstrap.Sequence >= ready.Sequence || bootstrap.Data.GetProperty("fileVersion").GetString() != Contract.RevitVersion ||
+            bootstrap.Data.GetProperty("pid").GetInt32() != pid || ready.Data.GetProperty("pid").GetInt32() != pid ||
+            ready.Data.GetProperty("buildId").GetString() != build || journal == null || !Path.IsPathFullyQualified(journal))
+            throw new InvalidDataException("Нет согласованного bootstrap/ready целевой сборки.");
+        return ready;
+    }
+
+    public static ParallelProbeReview Evaluate(string directory)
+    {
+        List<string> issues = []; List<ParallelSessionReview> reviews = [];
+        bool overlap = false, completion = false;
+        try
+        {
+            var logs = Path.Combine(directory, "_logs");
+            var plan = ParallelProbePlan.Load(directory);
+            foreach (var session in plan.Sessions)
+            {
+                List<string> failures = []; int? pid = null; SessionResult? result = null; DiagnosticEvent? ready = null; var readyBound = false; var claimBound = false; string? revitUser = null;
+                var prefix = "session-" + session.SessionIndex;
+                try
+                {
+                    var identity = Contract.ReadJson<ProcessIdentity>(Path.Combine(logs, prefix + ".pid.json")); pid = identity.Pid;
+                    var claim = Contract.ReadJson<SessionClaim>(Path.Combine(logs, prefix + ".claim.json"));
+                    if (identity.Pid <= 0 || claim.Pid != identity.Pid || claim.RunId != plan.RunId || claim.SessionIndex != session.SessionIndex ||
+                        claim.BuildId != plan.BuildId || Math.Abs((claim.StartedUtc - identity.StartedUtc).TotalSeconds) > 1)
+                        throw new InvalidDataException("Claim не соответствует PID/сеансу/сборке Launcher.");
+                    claimBound = true;
+                    var events = Events(directory, plan.RunId, prefix);
+                    ready = BoundReady(events, session.SessionIndex, pid.Value, plan.BuildId);
+                    readyBound = true;
+                    result = Contract.ReadJson<SessionResult>(Path.Combine(logs, prefix + ".result.json"));
+                    var options = events.Single(e => e.Type == "options").Data;
+                    var user = options.GetProperty("revitUser").GetString() ?? "";
+                    revitUser = ready.Data.GetProperty("username").GetString();
+                    if (string.IsNullOrWhiteSpace(revitUser) || user != revitUser)
+                        throw new InvalidDataException("Не подтверждено фактическое имя пользователя Revit для имени файла.");
+                    var expectedPath = Path.Combine(directory, RsnPath.Parse(session.SourcePath).OutputName("local", user));
+                    if (result.RunId != plan.RunId || result.SessionIndex != session.SessionIndex || result.Outcome != "savedVerified" || result.Error != null ||
+                        result.OutputPath == null || !VerificationTarget.SamePath(expectedPath, result.OutputPath) ||
+                        options.GetProperty("sourcePath").GetString() != session.SourcePath || options.GetProperty("mode").GetString() != "local" ||
+                        options.GetProperty("audit").GetBoolean() || options.GetProperty("openAllWorksets").GetBoolean() || options.GetProperty("automaticDialogActions").GetBoolean())
+                        throw new InvalidDataException("Результат/параметры не соответствуют модели своего сеанса.");
+                    var previous = ready.Sequence;
+                    foreach (var api in new[] { "CreateNewLocal", "OpenAndActivateDocument", "Save" })
+                    {
+                        var starts = events.Where(e => e.Type == "apiStarting" && e.Stage == api).ToArray();
+                        var returns = events.Where(e => e.Type == "apiReturned" && e.Stage == api).ToArray();
+                        if (starts.Length != 1 || returns.Length != 1 || starts[0].Sequence <= previous || starts[0].Sequence >= returns[0].Sequence)
+                            throw new InvalidDataException("Не подтверждена пара API " + api + ".");
+                        previous = returns[0].Sequence;
+                    }
+                    var snapshot = events.Single(e => e.Type == "documentSnapshot" && e.Stage == "afterSave").Data;
+                    if (snapshot.GetProperty("isDetached").GetBoolean() || !snapshot.GetProperty("isWorkshared").GetBoolean() ||
+                        snapshot.GetProperty("isModified").GetBoolean() || snapshot.GetProperty("isReadOnly").GetBoolean() ||
+                        !VerificationTarget.SamePath(snapshot.GetProperty("pathName").GetString()!, expectedPath) ||
+                        !string.Equals(RsnPath.Parse(snapshot.GetProperty("centralPath").GetString()!).Normalized, session.SourcePath, StringComparison.OrdinalIgnoreCase) ||
+                        snapshot.GetProperty("worksets").EnumerateArray().Any(w => w.GetProperty("isOpen").GetBoolean()))
+                        throw new InvalidDataException("Неверное состояние сохранённого локального документа.");
+                    var documents = events.Single(e => e.Type == "parallelDocumentsChecked").Data;
+                    if (documents.GetProperty("documentsBefore").GetInt32() != 0 || documents.GetProperty("documentsAfter").GetInt32() != 1 || !documents.GetProperty("ownDocumentPresent").GetBoolean())
+                        throw new InvalidDataException("Не подтверждён единственный основной документ своего сеанса.");
+                    if (!events.Any(e => e.Type == "probeCompleted") || events.Any(e => e.Type is "probeFailed" or "failedToStart"))
+                        throw new InvalidDataException("Нет успешного завершения add-in.");
+                    var verified = events.Single(e => e.Type == "modelVerified");
+                    var completed = events.Single(e => e.Type == "probeCompleted");
+                    if (verified.Sequence <= previous || completed.Sequence <= verified.Sequence || verified.Data.GetProperty("length").GetInt64() <= 0 ||
+                        !VerificationTarget.SamePath(verified.Data.GetProperty("outputPath").GetString()!, expectedPath) ||
+                        !VerificationTarget.SamePath(completed.Data.GetProperty("outputPath").GetString()!, expectedPath) || result.FinishedUtc < completed.TimestampUtc)
+                        throw new InvalidDataException("Не подтверждены файл, порядок завершения и результат модели.");
+                }
+                catch (Exception ex)
+                {
+                    failures.Add(ex.Message);
+                    if (claimBound && !readyBound)
+                        try { ready = BoundReady(Events(directory, plan.RunId, prefix, forensicPrefix: true), session.SessionIndex, pid!.Value, plan.BuildId); readyBound = true; }
+                        catch (Exception) { } // Never substitute an unbound or ambiguous journal.
+                }
+                reviews.Add(new(session.SessionIndex, session.SourcePath, pid, result?.Outcome, result?.OutputPath, failures.Count == 0, failures.ToArray(), readyBound ? ready : null) { FinishedUtc = result?.FinishedUtc, RevitUser = revitUser });
+            }
+            if (reviews.Select(s => s.Pid).Distinct().Count() != 2 || reviews.Any(s => s.Pid is null)) issues.Add("Нет двух разных привязанных PID.");
+            if (reviews.Any(s => s.Pid == plan.LauncherPid)) issues.Add("PID сеанса совпадает с Launcher.");
+            if (reviews.Any(s => string.IsNullOrWhiteSpace(s.RevitUser)) || reviews.Select(s => s.RevitUser).Distinct(StringComparer.Ordinal).Count() != 1)
+                issues.Add("Не подтверждено одно имя пользователя Revit для обоих сеансов.");
+            var journals = reviews.Select(s => s.JournalPath?.Replace('\\', '/')).ToArray();
+            if (journals.Any(string.IsNullOrWhiteSpace) || journals.Distinct(StringComparer.OrdinalIgnoreCase).Count() != 2) issues.Add("Нет двух разных привязанных journal.");
+            var monitor = Events(directory, plan.RunId, "parallel-monitor");
+            if (monitor.Any(e => e.Pid != plan.LauncherPid || e.SessionIndex != 0)) issues.Add("Чужая привязка Launcher.");
+            bool Observed(string phase) => monitor.Any(e => e.Type == "parallelProcessesObserved" && e.Data.GetProperty("phase").GetString() == phase &&
+                (phase != "completed" || reviews.All(s => s.FinishedUtc != null && e.TimestampUtc >= s.FinishedUtc)) &&
+                e.Data.GetProperty("bothAlive").GetBoolean() && e.Data.GetProperty("pids").EnumerateArray().Select(p => (int?)p.GetInt32()).SequenceEqual(reviews.Select(s => s.Pid)));
+            overlap = Observed("secondStarted"); completion = Observed("completed");
+            if (!overlap) issues.Add("Одновременное существование двух процессов не подтверждено.");
+            if (!completion) issues.Add("Оба процесса не подтверждены работающими после двух результатов; Launcher мог быть закрыт раньше.");
+        }
+        catch (Exception ex) { issues.Add(ex.Message); }
+        return new(issues.Count == 0 && reviews.Count == 2 && reviews.All(s => s.Passed), overlap, completion, reviews.ToArray(), issues.ToArray());
+    }
+}

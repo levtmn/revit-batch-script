@@ -6,6 +6,8 @@ using System.Text.Json;
 using RevitBatch.Core;
 using RevitBatch.Launcher;
 
+if (args.FirstOrDefault() == "--synthetic-parallel-child") return await ParallelProbeTests.SyntheticChild();
+
 if (args.FirstOrDefault() == "--reference-info")
 {
     var files = args.Skip(1).Select(path => new { name = Path.GetFileName(path), version = FileVersionInfo.GetVersionInfo(path).FileVersion, sha256 = Contract.Hash(path) }).ToArray();
@@ -16,6 +18,7 @@ if (args.FirstOrDefault() == "--reference-info")
 
 var failed = 0;
 var count = 0;
+foreach (var test in ParallelProbeTests.Cases()) await TestAsync(test.Name, test.Run);
 foreach (var test in OutputPlanTests.Cases()) await Test(test.Name, test.Run);
 foreach (var test in ListServerCheckTests.Cases()) await TestAsync(test.Name, test.Run);
 foreach (var test in BatchListParserTests.Cases()) await Test(test.Name, test.Run);

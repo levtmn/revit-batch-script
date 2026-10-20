@@ -62,13 +62,14 @@ public sealed record SessionManifest
     public int? SaveFailureModelIndex { get; init; }
     public VerificationTarget? Verification { get; init; }
     public string LogsDirectory => Path.Combine(RunDirectory, "_logs");
-    public void Validate(string token, string actualBuildId)
+    [System.Text.Json.Serialization.JsonIgnore] public string SessionName => "session-" + SessionIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public void Validate(string token, string actualBuildId, string? manifestPath = null)
     {
         if (SchemaVersion != Contract.SchemaVersion || BuildId != actualBuildId) throw new InvalidDataException("Несовместимая версия задания или сборки.");
-        if (!Guid.TryParseExact(RunId, "N", out _) || SessionIndex != 1) throw new InvalidDataException("Неверный идентификатор задания или сеанса.");
+        if (!Guid.TryParseExact(RunId, "N", out _) || (Operation == ParallelProbePlan.Operation ? SessionIndex is < 1 or > 2 : SessionIndex != 1)) throw new InvalidDataException("Неверный идентификатор задания или сеанса.");
         if (Token.Length != 64 || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(Token), Encoding.UTF8.GetBytes(token))) throw new InvalidDataException("Неверный токен задания.");
         if (Mode is not ("local" or "detach")) throw new InvalidDataException("Неизвестный режим.");
-        if (Operation is not ("probe" or "verify-detach" or "probe-sequence" or "probe-save-failure" or "probe-saveas-failure")) throw new InvalidDataException("Неизвестная операция задания.");
+        if (Operation is not ("probe" or "verify-detach" or "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or "probe-parallel")) throw new InvalidDataException("Неизвестная операция задания.");
         if (Operation is "probe-save-failure" or "probe-saveas-failure" ? SaveFailureModelIndex != 1 : SaveFailureModelIndex != null)
             throw new InvalidDataException("Тестовый отказ сохранения первой модели разрешён только отдельной командой.");
         if (Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure")
@@ -88,6 +89,14 @@ public sealed record SessionManifest
         else if (Verification != null) throw new InvalidDataException("Проверочные данные переданы обычному Probe.");
         _ = RsnPath.Parse(SourcePath);
         if (!Path.IsPathFullyQualified(RunDirectory) || !Directory.Exists(LogsDirectory)) throw new InvalidDataException("Папка задания недоступна.");
+        if (Operation != ParallelProbePlan.Operation && File.Exists(Path.Combine(LogsDirectory, "parallel-plan.json")))
+            throw new InvalidDataException("Операция не соответствует двухпроцессному заданию.");
+        if (Operation == ParallelProbePlan.Operation)
+        {
+            if (manifestPath == null || !VerificationTarget.SamePath(manifestPath, Path.Combine(LogsDirectory, SessionName + ".manifest.json")))
+                throw new InvalidDataException("Путь манифеста не соответствует своему сеансу.");
+            ParallelProbePlan.Load(RunDirectory).ValidateBinding(this, manifestPath);
+        }
     }
 }
 

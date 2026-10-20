@@ -1,0 +1,93 @@
+using System.Diagnostics;
+using RevitBatch.Core;
+
+namespace RevitBatch.Launcher;
+
+internal static class ParallelProbeCommand
+{
+    public static async Task<int> Run(TextReader input, TextWriter output, DateTimeOffset started)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        var original = Path.Combine(Contract.LocalLogs, id);
+        var directory = original;
+        var logs = Path.Combine(directory, "_logs"); Directory.CreateDirectory(logs);
+        var log = new EventWriter(logs, id, "parallel-launcher");
+        void InitialPlan() => Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId = id, buildId = Contract.BuildId,
+            operation = ParallelProbePlan.Operation, diagnosticOnly = true, runDirectory = directory, startedLocal = started });
+        InitialPlan();
+        var info = Path.Combine(AppContext.BaseDirectory, "build-info.json");
+        if (File.Exists(info)) File.Copy(info, Path.Combine(logs, "build-info.json"));
+        log.Write("launcherStarting", "startup", new { command = "--probe-parallel", bootLogPath = Environment.GetEnvironmentVariable("REVIT_BATCH_BOOT_LOG") });
+        log.Write("parallelProbeStarting", "startup");
+        output.WriteLine("Папка диагностического задания: " + directory);
+        using var stop = new CancellationTokenSource();
+        var confirmed = false;
+        ConsoleCancelEventHandler cancel = (_, e) => { e.Cancel = Volatile.Read(ref confirmed); if (e.Cancel) stop.Cancel(); };
+        Console.CancelKeyPress += cancel;
+        try
+        {
+            var settings = Contract.ReadJson<Settings>(Path.Combine(AppContext.BaseDirectory, "settings.json"));
+            if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Двухпроцессный Probe выполняется на Windows с Revit 2025.1.");
+            var exe = EnvironmentProbe.FindRevit(settings);
+            if (!EnvironmentProbe.IsTarget(exe)) throw new InvalidOperationException($"Требуется Revit 2025.1 (сборка 25.1.0.44); найдено: {(exe == null || !File.Exists(exe) ? "не установлен" : FileVersionInfo.GetVersionInfo(exe).FileVersion)}.");
+            Installer.RequireCurrentBuild();
+            if (settings.ReadinessWarningSeconds < 1) throw new InvalidDataException("readinessWarningSeconds должен быть положительным числом.");
+            BatchOutputPlanner.ValidateLimits(settings.MaxResultPathLength, settings.SessionWarningThreshold);
+            Contract.WriteJson(Path.Combine(logs, "settings.snapshot.json"), settings);
+            await EnvironmentProbe.Collect(settings, logs, log);
+            output.WriteLine("Двухпроцессный Probe: два новых Revit, по одной известной тестовой модели в каждом.\nРежим: новый локальный; Audit: Нет; рабочие наборы: Редактируемые. Все диалоги обрабатываются вручную.\nСохранённые модели и оба Revit остаются открытыми. Это ещё не полный пакетный режим.");
+            var sources = new[] { RsnPath.Parse(ParallelProbePlan.Source(1)), RsnPath.Parse(ParallelProbePlan.Source(2)) };
+            var root = OutputFolderPrompt.Read(input, output, log, validate: p =>
+            {
+                var candidate = ParallelRunDirectory.Candidate(p, started);
+                var errors = sources.Select(s => BatchOutputPlanner.Measure(candidate, s.OutputName("local", Environment.UserName)))
+                    .Where(e => e.ResultLength > 220 || e.BackupDirectoryLength > 247 || e.BackupFileLength > settings.MaxResultPathLength).ToArray();
+                return errors.Length == 0 ? null : "Путь слишком длинный для диагностического Probe с резервными копиями. Выберите более короткую папку.";
+            });
+            var checks = await RestProbe.CheckModels(settings, sources, log);
+            if (checks.Any(p => p.Value == "missing")) throw new InvalidDataException("Тестовая модель отсутствует в ответе сервера. Revit не запущен.");
+            if (checks.Any(p => p.Value == "unverified") && Choice("Наличие тестовых моделей не подтверждено REST.\n[1] - Продолжить без проверки\n[2] - Отмена") == "2")
+                throw new OperationCanceledException("Проверка наличия не принята.");
+            for (var i = 0; i < sources.Length; i++) output.WriteLine($"[Сеанс {i + 1}] {sources[i].Normalized} -> {sources[i].FileName[..^4]}_<пользователь Revit>.rvt");
+            output.WriteLine($"Папка результатов (предварительно): {ParallelRunDirectory.Candidate(root, started)}\nВторой сеанс запускается после готовности первого или через {settings.ReadinessWarningSeconds} с, с интервалом не менее 3 с.\nЗакрытие Launcher оставляет запущенные Revit работающими; ещё не запущенный сеанс не запускается.");
+            if (Choice("Начать обработку?\n[1] - Да\n[2] - Нет") == "2") throw new OperationCanceledException("Запуск отменён до создания папки результатов.");
+            Volatile.Write(ref confirmed, true);
+            stop.Token.ThrowIfCancellationRequested();
+            directory = ParallelRunDirectory.Create(root, started);
+            var destination = Path.Combine(directory, "_logs");
+            foreach (var file in Directory.EnumerateFiles(logs)) File.Copy(file, Path.Combine(destination, Path.GetFileName(file)));
+            logs = destination; InitialPlan();
+            Contract.WriteJson(Path.Combine(original, "_logs", "run-location.json"), new RunLocation(id, directory));
+            var plan = ParallelProbePlan.Create(id, directory);
+            Contract.WriteJson(Path.Combine(logs, "parallel-plan.json"), plan);
+            var manifests = new[] { plan.Manifest(1), plan.Manifest(2) };
+            foreach (var m in manifests) Contract.WriteJson(Path.Combine(logs, m.SessionName + ".manifest.json"), m);
+            log = new EventWriter(logs, id, "parallel-monitor");
+            log.Write("parallelPlanCommitted", "startup", new { plan, readinessSeconds = settings.ReadinessWarningSeconds });
+            output.WriteLine("Папка задания: " + directory);
+            var review = await ParallelProbeRunner.Run(plan, manifests, exe!, settings.ReadinessWarningSeconds, log, output, stop.Token);
+            foreach (var session in review.Sessions)
+                output.WriteLine($"[Сеанс {session.SessionIndex}] {(session.Passed ? "Готово: " + session.OutputPath : "Не подтверждён: " + string.Join("; ", session.Issues))}");
+            output.WriteLine(review.Passed ? "Двухпроцессный диагностический опыт подтверждён. Оба Revit остаются открытыми." : "Двухпроцессный опыт подтверждён не полностью. Запущенные Revit не закрываются; причины сохранены в TXT.");
+            output.WriteLine("Отчёт: " + ReportExporter.Export(directory));
+            return review.Passed ? 0 : 1;
+        }
+        catch (OperationCanceledException ex) { log.Write("parallelProbeCancelled", "startup", new { reason = ex.Message }); output.WriteLine("Запуск/наблюдение отменены: " + ex.Message); }
+        catch (Exception ex) { log.Write("parallelProbeFailed", "startup", new { exception = ex.ToString() }); output.WriteLine("Ошибка двухпроцессного Probe: " + ex.Message); }
+        finally { Console.CancelKeyPress -= cancel; }
+        output.WriteLine("Отчёт: " + ReportExporter.Export(directory));
+        return 1;
+
+        string Choice(string prompt)
+        {
+            output.WriteLine(prompt);
+            while (true)
+            {
+                stop.Token.ThrowIfCancellationRequested();
+                var line = input.ReadLine() ?? throw new OperationCanceledException("Ввод закрыт пользователем.");
+                if (line is "1" or "2") return line;
+                output.WriteLine("Введите 1 или 2.");
+            }
+        }
+    }
+}

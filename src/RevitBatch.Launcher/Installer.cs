@@ -11,6 +11,25 @@ internal static class Installer
     private static readonly string[] OwnedFiles = ["RevitBatch.Addin.dll", "RevitBatch.Addin.deps.json", "RevitBatch.Core.dll", "build-info.json"];
     public static object Inventory() => new { installRoot = InstallRoot, manifestPath = ManifestPath, files = OwnedFiles.Select(n => EnvironmentProbe.FileInfo(Path.Combine(InstallRoot, n))).ToArray() };
 
+    internal static void ValidateInstalledFiles(string source, string destination)
+    {
+        foreach (var name in OwnedFiles)
+            if (!File.Exists(Path.Combine(source, name)) || !File.Exists(Path.Combine(destination, name)) ||
+                Contract.Hash(Path.Combine(source, name)) != Contract.Hash(Path.Combine(destination, name)))
+                throw new InvalidDataException("Add-in не соответствует этому пакету. Закройте Revit и выполните Install-Addin.cmd из этой папки.");
+        using var info = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(destination, "build-info.json")));
+        if (info.RootElement.GetProperty("buildId").GetString() != Contract.BuildId) throw new InvalidDataException("BuildId установленного add-in не совпадает с Launcher.");
+    }
+    public static void RequireCurrentBuild()
+    {
+        ValidateInstalledFiles(Path.Combine(AppContext.BaseDirectory, "addin"), InstallRoot);
+        var manifest = XDocument.Load(ManifestPath);
+        var entry = manifest.Descendants("AddIn").Single();
+        if (entry.Element("AddInId")?.Value != Contract.AddinId || entry.Element("FullClassName")?.Value != "RevitBatch.Addin.DiagnosticApplication" ||
+            !VerificationTarget.SamePath(entry.Element("Assembly")?.Value ?? "", Path.Combine(InstallRoot, "RevitBatch.Addin.dll")))
+            throw new InvalidDataException("Манифест установленного add-in не соответствует Launcher; выполните Install-Addin.cmd из этого пакета.");
+    }
+
     public static void Change(bool uninstall)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Установка add-in выполняется на Windows.");

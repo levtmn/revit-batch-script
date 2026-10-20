@@ -25,6 +25,10 @@ public sealed class DiagnosticApplication : IExternalApplication
     private bool initialized;
     private bool executing;
     private bool readyRecorded;
+    private bool parallelContext;
+    private bool ownsSessionClaim;
+    private string? bootstrapLogs;
+    private string? bootstrapRunId;
     private ProbeQueue? queue;
     private ProbeQueueModel? currentModel;
     private SaveFaultEvidence? saveFaultEvidence;
@@ -46,19 +50,31 @@ public sealed class DiagnosticApplication : IExternalApplication
         try
         {
             if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(token)) throw new InvalidDataException("Неполная среда задания.");
+            bootstrapLogs = Path.GetDirectoryName(Path.GetFullPath(path))!;
+            parallelContext = File.Exists(Path.Combine(bootstrapLogs, "parallel-plan.json"));
+            if (parallelContext)
+            {
+                bootstrapRunId = Contract.ReadJson<System.Text.Json.JsonElement>(Path.Combine(bootstrapLogs, "run-plan.json")).GetProperty("runId").GetString();
+                log = new EventWriter(bootstrapLogs, bootstrapRunId!, "bootstrap-rejected-" + Environment.ProcessId);
+            }
             manifest = Contract.ReadJson<SessionManifest>(path);
-            log = new EventWriter(manifest.LogsDirectory, manifest.RunId, "session-1", 1);
-            manifest.Validate(token, Contract.BuildId);
+            parallelContext |= manifest.Operation == ParallelProbePlan.Operation;
+            if (parallelContext && log == null)
+            {
+                bootstrapRunId = manifest.RunId;
+                log = new EventWriter(bootstrapLogs, bootstrapRunId, "bootstrap-rejected-" + Environment.ProcessId, manifest.SessionIndex);
+            }
+            if (!parallelContext) log = new EventWriter(manifest.LogsDirectory, manifest.RunId, manifest.SessionName, manifest.SessionIndex);
+            if (parallelContext && manifest.Operation != ParallelProbePlan.Operation) throw new InvalidDataException("Операция не соответствует двухпроцессному заданию.");
+            manifest.Validate(token, Contract.BuildId, path);
             using var process = Process.GetCurrentProcess();
             var exe = process.MainModule!.FileName;
             var fileVersion = FileVersionInfo.GetVersionInfo(exe).FileVersion;
             if (fileVersion != Contract.RevitVersion) throw new InvalidOperationException("Неверная сборка Revit: " + fileVersion);
-            using (var claim = new FileStream(Path.Combine(manifest.LogsDirectory, "session-1.claim.json"), FileMode.CreateNew, FileAccess.Write, FileShare.Read))
-            {
-                System.Text.Json.JsonSerializer.Serialize(claim, new { manifest.RunId, pid = process.Id, startedUtc = process.StartTime.ToUniversalTime() }, Contract.Json);
-                claim.Flush(true);
-            }
-            log.Write("bootstrapValidated", "bootstrap", new { exe, fileVersion, pid = process.Id, processStart = process.StartTime.ToUniversalTime(), assembly = Assembly.GetExecutingAssembly().Location });
+            SessionClaim.Write(manifest, process.Id, new DateTimeOffset(process.StartTime.ToUniversalTime()));
+            ownsSessionClaim = true;
+            if (parallelContext) log = new EventWriter(manifest.LogsDirectory, manifest.RunId, manifest.SessionName, manifest.SessionIndex);
+            log!.Write("bootstrapValidated", "bootstrap", new { exe, fileVersion, pid = process.Id, processStart = process.StartTime.ToUniversalTime(), assembly = Assembly.GetExecutingAssembly().Location });
             external = ExternalEvent.Create(new ProbeHandler(this));
             application.ControlledApplication.ApplicationInitialized += Initialized;
             application.Idling += Idling;
@@ -180,7 +196,21 @@ public sealed class DiagnosticApplication : IExternalApplication
                 Finish(passed ? "sequenceVerified" : "sequenceIncomplete", passed ? null : "Не все модели сохранены и оставлены открытыми. См. результаты каждой модели и sequence-progress.json.");
                 return;
             }
+            var documentsBefore = 0;
+            if (parallelContext)
+            {
+                documentsBefore = app.Documents.Cast<Document>().Count(d => !d.IsLinked);
+                if (documentsBefore != 0) throw new InvalidOperationException("Двухпроцессный Probe требует пустой новый сеанс.");
+            }
             outputPath = RunProbe(ui, manifest.SourcePath);
+            if (parallelContext)
+            {
+                var mainDocuments = app.Documents.Cast<Document>().Where(d => !d.IsLinked).ToArray();
+                var ownDocumentPresent = mainDocuments.Any(d => SamePath(d.PathName, outputPath));
+                log.Write("parallelDocumentsChecked", "verification", new { documentsBefore, documentsAfter = mainDocuments.Length, ownDocumentPresent,
+                    linkedDocuments = app.Documents.Cast<Document>().Count(d => d.IsLinked) });
+                if (mainDocuments.Length != 1 || !ownDocumentPresent) throw new InvalidOperationException("В сеансе не подтверждена только его основная модель.");
+            }
             log.Write("probeCompleted", "finished", new { outputPath, outcome = "savedVerified" });
             Finish("savedVerified", null);
         }
@@ -380,8 +410,19 @@ public sealed class DiagnosticApplication : IExternalApplication
     private void Finish(string outcome, string? error)
     {
         finished = true;
+        if (parallelContext && !ownsSessionClaim)
+        {
+            try
+            {
+                using var process = Process.GetCurrentProcess();
+                Contract.WriteJson(Path.Combine(bootstrapLogs!, "bootstrap-rejection-" + process.Id + ".json"),
+                    new { runId = bootstrapRunId, sessionIndex = manifest?.SessionIndex, pid = process.Id, startedUtc = process.StartTime.ToUniversalTime(), error });
+            }
+            catch (Exception ex) { log?.Write("rejectionWriteFailed", "bootstrap", new { exception = ex.ToString() }); }
+            return; // An unclaimed process cannot overwrite the owning process's result.
+        }
         if (manifest == null) return;
-        try { Contract.WriteJson(Path.Combine(manifest.LogsDirectory, "session-1.result.json"), new SessionResult(manifest.RunId, 1, outcome, outputPath, error, DateTimeOffset.UtcNow)); }
+        try { Contract.WriteJson(Path.Combine(manifest.LogsDirectory, manifest.SessionName + ".result.json"), new SessionResult(manifest.RunId, manifest.SessionIndex, outcome, outputPath, error, DateTimeOffset.UtcNow)); }
         catch (Exception ex) { log?.Write("resultWriteFailed", "finished", new { exception = ex.ToString(), outcome, outputPath }); }
         Unsubscribe();
     }

@@ -73,6 +73,7 @@ public static class ReportExporter
             var sequences = stream.Select(e => e.Sequence).Order().ToArray();
             if (sequences.Length > 0 && (sequences[0] != 1 || sequences.Zip(sequences.Skip(1)).Any(p => p.Second != p.First + 1))) issues.Add($"Пробел в последовательности: {stream.Key}.");
         }
+        var parallel = File.Exists(Path.Combine(logs, "parallel-plan.json")) ? ParallelProbeReview.Evaluate(runDirectory) : null;
         var b = new StringBuilder();
         b.AppendLine("Revit Batch — диагностический отчёт прототипа 0.1.0");
         b.AppendLine($"Формат: {Contract.SchemaVersion}; экспортёр: {Contract.BuildId}; время UTC: {DateTimeOffset.UtcNow:O}");
@@ -80,13 +81,16 @@ public static class ReportExporter
         if (requestedDirectory != runDirectory) b.AppendLine($"Исходная папка диагностики: {requestedDirectory}; конечная папка найдена по run-location.json с проверкой RunId.");
         b.AppendLine("Это диагностический снимок, а не протокол приёмки П01–П19.");
         b.AppendLine("\n=== ИТОГ ===");
-        b.AppendLine(Describe(events));
+        b.AppendLine(parallel == null ? Describe(events) : parallel.Passed
+            ? "Двухпроцессный Probe подтверждён по двум привязкам, моделям и наблюдениям Launcher. Это не полная пакетная приёмка."
+            : "Двухпроцессный Probe подтверждён не полностью. Смотрите отдельную проверку каждого сеанса; запущенные Revit не закрываются.");
+        if (parallel != null) b.AppendLine("\n=== ПРОВЕРКА ДВУХ СЕАНСОВ ===\n" + Redact(JsonSerializer.Serialize(parallel, Contract.Json)));
         var lastCall = events.LastOrDefault(e => e.Type == "apiStarting");
         if (lastCall != null) b.AppendLine($"Последний начатый API-вызов: {lastCall.Stage}, {lastCall.TimestampUtc:O}");
         var ready = events.LastOrDefault(e => e.Type == "ready");
         if (ready == null && events.Any(e => e.Type is "processStarting" or "processStarted" or "bootstrapValidated" or "failedToStart")) b.AppendLine("Нет подтверждения ready от add-in. Это не доказывает, что процесс не запущен.");
         var pidPath = Path.Combine(logs, "session-1.pid.json");
-        if (File.Exists(pidPath))
+        if (parallel == null && File.Exists(pidPath))
         {
             try
             {
@@ -103,7 +107,9 @@ public static class ReportExporter
         b.AppendLine("\n=== ПОЛНОТА ДАННЫХ ===");
         if (events.Count == 0) issues.Add("Нет читаемых событий.");
         b.AppendLine(issues.Count == 0 ? "Повреждения читаемых событий не обнаружены. Отсутствующие события восстановить невозможно." : string.Join('\n', issues));
-        foreach (var name in new[] { "run-plan.json", "run-location.json", "environment.json", "settings.snapshot.json", "build-info.json", "list-validation.json", "list-server-check.json", "preview-plan.json", "plan-summary.txt", "session-1.pid.json", "session-1.result.json", "sequence-progress.json", "save-failure-evidence.json", "save-failure-check.json", "saveas-failure-evidence.json", "saveas-failure-check.json", "verification-summary.json", "verification-controlled.json", "verification-source.json", "verification-output.json" })
+        foreach (var name in new[] { "run-plan.json", "run-location.json", "environment.json", "settings.snapshot.json", "build-info.json", "list-validation.json", "list-server-check.json", "preview-plan.json", "plan-summary.txt", "session-1.pid.json", "session-1.result.json", "sequence-progress.json", "save-failure-evidence.json", "save-failure-check.json", "saveas-failure-evidence.json", "saveas-failure-check.json", "verification-summary.json", "verification-controlled.json", "verification-source.json", "verification-output.json" }.Concat(parallel == null ? Array.Empty<string>() :
+            new[] { "parallel-plan.json", "parallel-check.json", "session-1.manifest.json", "session-1.claim.json", "session-1.launch-failure.json", "session-2.manifest.json", "session-2.pid.json", "session-2.claim.json", "session-2.result.json", "session-2.launch-failure.json" }
+                .Concat(parallel.Sessions.Where(s => s.Pid != null).Select(s => "bootstrap-rejection-" + s.Pid + ".json"))))
         {
             var path = Path.Combine(logs, name);
             b.AppendLine($"\n=== {name} ===");
@@ -118,7 +124,8 @@ public static class ReportExporter
         b.AppendLine("\n=== BOOT LOG ===");
         try { b.AppendLine(!string.IsNullOrEmpty(bootPath) && File.Exists(bootPath) ? ReadShared(bootPath) : "Не получен; запуск мог выполняться без Start.cmd."); }
         catch (Exception ex) { b.AppendLine("Недоступен: " + ex.Message); }
-        AppendJournal(b, ready, "");
+        if (parallel == null) AppendJournal(b, ready, "");
+        else foreach (var session in parallel.Sessions) AppendJournal(b, session.Ready, $"СЕАНС {session.SessionIndex} ");
         var target = Path.Combine(runDirectory, $"RevitBatch_Diagnostic_{runId ?? "unknown"}.txt");
         try { File.WriteAllText(target, b.ToString(), new UTF8Encoding(true)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -237,7 +244,12 @@ public static class ReportExporter
 
     public static string Describe(IReadOnlyList<DiagnosticEvent> events)
     {
-        var completed = events.LastOrDefault(e => e.Type is "probeCompleted" or "probeFailed" or "verificationCompleted" or "verificationFailed" or "sequenceCompleted" or "sequenceFailed" or "failedToStart" or "launcherFailed" or "listValidationCompleted" or "listValidationFailed" or "listValidationCancelled" or "listServerCheckCompleted" or "listServerCheckCancelled" or "listServerCheckFailed" or "planPreviewCompleted" or "planPreviewCancelled" or "planPreviewFailed");
+        var completed = events.LastOrDefault(e => e.Type is "probeCompleted" or "probeFailed" or "verificationCompleted" or "verificationFailed" or "sequenceCompleted" or "sequenceFailed" or "failedToStart" or "launcherFailed" or "listValidationCompleted" or "listValidationFailed" or "listValidationCancelled" or "listServerCheckCompleted" or "listServerCheckCancelled" or "listServerCheckFailed" or "planPreviewCompleted" or "planPreviewCancelled" or "planPreviewFailed" or "parallelProbeCompleted" or "parallelProbeCancelled" or "parallelProbeFailed");
+        if (completed?.Type == "parallelProbeCompleted") return completed.Data.TryGetProperty("passed", out var passed) && passed.ValueKind == JsonValueKind.True
+            ? "Launcher сообщил об успешном двухпроцессном Probe; независимая проверка выполняется при экспорте."
+            : "Двухпроцессный Probe завершён без полного подтверждения; см. отдельные результаты.";
+        if (completed?.Type == "parallelProbeCancelled") return "Двухпроцессный Probe отменён. Ранее запущенные Revit не закрываются.";
+        if (completed?.Type == "parallelProbeFailed") return "Ошибка двухпроцессного Probe: " + Redact(completed.Data.GetRawText(), false);
         if (completed?.Type == "planPreviewCompleted") return "Предварительный расчёт имён, путей и сводки завершён. Revit не запускался, папка результатов не создавалась; наличие моделей на сервере не проверялось. Это не подтверждение запуска или обработки моделей.";
         if (completed?.Type == "planPreviewCancelled") return "Предварительный расчёт отменён. Запуск и обработка моделей не выполнялись.";
         if (completed?.Type == "planPreviewFailed") return "Ошибка предварительного расчёта: " + Redact(completed.Data.GetRawText(), false);
@@ -261,6 +273,7 @@ public static class ReportExporter
             var prelaunch = completed.Type == "launcherFailed" && !events.Any(e => e.Type is "processStarting" or "processStarted" or "bootstrapValidated" or "ready" or "apiStarting");
             return (prelaunch ? "Ошибка до запуска Revit: " : "Ошибка: ") + Redact(completed.Data.GetRawText(), false);
         }
+        if (events.Any(e => e.Type == "parallelProbeStarting")) return "Двухпроцессный Probe не завершён; см. сохранённый план и отдельные результаты.";
         if (events.Any(e => e.Type == "planPreviewStarting")) return "Предварительный расчёт не завершён. См. сохранённые попытки; запуск и обработка моделей не выполнялись.";
         if (events.Any(e => e.Type == "listServerCheckStarting")) return "Проверка списка через REST не завершена. См. сохранённые попытки; Revit не запускался.";
         if (events.Any(e => e.Type == "listValidationStarting")) return "Проверка списка не завершена. См. сохранённые попытки; Revit не запускался.";
