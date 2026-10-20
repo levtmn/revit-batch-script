@@ -1,5 +1,7 @@
 # Diagnostic .15 parallel-queue handoff (20 October 2026)
 
+Post-delivery field review: c5036717 passes the fixed two-process/two-model native recipe, including AR source existence/opening, four saved locals/two callbacks per process, both alive after results, overlapping API intervals, matching 98 events/package fingerprints and both raw journal hashes. No rebuild or repeated test is needed. Active peer progress during a manual dialog, three-process/background and remaining Stage 1 variants remain open. See field-test-2026-10-20-queues17.md. Initial delivery facts and then-pending statements below are publication history.
+
 After the .14 one-model-per-process gate passes by 85795ec8, this increment combines two sequential models per process with the existing process ownership/controller. Scope: parallel-queue-probe.md. Requirements remain ТЗ v1.3; native multi-model parallel queues are not accepted by local tests.
 
 - Executable commit: `543ff085c5b279a692c585f665124ec61aedb440`.
