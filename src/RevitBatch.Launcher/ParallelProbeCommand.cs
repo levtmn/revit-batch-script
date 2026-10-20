@@ -5,11 +5,12 @@ namespace RevitBatch.Launcher;
 
 internal static class ParallelProbeCommand
 {
-    public static async Task<int> Run(TextReader input, TextWriter output, DateTimeOffset started, bool queued = false, bool threeProcesses = false)
+    public static async Task<int> Run(TextReader input, TextWriter output, DateTimeOffset started, bool queued = false, bool threeProcesses = false, bool background = false)
     {
+        threeProcesses |= background;
         queued |= threeProcesses;
         var count = threeProcesses ? 3 : 2;
-        var operation = threeProcesses ? ParallelQueueProbe.ThreeOperation : queued ? ParallelQueueProbe.Operation : ParallelProbePlan.Operation;
+        var operation = background ? BackgroundProbe.Operation : threeProcesses ? ParallelQueueProbe.ThreeOperation : queued ? ParallelQueueProbe.Operation : ParallelProbePlan.Operation;
         var id = Guid.NewGuid().ToString("N");
         var original = Path.Combine(Contract.LocalLogs, id);
         var directory = original;
@@ -38,7 +39,8 @@ internal static class ParallelProbeCommand
             BatchOutputPlanner.ValidateLimits(settings.MaxResultPathLength, settings.SessionWarningThreshold);
             Contract.WriteJson(Path.Combine(logs, "settings.snapshot.json"), settings);
             await EnvironmentProbe.Collect(settings, logs, log);
-            output.WriteLine((threeProcesses ? "Три параллельные очереди: три новых Revit, по две тестовые модели в каждом." : queued ? "Параллельные очереди: два новых Revit, по две тестовые модели в каждом." : "Двухпроцессный Probe: два новых Revit, по одной известной тестовой модели в каждом.") + "\nРежим: новый локальный; Audit: Нет; рабочие наборы: Редактируемые. Все диалоги обрабатываются вручную.\nСохранённые модели и все запущенные Revit остаются открытыми. Это ещё не полный пакетный режим.");
+            output.WriteLine((background ? "Фоновый опыт: три новых Revit, пауза десять минут между двумя моделями каждого сеанса." : threeProcesses ? "Три параллельные очереди: три новых Revit, по две тестовые модели в каждом." : queued ? "Параллельные очереди: два новых Revit, по две тестовые модели в каждом." : "Двухпроцессный Probe: два новых Revit, по одной известной тестовой модели в каждом.") + "\nРежим: новый локальный; Audit: Нет; рабочие наборы: Редактируемые. Все диалоги обрабатываются вручную.\nСохранённые модели и все запущенные Revit остаются открытыми. Это ещё не полный пакетный режим.");
+            if (background) output.WriteLine("После сохранения первой модели во всех трёх сеансах сверните окна Revit и Launcher (Win+D), подождите 11 минут и вернитесь. Во время паузы Revit проверяет документы каждые 30 с; ресурсы записываются каждые 10 с. Затем ответьте на сообщения оставшихся моделей. Не закрывайте окна.");
             var sources = Enumerable.Range(1, count).SelectMany(i => queued ? ParallelQueueProbe.Sources(i) : [ParallelProbePlan.Source(i)]).Select(RsnPath.Parse).ToArray();
             var root = OutputFolderPrompt.Read(input, output, log, validate: p =>
             {
@@ -62,7 +64,7 @@ internal static class ParallelProbeCommand
             foreach (var file in Directory.EnumerateFiles(logs)) File.Copy(file, Path.Combine(destination, Path.GetFileName(file)));
             logs = destination; InitialPlan();
             Contract.WriteJson(Path.Combine(original, "_logs", "run-location.json"), new RunLocation(id, directory));
-            var plan = ParallelProbePlan.Create(id, directory, queued, threeProcesses);
+            var plan = ParallelProbePlan.Create(id, directory, queued, threeProcesses, background);
             Contract.WriteJson(Path.Combine(logs, "parallel-plan.json"), plan);
             var manifests = Enumerable.Range(1, count).Select(plan.Manifest).ToArray();
             foreach (var m in manifests) Contract.WriteJson(Path.Combine(logs, m.SessionName + ".manifest.json"), m);
@@ -76,7 +78,7 @@ internal static class ParallelProbeCommand
                     output.WriteLine($"[Сеанс {session.SessionIndex}] {model.Model.Index}/2 {model.Model.SourcePath} — {(model.Outcome == "savedVerified" ? "Готово: " + model.OutputPath : "Пропускается: " + model.Error)}");
                 output.WriteLine($"[Сеанс {session.SessionIndex}] {(session.Passed ? queued ? "Очередь завершена; обе модели открыты." : "Готово: " + session.OutputPath : "Не подтверждён: " + string.Join("; ", session.Issues))}");
             }
-            output.WriteLine(review.Passed ? threeProcesses ? "Три параллельные очереди завершены. Все шесть моделей остаются открытыми." : queued ? "Обе параллельные очереди завершены. Все четыре модели остаются открытыми." : "Двухпроцессный диагностический опыт подтверждён. Оба Revit остаются открытыми." : "Параллельный опыт подтверждён не полностью. Запущенные Revit не закрываются; причины сохранены в TXT.");
+            output.WriteLine(review.Passed ? background ? "Фоновый опыт подтверждён: пауза не менее десяти минут и продолжение очередей. Все шесть моделей остаются открытыми." : threeProcesses ? "Три параллельные очереди завершены. Все шесть моделей остаются открытыми." : queued ? "Обе параллельные очереди завершены. Все четыре модели остаются открытыми." : "Двухпроцессный диагностический опыт подтверждён. Оба Revit остаются открытыми." : "Параллельный опыт подтверждён не полностью. Запущенные Revit не закрываются; причины сохранены в TXT.");
             output.WriteLine("Отчёт: " + ReportExporter.Export(directory));
             return review.Passed ? 0 : 1;
         }

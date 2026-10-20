@@ -27,6 +27,9 @@ public sealed class DiagnosticApplication : IExternalApplication
     private bool readyRecorded;
     private bool parallelContext;
     private bool ownsSessionClaim;
+    private readonly object schedulerGate = new();
+    private BackgroundPause? backgroundPause;
+    private System.Threading.Timer? backgroundTimer;
     private string? bootstrapLogs;
     private string? bootstrapRunId;
     private ProbeQueue? queue;
@@ -96,28 +99,73 @@ public sealed class DiagnosticApplication : IExternalApplication
     }
     private void Idling(object? sender, IdlingEventArgs e)
     {
-        if (finished || !initialized || executing) return;
-        e.SetRaiseWithoutDelay();
-        if (!scheduled) Schedule();
+        lock (schedulerGate)
+        {
+            if (finished || !initialized || executing || backgroundPause != null) return;
+            e.SetRaiseWithoutDelay();
+            if (!scheduled) Schedule();
+        }
     }
     private void Schedule()
     {
-        if (external == null || finished || scheduled) return;
-        var result = external.Raise();
-        log!.Write("externalEventRaised", "scheduler", new { result = result.ToString() });
-        scheduled = result is ExternalEventRequest.Accepted or ExternalEventRequest.Pending;
-        if (!scheduled)
+        lock (schedulerGate)
         {
-            log.Write("failedToStart", "scheduler", new { result = result.ToString() });
-            Finish("failed", "ExternalEvent.Raise: " + result);
+            if (external == null || finished || scheduled) return;
+            var result = external.Raise();
+            log!.Write("externalEventRaised", "scheduler", new { result = result.ToString() });
+            scheduled = result is ExternalEventRequest.Accepted or ExternalEventRequest.Pending;
+            if (!scheduled)
+            {
+                log.Write("failedToStart", "scheduler", new { result = result.ToString() });
+                Finish("failed", "ExternalEvent.Raise: " + result);
+            }
         }
+    }
+
+    // Only Raise is called on the timer thread. All document/API inspection runs in Execute.
+    private void WakeBackground(object? state)
+    {
+        lock (schedulerGate)
+        {
+            if (finished || executing || scheduled || external == null || backgroundPause is { Due: false } ||
+                (backgroundPause == null && queue?.IsComplete != false)) return;
+            try
+            {
+                var request = external.Raise();
+                log!.Write(backgroundPause == null ? "externalEventRaised" : "backgroundExternalEventRaised", "background", new { result = request.ToString(), elapsedMs = backgroundPause?.ElapsedMs });
+                scheduled = request is ExternalEventRequest.Accepted or ExternalEventRequest.Pending;
+                if (!scheduled) { backgroundTimer?.Dispose(); log.Write("backgroundWakeFailed", "background", new { result = request.ToString() }); }
+            }
+            catch (Exception ex) { backgroundTimer?.Dispose(); log?.Write("backgroundWakeFailed", "background", new { exception = ex.ToString() }); }
+        }
+    }
+
+    private void BackgroundHeartbeat(UIApplication ui)
+    {
+        var pause = backgroundPause!;
+        var complete = pause.Sample();
+        var elapsed = pause.SampledElapsedMs;
+        var documents = ui.Application.Documents.Cast<Document>().Where(d => !d.IsLinked).Select(d => new ProbeOpenDocument(d.Title, d.PathName,
+            d.IsModified, d.IsReadOnly, d.IsDetached, d.IsWorkshared,
+            d.IsWorkshared && !d.IsDetached ? ModelPathUtils.ConvertModelPathToUserVisiblePath(d.GetWorksharingCentralModelPath()) : null, false)).ToArray();
+        log!.Write("backgroundHeartbeat", "background", new { elapsedMs = elapsed, documents });
+        var expected = Path.Combine(manifest!.RunDirectory, queue!.Models[0].OutputFileName);
+        if (documents.Length != 1 || !SamePath(documents[0].PathName, expected) || documents[0].IsModified || documents[0].IsReadOnly || documents[0].IsDetached || !documents[0].IsWorkshared ||
+            documents[0].CentralPath == null || !string.Equals(RsnPath.Parse(documents[0].CentralPath!).Normalized, manifest.SequenceSources[0], StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Во время фоновой паузы изменилось состояние первой модели. См. TXT.");
+        if (!complete) return;
+        lock (schedulerGate) backgroundPause = null; // Timer also wakes model two if no further Idling arrives.
+        log.Write("backgroundWaitCompleted", "background", new { elapsedMs = elapsed });
     }
 
     private void Execute(UIApplication ui)
     {
-        if (finished || executing || manifest == null || log == null) return;
-        executing = true;
-        scheduled = false;
+        lock (schedulerGate)
+        {
+            if (finished || executing || manifest == null || log == null) return;
+            executing = true;
+            scheduled = false;
+        }
         try
         {
             var app = ui.Application;
@@ -135,6 +183,7 @@ public sealed class DiagnosticApplication : IExternalApplication
                 });
                 readyRecorded = true;
             }
+            if (backgroundPause != null) { stage = "backgroundHeartbeat"; BackgroundHeartbeat(ui); return; }
             ui.DialogBoxShowing += Dialog;
             app.FailuresProcessing += Failures;
             active = true;
@@ -147,7 +196,7 @@ public sealed class DiagnosticApplication : IExternalApplication
                 Finish(outcome, comparison.Passed ? null : string.Join("\n", comparison.Issues));
                 return;
             }
-            if (manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation)
+            if (manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation)
             {
                 if (queue == null)
                 {
@@ -172,7 +221,19 @@ public sealed class DiagnosticApplication : IExternalApplication
                     throw new IOException("После тестового отказа не подтверждено восстановление файла. Очередь остановлена; см. TXT.");
                 if (saveAsFaultEvidence is { SetupError: not null } || saveAsFaultEvidence is { CleanupError: not null } || saveAsFaultEvidence is { Armed: true, CollisionRemoved: false } || saveAsFaultEvidence?.UnexpectedEntries.Length > 0)
                     throw new IOException("Не удалось подготовить или завершить тест SaveAs: удаление собственной папки не подтверждено либо найден неожиданный результат. Очередь остановлена; см. TXT.");
-                if (!queue.IsComplete) return; // Idling schedules the next ExternalEvent after this one returns.
+                if (!queue.IsComplete)
+                {
+                    if (manifest.Operation == BackgroundProbe.Operation && result.Outcome == "savedVerified")
+                    {
+                        lock (schedulerGate)
+                        {
+                            backgroundPause = new BackgroundPause(() => Environment.TickCount64);
+                            log.Write("backgroundWaitStarted", "background", new { waitSeconds = BackgroundProbe.WaitSeconds, heartbeatSeconds = BackgroundProbe.HeartbeatSeconds });
+                            backgroundTimer = new System.Threading.Timer(WakeBackground, null, 1000, 1000);
+                        }
+                    }
+                    return; // Timer wakes the background pause; otherwise Idling schedules the next model.
+                }
                 var documents = app.Documents.Cast<Document>().Where(d => !parallelContext || !d.IsLinked).Select(d => new ProbeOpenDocument(d.Title, d.PathName, d.IsModified, d.IsReadOnly,
                     d.IsDetached, d.IsWorkshared, d.IsWorkshared && !d.IsDetached ? ModelPathUtils.ConvertModelPathToUserVisiblePath(d.GetWorksharingCentralModelPath()) : null,
                     retainedSaveAsDocument is { IsValidObject: true } && d.Equals(retainedSaveAsDocument))).ToArray();
@@ -219,12 +280,12 @@ public sealed class DiagnosticApplication : IExternalApplication
         }
         catch (Exception ex)
         {
-            log.Write(manifest.Operation == "verify-detach" ? "verificationFailed" : manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation ? "sequenceFailed" : "probeFailed", stage, new { outputPath, exception = ex.ToString(), note = manifest.Operation == "verify-detach" ? "Закрываются только временные фоновые документы проверки, без сохранения." : "Открытый документ автоматически не закрывается." });
+            log.Write(manifest.Operation == "verify-detach" ? "verificationFailed" : manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation ? "sequenceFailed" : "probeFailed", stage, new { outputPath, exception = ex.ToString(), note = manifest.Operation == "verify-detach" ? "Закрываются только временные фоновые документы проверки, без сохранения." : "Открытый документ автоматически не закрывается." });
             Finish("failed", ex.ToString());
         }
         finally
         {
-            executing = false;
+            lock (schedulerGate) executing = false;
             active = false;
             ui.DialogBoxShowing -= Dialog;
             ui.Application.FailuresProcessing -= Failures;
@@ -235,7 +296,7 @@ public sealed class DiagnosticApplication : IExternalApplication
     private void WriteQueueProgress()
     {
         var manifest = this.manifest!; var queue = this.queue!;
-        if (manifest.Operation is ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation)
+        if (manifest.Operation is ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation)
             Contract.WriteJson(Path.Combine(manifest.LogsDirectory, manifest.SessionName + ".sequence-progress.json"),
                 new ParallelQueueCheckpoint(manifest.RunId, manifest.SessionIndex, queue.Models.ToArray(), queue.Results.ToArray(), queue.IsComplete, queue.Passed));
         else Contract.WriteJson(Path.Combine(manifest.LogsDirectory, "sequence-progress.json"),
@@ -419,7 +480,7 @@ public sealed class DiagnosticApplication : IExternalApplication
 
     private void Finish(string outcome, string? error)
     {
-        finished = true;
+        lock (schedulerGate) { finished = true; backgroundTimer?.Dispose(); backgroundTimer = null; backgroundPause = null; }
         if (parallelContext && !ownsSessionClaim)
         {
             try
@@ -445,8 +506,9 @@ public sealed class DiagnosticApplication : IExternalApplication
     public Result OnShutdown(UIControlledApplication application)
     {
         if (!finished && manifest != null) log?.Write("shutdownBeforeResult", stage);
+        lock (schedulerGate) { finished = true; backgroundTimer?.Dispose(); backgroundTimer = null; }
         Unsubscribe();
-        external?.Dispose();
+        lock (schedulerGate) external?.Dispose();
         return Result.Succeeded;
     }
     private sealed class ProbeHandler(DiagnosticApplication owner) : IExternalEventHandler

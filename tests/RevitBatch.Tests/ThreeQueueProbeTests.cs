@@ -169,7 +169,7 @@ internal static class ThreeQueueProbeTests
     private static SessionManifest[] Manifests(ParallelProbePlan p) => Enumerable.Range(1, p.SessionCount).Select(i => Manifest(p, i)).ToArray();
     private static EventWriter Monitor(ParallelProbePlan p) => new(Path.Combine(p.RunDirectory, "_logs"), p.RunId, "parallel-monitor");
     private sealed class FakeProcess(int pid, bool exited = false) : IProbeProcess
-    { public static readonly DateTimeOffset Started = DateTimeOffset.UtcNow.AddMinutes(-1); public int Id => pid; public DateTimeOffset StartedUtc => Started; public bool HasExited => exited; public bool Disposed { get; private set; } public void Dispose() => Disposed = true; }
+    { public static DateTimeOffset Started => ParallelQueueProbeTests.SyntheticStarted; public int Id => pid; public DateTimeOffset StartedUtc => Started; public bool HasExited => exited; public bool Disposed { get; private set; } public void Dispose() => Disposed = true; }
     private static string FileOf(string dir, string name) => Path.Combine(dir, "_logs", name);
     private static JsonElement Data(object value) => JsonSerializer.SerializeToElement(value, Contract.Json);
     private static void Check(bool value) { if (!value) throw new Exception("Three-queue assertion failed"); }

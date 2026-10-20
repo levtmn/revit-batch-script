@@ -5,6 +5,7 @@ using RevitBatch.Launcher;
 
 internal static class ParallelQueueProbeTests
 {
+    internal static DateTimeOffset SyntheticStarted => FakeProcess.Started;
     public static IEnumerable<(string Name, Func<Task> Run)> Cases()
     {
         yield return Case("Parallel queues bind four distinct test paths and reject mode/index/source/operation downgrade", dir =>
@@ -212,9 +213,9 @@ internal static class ParallelQueueProbeTests
         var until=Stopwatch.StartNew();while(!File.Exists(Path.Combine(m.RunDirectory,"synthetic-release"))&&until.Elapsed<TimeSpan.FromSeconds(20))await Task.Delay(20);
         return 0;
     }
-    internal static ParallelProbePlan Setup(string dir, bool threeProcesses = false)
+    internal static ParallelProbePlan Setup(string dir, bool threeProcesses = false, bool background = false)
     {
-        Directory.CreateDirectory(Path.Combine(dir,"_logs"));var p=ParallelProbePlan.Create(Guid.NewGuid().ToString("N"),dir,true,threeProcesses);
+        Directory.CreateDirectory(Path.Combine(dir,"_logs"));var p=ParallelProbePlan.Create(Guid.NewGuid().ToString("N"),dir,true,threeProcesses,background);
         Contract.WriteJson(FileOf(dir,"run-plan.json"),new{runId=p.RunId,buildId=p.BuildId,operation=p.JobOperation,runDirectory=dir});Contract.WriteJson(FileOf(dir,"parallel-plan.json"),p);
         foreach(var i in Enumerable.Range(1,p.SessionCount)){var m=p.Manifest(i);Contract.WriteJson(FileOf(dir,m.SessionName+".manifest.json"),m);}return p;
     }

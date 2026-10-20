@@ -8,6 +8,7 @@ internal interface IProbeProcess : IDisposable
     int Id { get; }
     DateTimeOffset StartedUtc { get; }
     bool HasExited { get; }
+    BackgroundResourceSample Resource(int index) => throw new NotSupportedException("Процесс не предоставляет показатели ресурсов.");
 }
 
 internal sealed class NativeProbeProcess(Process process) : IProbeProcess
@@ -15,6 +16,21 @@ internal sealed class NativeProbeProcess(Process process) : IProbeProcess
     public int Id => process.Id;
     public DateTimeOffset StartedUtc => new(process.StartTime.ToUniversalTime());
     public bool HasExited => process.HasExited;
+    public BackgroundResourceSample Resource(int index)
+    {
+        process.Refresh();
+        var started = StartedUtc;
+        var working = process.WorkingSet64; var privateBytes = process.PrivateMemorySize64; var peak = process.PeakWorkingSet64;
+        bool? minimized = null;
+        if (OperatingSystem.IsWindows() && process.MainWindowHandle is var window && window != IntPtr.Zero &&
+            GetWindowThreadProcessId(window, out var owner) != 0 && owner == process.Id) minimized = IsIconic(window);
+        return new(index, process.Id, started, working, privateBytes, peak, minimized, null);
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool IsIconic(IntPtr window);
     public void Dispose() => process.Dispose(); // Disposing the handle never terminates Revit.
 }
 
@@ -46,8 +62,11 @@ internal static class ParallelProbeRunner
         };
         IProbeProcess?[] processes = new IProbeProcess?[count];
         bool[] attempted = new bool[count], terminal = new bool[count], ready = new bool[count];
+        bool[] pauseStarted = new bool[count];
         long[] printed = new long[count], startedAt = new long[count];
         string?[] readErrors = new string?[count];
+        ProcessIdentity?[] identities = new ProcessIdentity?[count];
+        long lastResource = long.MinValue;
         var logs = Path.Combine(plan.RunDirectory, "_logs");
         try
         {
@@ -71,7 +90,9 @@ internal static class ParallelProbeRunner
                     }
                     if (!stop.IsCancellationRequested) { Start(next); Observe(next == 1 ? "secondStarted" : "thirdStarted"); }
                 }
-                if (attempted.All(x => x) && terminal.All(x => x)) { Observe("completed"); break; }
+                var complete = attempted.All(x => x) && terminal.All(x => x);
+                if (plan.Background && (lastResource == long.MinValue || ticks() - lastResource >= BackgroundProbe.ResourceSeconds * 1000 || complete)) SampleResources();
+                if (complete) { Observe("completed"); break; }
                 await pause();
             }
             var review = ParallelProbeReview.Evaluate(plan.RunDirectory);
@@ -92,6 +113,7 @@ internal static class ParallelProbeRunner
                 processes[i] = start(manifest, Path.Combine(logs, manifest.SessionName + ".manifest.json"));
                 startedAt[i] = ticks();
                 identity = new ProcessIdentity(processes[i]!.Id, processes[i]!.StartedUtc);
+                identities[i] = identity;
                 Contract.WriteJson(Path.Combine(logs, manifest.SessionName + ".pid.json"), identity);
             }
             catch (Exception ex)
@@ -121,9 +143,23 @@ internal static class ParallelProbeRunner
                             throw new InvalidDataException("PID/сборка ready не совпадает с запущенным процессом.");
                         ready[i] = true;
                     }
+                    if (plan.Background && e.Type == "backgroundWakeFailed") terminal[i] = true;
                     if (e.Sequence <= printed[i]) continue;
                     var model = plan.Queued && e.Data.TryGetProperty("modelIndex", out var mi) && mi.ValueKind == System.Text.Json.JsonValueKind.Number ? $" {mi.GetInt32()}/2" : "";
-                    output.WriteLine($"[Сеанс {i + 1}]{model} {e.Stage}: {(e.Type == "awaitingUser" ? "Ожидает ответа пользователя" : e.Type)}");
+                    var status = e.Type switch
+                    {
+                        "awaitingUser" => "Ожидает ответа пользователя",
+                        "backgroundWaitStarted" => "Первая модель сохранена. Фоновая пауза десять минут.",
+                        "backgroundHeartbeat" => $"Фоновый отклик: {e.Data.GetProperty("elapsedMs").GetInt64() / 1000} из {BackgroundProbe.WaitSeconds} с.",
+                        "backgroundWaitCompleted" => "Фоновая пауза завершена; далее вторая модель.",
+                        _ => e.Type
+                    };
+                    output.WriteLine($"[Сеанс {i + 1}]{model} {e.Stage}: {status}");
+                    if (e.Type == "backgroundWaitStarted")
+                    {
+                        pauseStarted[i] = true;
+                        if (pauseStarted.All(x => x)) output.WriteLine("Все три сеанса в фоновой паузе. Нажмите Win+D, подождите 11 минут и вернитесь к окнам. Не закрывайте их.");
+                    }
                     printed[i] = e.Sequence;
                 }
                 readErrors[i] = null;
@@ -149,6 +185,24 @@ internal static class ParallelProbeRunner
             var pids = processes.Where(p => p != null).Select(p => p!.Id).ToArray();
             if (count == 3) log.Write("parallelProcessesObserved", "monitor", new { phase, allAlive = alive, sessionCount = count, pids });
             else log.Write("parallelProcessesObserved", "monitor", new { phase, bothAlive = alive, pids });
+        }
+        void SampleResources()
+        {
+            lastResource = ticks();
+            var samples = new List<BackgroundResourceSample>();
+            for (var i = 0; i < count; i++)
+            {
+                if (processes[i] == null || identities[i] == null) continue;
+                try
+                {
+                    var sample = processes[i]!.Resource(i + 1);
+                    if (sample.Pid != identities[i]!.Pid || Math.Abs((sample.StartedUtc - identities[i]!.StartedUtc).TotalSeconds) > 1)
+                        throw new InvalidDataException("PID или время старта при чтении ресурсов изменились.");
+                    samples.Add(sample);
+                }
+                catch (Exception ex) { samples.Add(new(i + 1, identities[i]!.Pid, identities[i]!.StartedUtc, null, null, null, null, ex.Message)); }
+            }
+            log.Write("parallelResourcesObserved", "resources", new { samples });
         }
     }
 }
