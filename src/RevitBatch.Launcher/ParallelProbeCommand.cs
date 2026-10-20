@@ -5,9 +5,11 @@ namespace RevitBatch.Launcher;
 
 internal static class ParallelProbeCommand
 {
-    public static async Task<int> Run(TextReader input, TextWriter output, DateTimeOffset started, bool queued = false)
+    public static async Task<int> Run(TextReader input, TextWriter output, DateTimeOffset started, bool queued = false, bool threeProcesses = false)
     {
-        var operation = queued ? ParallelQueueProbe.Operation : ParallelProbePlan.Operation;
+        queued |= threeProcesses;
+        var count = threeProcesses ? 3 : 2;
+        var operation = threeProcesses ? ParallelQueueProbe.ThreeOperation : queued ? ParallelQueueProbe.Operation : ParallelProbePlan.Operation;
         var id = Guid.NewGuid().ToString("N");
         var original = Path.Combine(Contract.LocalLogs, id);
         var directory = original;
@@ -28,7 +30,7 @@ internal static class ParallelProbeCommand
         try
         {
             var settings = Contract.ReadJson<Settings>(Path.Combine(AppContext.BaseDirectory, "settings.json"));
-            if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Двухпроцессный Probe выполняется на Windows с Revit 2025.1.");
+            if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Параллельный Probe выполняется на Windows с Revit 2025.1.");
             var exe = EnvironmentProbe.FindRevit(settings);
             if (!EnvironmentProbe.IsTarget(exe)) throw new InvalidOperationException($"Требуется Revit 2025.1 (сборка 25.1.0.44); найдено: {(exe == null || !File.Exists(exe) ? "не установлен" : FileVersionInfo.GetVersionInfo(exe).FileVersion)}.");
             Installer.RequireCurrentBuild();
@@ -36,8 +38,8 @@ internal static class ParallelProbeCommand
             BatchOutputPlanner.ValidateLimits(settings.MaxResultPathLength, settings.SessionWarningThreshold);
             Contract.WriteJson(Path.Combine(logs, "settings.snapshot.json"), settings);
             await EnvironmentProbe.Collect(settings, logs, log);
-            output.WriteLine((queued ? "Параллельные очереди: два новых Revit, по две тестовые модели в каждом." : "Двухпроцессный Probe: два новых Revit, по одной известной тестовой модели в каждом.") + "\nРежим: новый локальный; Audit: Нет; рабочие наборы: Редактируемые. Все диалоги обрабатываются вручную.\nСохранённые модели и оба Revit остаются открытыми. Это ещё не полный пакетный режим.");
-            var sources = Enumerable.Range(1, 2).SelectMany(i => queued ? ParallelQueueProbe.Sources(i) : [ParallelProbePlan.Source(i)]).Select(RsnPath.Parse).ToArray();
+            output.WriteLine((threeProcesses ? "Три параллельные очереди: три новых Revit, по две тестовые модели в каждом." : queued ? "Параллельные очереди: два новых Revit, по две тестовые модели в каждом." : "Двухпроцессный Probe: два новых Revit, по одной известной тестовой модели в каждом.") + "\nРежим: новый локальный; Audit: Нет; рабочие наборы: Редактируемые. Все диалоги обрабатываются вручную.\nСохранённые модели и все запущенные Revit остаются открытыми. Это ещё не полный пакетный режим.");
+            var sources = Enumerable.Range(1, count).SelectMany(i => queued ? ParallelQueueProbe.Sources(i) : [ParallelProbePlan.Source(i)]).Select(RsnPath.Parse).ToArray();
             var root = OutputFolderPrompt.Read(input, output, log, validate: p =>
             {
                 var candidate = ParallelRunDirectory.Candidate(p, started);
@@ -51,7 +53,7 @@ internal static class ParallelProbeCommand
             if (checks.Any(p => p.Value == "unverified") && Choice("Наличие тестовых моделей не подтверждено REST.\n[1] - Продолжить без проверки\n[2] - Отмена") == "2")
                 throw new OperationCanceledException("Проверка наличия не принята.");
             for (var i = 0; i < sources.Length; i++) output.WriteLine($"[Сеанс {(queued ? i / 2 + 1 : i + 1)}]{(queued ? $" {i % 2 + 1}/2" : "")} {sources[i].Normalized} -> {sources[i].FileName[..^4]}_<пользователь Revit>.rvt");
-            output.WriteLine($"Папка результатов (предварительно): {ParallelRunDirectory.Candidate(root, started)}\nВторой сеанс запускается после готовности первого или через {settings.ReadinessWarningSeconds} с, с интервалом не менее 3 с.\nЗакрытие Launcher оставляет запущенные Revit работающими; ещё не запущенный сеанс не запускается.");
+            output.WriteLine($"Папка результатов (предварительно): {ParallelRunDirectory.Candidate(root, started)}\nСледующий сеанс запускается после готовности предыдущего или через {settings.ReadinessWarningSeconds} с, с интервалом не менее 3 с.\nЗакрытие Launcher оставляет запущенные Revit работающими; ещё не запущенные сеансы не запускаются.");
             if (Choice("Начать обработку?\n[1] - Да\n[2] - Нет") == "2") throw new OperationCanceledException("Запуск отменён до создания папки результатов.");
             Volatile.Write(ref confirmed, true);
             stop.Token.ThrowIfCancellationRequested();
@@ -60,9 +62,9 @@ internal static class ParallelProbeCommand
             foreach (var file in Directory.EnumerateFiles(logs)) File.Copy(file, Path.Combine(destination, Path.GetFileName(file)));
             logs = destination; InitialPlan();
             Contract.WriteJson(Path.Combine(original, "_logs", "run-location.json"), new RunLocation(id, directory));
-            var plan = ParallelProbePlan.Create(id, directory, queued);
+            var plan = ParallelProbePlan.Create(id, directory, queued, threeProcesses);
             Contract.WriteJson(Path.Combine(logs, "parallel-plan.json"), plan);
-            var manifests = new[] { plan.Manifest(1), plan.Manifest(2) };
+            var manifests = Enumerable.Range(1, count).Select(plan.Manifest).ToArray();
             foreach (var m in manifests) Contract.WriteJson(Path.Combine(logs, m.SessionName + ".manifest.json"), m);
             log = new EventWriter(logs, id, "parallel-monitor");
             log.Write("parallelPlanCommitted", "startup", new { plan, readinessSeconds = settings.ReadinessWarningSeconds });
@@ -74,12 +76,12 @@ internal static class ParallelProbeCommand
                     output.WriteLine($"[Сеанс {session.SessionIndex}] {model.Model.Index}/2 {model.Model.SourcePath} — {(model.Outcome == "savedVerified" ? "Готово: " + model.OutputPath : "Пропускается: " + model.Error)}");
                 output.WriteLine($"[Сеанс {session.SessionIndex}] {(session.Passed ? queued ? "Очередь завершена; обе модели открыты." : "Готово: " + session.OutputPath : "Не подтверждён: " + string.Join("; ", session.Issues))}");
             }
-            output.WriteLine(review.Passed ? queued ? "Обе параллельные очереди завершены. Все четыре модели остаются открытыми." : "Двухпроцессный диагностический опыт подтверждён. Оба Revit остаются открытыми." : "Двухпроцессный опыт подтверждён не полностью. Запущенные Revit не закрываются; причины сохранены в TXT.");
+            output.WriteLine(review.Passed ? threeProcesses ? "Три параллельные очереди завершены. Все шесть моделей остаются открытыми." : queued ? "Обе параллельные очереди завершены. Все четыре модели остаются открытыми." : "Двухпроцессный диагностический опыт подтверждён. Оба Revit остаются открытыми." : "Параллельный опыт подтверждён не полностью. Запущенные Revit не закрываются; причины сохранены в TXT.");
             output.WriteLine("Отчёт: " + ReportExporter.Export(directory));
             return review.Passed ? 0 : 1;
         }
         catch (OperationCanceledException ex) { log.Write("parallelProbeCancelled", "startup", new { reason = ex.Message }); output.WriteLine("Запуск/наблюдение отменены: " + ex.Message); }
-        catch (Exception ex) { log.Write("parallelProbeFailed", "startup", new { exception = ex.ToString() }); output.WriteLine("Ошибка двухпроцессного Probe: " + ex.Message); }
+        catch (Exception ex) { log.Write("parallelProbeFailed", "startup", new { exception = ex.ToString() }); output.WriteLine("Ошибка параллельного Probe: " + ex.Message); }
         finally { Console.CancelKeyPress -= cancel; }
         output.WriteLine("Отчёт: " + ReportExporter.Export(directory));
         return 1;

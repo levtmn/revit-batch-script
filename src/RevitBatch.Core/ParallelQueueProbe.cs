@@ -9,11 +9,13 @@ public sealed record ParallelQueueCheckpoint(string RunId, int SessionIndex, Pro
 public static class ParallelQueueProbe
 {
     public const string Operation = "probe-parallel-queue";
+    public const string ThreeOperation = "probe-three-queues";
     public static string[] Sources(int index) => index switch
     {
         1 => ["RSN://revit/Test/Test_S2_R25.rvt", "RSN://revit/Test/Test_S1_R25.rvt"],
         2 => ["RSN://revit/Test/AR/Test_S1_AR_R25.rvt", "RSN://revit/Test/AR/Test_S2_AR_R25.rvt"],
-        _ => throw new InvalidDataException("Параллельные очереди допускают только сеансы 1 и 2.")
+        3 => ["RSN://revit/Test/AR/AR1/Test_S1_AR1_R25.rvt", "RSN://revit/Test/AR/AR1/Test_S2_AR1_R25.rvt"],
+        _ => throw new InvalidDataException("Параллельные очереди допускают только сеансы 1–3.")
     };
 
     public static void Verify(ParallelProbePlan plan, int index, IReadOnlyList<DiagnosticEvent> events,

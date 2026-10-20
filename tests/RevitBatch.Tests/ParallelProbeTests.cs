@@ -291,7 +291,7 @@ internal static class ParallelProbeTests
         var path=Environment.GetEnvironmentVariable(Contract.ManifestVariable)!;
         var token=Environment.GetEnvironmentVariable(Contract.TokenVariable)!;
         var m=Contract.ReadJson<SessionManifest>(path);m.Validate(token,Contract.BuildId,path);
-        if(m.Operation==ParallelQueueProbe.Operation)return await ParallelQueueProbeTests.SyntheticChild(m);
+        if(m.Operation is ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation)return await ParallelQueueProbeTests.SyntheticChild(m);
         using var own=Process.GetCurrentProcess();SessionClaim.Write(m,own.Id,new DateTimeOffset(own.StartTime.ToUniversalTime()));
         var log=new EventWriter(m.LogsDirectory,m.RunId,m.SessionName,m.SessionIndex);
         var target=Path.Combine(m.RunDirectory,RsnPath.Parse(m.SourcePath).OutputName("local","Ewg"));

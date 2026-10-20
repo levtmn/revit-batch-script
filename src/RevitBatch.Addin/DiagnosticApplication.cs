@@ -147,7 +147,7 @@ public sealed class DiagnosticApplication : IExternalApplication
                 Finish(outcome, comparison.Passed ? null : string.Join("\n", comparison.Issues));
                 return;
             }
-            if (manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation)
+            if (manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation)
             {
                 if (queue == null)
                 {
@@ -219,7 +219,7 @@ public sealed class DiagnosticApplication : IExternalApplication
         }
         catch (Exception ex)
         {
-            log.Write(manifest.Operation == "verify-detach" ? "verificationFailed" : manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation ? "sequenceFailed" : "probeFailed", stage, new { outputPath, exception = ex.ToString(), note = manifest.Operation == "verify-detach" ? "Закрываются только временные фоновые документы проверки, без сохранения." : "Открытый документ автоматически не закрывается." });
+            log.Write(manifest.Operation == "verify-detach" ? "verificationFailed" : manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation ? "sequenceFailed" : "probeFailed", stage, new { outputPath, exception = ex.ToString(), note = manifest.Operation == "verify-detach" ? "Закрываются только временные фоновые документы проверки, без сохранения." : "Открытый документ автоматически не закрывается." });
             Finish("failed", ex.ToString());
         }
         finally
@@ -235,7 +235,7 @@ public sealed class DiagnosticApplication : IExternalApplication
     private void WriteQueueProgress()
     {
         var manifest = this.manifest!; var queue = this.queue!;
-        if (manifest.Operation == ParallelQueueProbe.Operation)
+        if (manifest.Operation is ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation)
             Contract.WriteJson(Path.Combine(manifest.LogsDirectory, manifest.SessionName + ".sequence-progress.json"),
                 new ParallelQueueCheckpoint(manifest.RunId, manifest.SessionIndex, queue.Models.ToArray(), queue.Results.ToArray(), queue.IsComplete, queue.Passed));
         else Contract.WriteJson(Path.Combine(manifest.LogsDirectory, "sequence-progress.json"),

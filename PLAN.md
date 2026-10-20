@@ -1,5 +1,7 @@
 # Implementation plan — Revit Server batch opening tool
 
+Current bounded increment (.16): implement and hand off three fixed parallel queues, two sequential local models each, after .15/c5036717 passes. See docs/three-queue-probe.md. Third-slot AR1 fixture availability and native three-process behavior remain field gates. Exact per-session identity/checkpoint/journal binding and all-three-alive review extend the existing controller; readiness timeout/minimum gap is measured from the preceding slot. Old .14/.15 commands remain two-slot. Native TXT review precedes a separate 10-minute background/resource/active-dialog exercise and general list integration. Do not repeat the passed .15 or earlier model/parser/REST/preview/fault gates. Requirements remain ТЗ v1.3.
+
 Version 1.3 addendum, 16 October 2026. Functional stages retain the v1.1 design plus the diagnostic milestone and the owner's remembered-output-root request. The diagnostic milestone comes first.
 
 Authoritative requirements: `Техническое задание — пакетное открытие моделей Revit 2025 v1.3.txt` (Russian). References to v1.1 below describe earlier functional decisions; v1.3 adds remembered output roots in section 5. Sources and confidence levels for technical candidates are in `docs/desk-research-v1.1.md`. The ТЗ wins in a conflict; report it under `AGENTS.md`.

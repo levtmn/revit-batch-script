@@ -66,13 +66,13 @@ public sealed record SessionManifest
     public void Validate(string token, string actualBuildId, string? manifestPath = null)
     {
         if (SchemaVersion != Contract.SchemaVersion || BuildId != actualBuildId) throw new InvalidDataException("Несовместимая версия задания или сборки.");
-        if (!Guid.TryParseExact(RunId, "N", out _) || (ParallelProbePlan.IsParallelOperation(Operation) ? SessionIndex is < 1 or > 2 : SessionIndex != 1)) throw new InvalidDataException("Неверный идентификатор задания или сеанса.");
+        if (!Guid.TryParseExact(RunId, "N", out _) || (ParallelProbePlan.IsParallelOperation(Operation) ? SessionIndex < 1 || SessionIndex > (Operation == ParallelQueueProbe.ThreeOperation ? 3 : 2) : SessionIndex != 1)) throw new InvalidDataException("Неверный идентификатор задания или сеанса.");
         if (Token.Length != 64 || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(Token), Encoding.UTF8.GetBytes(token))) throw new InvalidDataException("Неверный токен задания.");
         if (Mode is not ("local" or "detach")) throw new InvalidDataException("Неизвестный режим.");
-        if (Operation is not ("probe" or "verify-detach" or "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or "probe-parallel" or "probe-parallel-queue")) throw new InvalidDataException("Неизвестная операция задания.");
+        if (Operation is not ("probe" or "verify-detach" or "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or "probe-parallel" or "probe-parallel-queue" or ParallelQueueProbe.ThreeOperation)) throw new InvalidDataException("Неизвестная операция задания.");
         if (Operation is "probe-save-failure" or "probe-saveas-failure" ? SaveFailureModelIndex != 1 : SaveFailureModelIndex != null)
             throw new InvalidDataException("Тестовый отказ сохранения первой модели разрешён только отдельной командой.");
-        if (Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation)
+        if (Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation)
         {
             ProbeQueue.ValidateSources(SequenceSources);
             if (Mode != (Operation == "probe-saveas-failure" ? "detach" : "local") || Audit || OpenAllWorksets || SourcePath != SequenceSources[0])

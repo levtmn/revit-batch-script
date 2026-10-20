@@ -32,10 +32,11 @@ internal static class ParallelProbeRunner
         Func<SessionManifest, string, IProbeProcess>? start = null, Func<long>? ticks = null, Func<Task>? pause = null)
     {
         plan.Validate();
-        if (readinessSeconds < 1 || manifests.Length != 2 || manifests.Select(m => m.Token).Distinct().Count() != 2)
-            throw new InvalidDataException("Неверные параметры запуска двух сеансов.");
+        var count = plan.SessionCount;
+        if (readinessSeconds < 1 || manifests.Length != count || manifests.Select(m => m.Token).Distinct().Count() != count)
+            throw new InvalidDataException("Неверные параметры запуска параллельных сеансов.");
         foreach (var m in manifests) m.Validate(m.Token, Contract.BuildId, Path.Combine(m.LogsDirectory, m.SessionName + ".manifest.json"));
-        if (!manifests.Select(m => m.SessionIndex).SequenceEqual(new[] { 1, 2 })) throw new InvalidDataException("Неверный порядок сеансов.");
+        if (!manifests.Select(m => m.SessionIndex).SequenceEqual(Enumerable.Range(1, count))) throw new InvalidDataException("Неверный порядок сеансов.");
         ticks ??= () => Environment.TickCount64;
         pause ??= () => Task.Delay(250);
         start ??= (m, path) =>
@@ -43,12 +44,10 @@ internal static class ParallelProbeRunner
             var command = StartInfo(exe, m, path);
             return new NativeProbeProcess(Process.Start(command) ?? throw new IOException("Process.Start не вернул процесс."));
         };
-        IProbeProcess?[] processes = new IProbeProcess?[2];
-        bool[] attempted = new bool[2], terminal = new bool[2], ready = new bool[2];
-        long[] printed = new long[2];
-        string?[] readErrors = new string?[2];
-        long firstStarted = 0;
-        var timeoutReported = false;
+        IProbeProcess?[] processes = new IProbeProcess?[count];
+        bool[] attempted = new bool[count], terminal = new bool[count], ready = new bool[count];
+        long[] printed = new long[count], startedAt = new long[count];
+        string?[] readErrors = new string?[count];
         var logs = Path.Combine(plan.RunDirectory, "_logs");
         try
         {
@@ -61,16 +60,16 @@ internal static class ParallelProbeRunner
                     output.WriteLine("Наблюдение остановлено. Ранее запущенные Revit продолжают работу; новые сеансы не запускаются.");
                     break;
                 }
-                for (var i = 0; i < 2; i++) Poll(i);
-                if (!attempted[1] && (processes[0] == null || ParallelProbePlan.MayStartSecond(ticks() - firstStarted, ready[0], terminal[0] || processes[0]!.HasExited, readinessSeconds)))
+                for (var i = 0; i < count; i++) Poll(i);
+                var next = Array.FindIndex(attempted, a => !a);
+                if (next > 0 && (processes[next - 1] == null || ParallelProbePlan.MayStartSecond(ticks() - startedAt[next - 1], ready[next - 1], terminal[next - 1] || processes[next - 1]!.HasExited, readinessSeconds)))
                 {
-                    if (!ready[0] && processes[0] != null && !timeoutReported)
+                    if (!ready[next - 1] && processes[next - 1] != null)
                     {
-                        log.Write("parallelReadinessReleased", "startup", new { readinessSeconds, firstExited = processes[0]!.HasExited });
-                        output.WriteLine("[Сеанс 1] Ожидание готовности завершено для запуска второго сеанса. Работающий Revit не останавливается.");
-                        timeoutReported = true;
+                        log.Write("parallelReadinessReleased", "startup", new { sessionIndex = next, nextSessionIndex = next + 1, readinessSeconds, firstExited = processes[next - 1]!.HasExited });
+                        output.WriteLine($"[Сеанс {next}] Ожидание готовности завершено для запуска сеанса {next + 1}. Работающий Revit не останавливается.");
                     }
-                    if (!stop.IsCancellationRequested) { Start(1); Observe("secondStarted"); }
+                    if (!stop.IsCancellationRequested) { Start(next); Observe(next == 1 ? "secondStarted" : "thirdStarted"); }
                 }
                 if (attempted.All(x => x) && terminal.All(x => x)) { Observe("completed"); break; }
                 await pause();
@@ -91,7 +90,7 @@ internal static class ParallelProbeRunner
             try
             {
                 processes[i] = start(manifest, Path.Combine(logs, manifest.SessionName + ".manifest.json"));
-                if (i == 0) firstStarted = ticks();
+                startedAt[i] = ticks();
                 identity = new ProcessIdentity(processes[i]!.Id, processes[i]!.StartedUtc);
                 Contract.WriteJson(Path.Combine(logs, manifest.SessionName + ".pid.json"), identity);
             }
@@ -144,7 +143,12 @@ internal static class ParallelProbeRunner
             }
             if (File.Exists(Path.Combine(logs, m.SessionName + ".result.json")) || process.HasExited) terminal[i] = true;
         }
-        void Observe(string phase) => log.Write("parallelProcessesObserved", "monitor", new { phase,
-            bothAlive = processes.All(p => p != null && !p.HasExited), pids = processes.Where(p => p != null).Select(p => p!.Id).ToArray() });
+        void Observe(string phase)
+        {
+            var alive = processes.All(p => p != null && !p.HasExited);
+            var pids = processes.Where(p => p != null).Select(p => p!.Id).ToArray();
+            if (count == 3) log.Write("parallelProcessesObserved", "monitor", new { phase, allAlive = alive, sessionCount = count, pids });
+            else log.Write("parallelProcessesObserved", "monitor", new { phase, bothAlive = alive, pids });
+        }
     }
 }

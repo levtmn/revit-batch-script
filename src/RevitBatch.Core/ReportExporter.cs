@@ -82,9 +82,9 @@ public static class ReportExporter
         b.AppendLine("Это диагностический снимок, а не протокол приёмки П01–П19.");
         b.AppendLine("\n=== ИТОГ ===");
         b.AppendLine(parallel == null ? Describe(events) : parallel.Passed
-            ? parallel.Queued ? "Две параллельные очереди по две модели подтверждены. Все четыре документа остаются открытыми. Это не полная приёмка." : "Двухпроцессный Probe подтверждён по двум привязкам, моделям и наблюдениям Launcher. Это не полная пакетная приёмка."
-            : "Двухпроцессный Probe подтверждён не полностью. Смотрите отдельную проверку каждого сеанса; запущенные Revit не закрываются.");
-        if (parallel != null) b.AppendLine("\n=== ПРОВЕРКА ДВУХ СЕАНСОВ ===\n" + Redact(JsonSerializer.Serialize(parallel, Contract.Json)));
+            ? parallel.SessionCount == 3 ? "Три параллельные очереди по две модели подтверждены. Все шесть документов остаются открытыми. Это не полная приёмка." : parallel.Queued ? "Две параллельные очереди по две модели подтверждены. Все четыре документа остаются открытыми. Это не полная приёмка." : "Двухпроцессный Probe подтверждён по двум привязкам, моделям и наблюдениям Launcher. Это не полная пакетная приёмка."
+            : "Параллельный Probe подтверждён не полностью. Смотрите отдельную проверку каждого сеанса; запущенные Revit не закрываются.");
+        if (parallel != null) b.AppendLine($"\n=== ПРОВЕРКА СЕАНСОВ ({parallel.SessionCount}) ===\n" + Redact(JsonSerializer.Serialize(parallel, Contract.Json)));
         var lastCall = events.LastOrDefault(e => e.Type == "apiStarting");
         if (lastCall != null) b.AppendLine($"Последний начатый API-вызов: {lastCall.Stage}, {lastCall.TimestampUtc:O}");
         var ready = events.LastOrDefault(e => e.Type == "ready");
@@ -108,8 +108,9 @@ public static class ReportExporter
         if (events.Count == 0) issues.Add("Нет читаемых событий.");
         b.AppendLine(issues.Count == 0 ? "Повреждения читаемых событий не обнаружены. Отсутствующие события восстановить невозможно." : string.Join('\n', issues));
         foreach (var name in new[] { "run-plan.json", "run-location.json", "environment.json", "settings.snapshot.json", "build-info.json", "list-validation.json", "list-server-check.json", "preview-plan.json", "plan-summary.txt", "session-1.pid.json", "session-1.result.json", "sequence-progress.json", "save-failure-evidence.json", "save-failure-check.json", "saveas-failure-evidence.json", "saveas-failure-check.json", "verification-summary.json", "verification-controlled.json", "verification-source.json", "verification-output.json" }.Concat(parallel == null ? Array.Empty<string>() :
-            new[] { "parallel-plan.json", "parallel-check.json", "session-1.manifest.json", "session-1.claim.json", "session-1.launch-failure.json", "session-2.manifest.json", "session-2.pid.json", "session-2.claim.json", "session-2.result.json", "session-2.launch-failure.json", "session-1.sequence-progress.json", "session-2.sequence-progress.json" }
-                .Concat(parallel.Sessions.Where(s => s.Pid != null).Select(s => "bootstrap-rejection-" + s.Pid + ".json"))))
+            new[] { "parallel-plan.json", "parallel-check.json" }
+                .Concat(Enumerable.Range(1, parallel.SessionCount).SelectMany(i => new[] { "manifest", "pid", "claim", "result", "launch-failure", "sequence-progress" }.Select(suffix => $"session-{i}.{suffix}.json")))
+                .Concat(parallel.Sessions.Where(s => s.Pid != null).Select(s => "bootstrap-rejection-" + s.Pid + ".json"))).Distinct())
         {
             var path = Path.Combine(logs, name);
             b.AppendLine($"\n=== {name} ===");

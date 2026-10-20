@@ -212,13 +212,13 @@ internal static class ParallelQueueProbeTests
         var until=Stopwatch.StartNew();while(!File.Exists(Path.Combine(m.RunDirectory,"synthetic-release"))&&until.Elapsed<TimeSpan.FromSeconds(20))await Task.Delay(20);
         return 0;
     }
-    private static ParallelProbePlan Setup(string dir)
+    internal static ParallelProbePlan Setup(string dir, bool threeProcesses = false)
     {
-        Directory.CreateDirectory(Path.Combine(dir,"_logs"));var p=ParallelProbePlan.Create(Guid.NewGuid().ToString("N"),dir,true);
+        Directory.CreateDirectory(Path.Combine(dir,"_logs"));var p=ParallelProbePlan.Create(Guid.NewGuid().ToString("N"),dir,true,threeProcesses);
         Contract.WriteJson(FileOf(dir,"run-plan.json"),new{runId=p.RunId,buildId=p.BuildId,operation=p.JobOperation,runDirectory=dir});Contract.WriteJson(FileOf(dir,"parallel-plan.json"),p);
-        foreach(var i in new[]{1,2}){var m=p.Manifest(i);Contract.WriteJson(FileOf(dir,m.SessionName+".manifest.json"),m);}return p;
+        foreach(var i in Enumerable.Range(1,p.SessionCount)){var m=p.Manifest(i);Contract.WriteJson(FileOf(dir,m.SessionName+".manifest.json"),m);}return p;
     }
-    private static void Seed(ParallelProbePlan p,int slot,int? actualPid=null,DateTimeOffset? started=null,bool claimNew=false)
+    internal static void Seed(ParallelProbePlan p,int slot,int? actualPid=null,DateTimeOffset? started=null,bool claimNew=false)
     {
         var pid=actualPid??1000+slot;var start=started??FakeProcess.Started;var m=Manifest(p,slot);var prefix=m.SessionName;var identity=new ProcessIdentity(pid,start);
         if(!claimNew)Contract.WriteJson(FileOf(p.RunDirectory,prefix+".pid.json"),identity);
@@ -250,10 +250,10 @@ internal static class ParallelQueueProbeTests
     }
     private sealed class FakeProcess(int pid):IProbeProcess
     {public static readonly DateTimeOffset Started=DateTimeOffset.UtcNow.AddMinutes(-1);public int Id=>pid;public DateTimeOffset StartedUtc=>Started;public bool HasExited=>false;public bool Disposed{get;private set;}public void Dispose()=>Disposed=true;}
-    private static SessionManifest Manifest(ParallelProbePlan p,int slot)=>Contract.ReadJson<SessionManifest>(FileOf(p.RunDirectory,$"session-{slot}.manifest.json"));
+    internal static SessionManifest Manifest(ParallelProbePlan p,int slot)=>Contract.ReadJson<SessionManifest>(FileOf(p.RunDirectory,$"session-{slot}.manifest.json"));
     private static string FileOf(string dir,string name)=>Path.Combine(dir,"_logs",name);
     private static JsonElement Data(object data)=>JsonSerializer.SerializeToElement(data,Contract.Json);
-    private static void Edit(string dir,int slot,Action<List<DiagnosticEvent>> mutate)
+    internal static void Edit(string dir,int slot,Action<List<DiagnosticEvent>> mutate)
     {var list=EventReader.Read(FileOf(dir,$"session-{slot}.events.jsonl")).Events.ToList();mutate(list);Write(dir,slot,list.Select((e,i)=>e with {Sequence=i+1}));}
     private static void Write(string dir,int slot,IEnumerable<DiagnosticEvent> events)=>File.WriteAllLines(FileOf(dir,$"session-{slot}.events.jsonl"),events.Select(e=>JsonSerializer.Serialize(e,Contract.Json)));
     private static void Check(bool value){if(!value)throw new Exception("Parallel queue assertion failed");}
