@@ -18,7 +18,7 @@ if (args.FirstOrDefault() == "--reference-info")
 
 var failed = 0;
 var count = 0;
-foreach (var test in ParallelProbeTests.Cases()) await TestAsync(test.Name, test.Run);
+foreach (var test in ParallelQueueProbeTests.Cases().Concat(ParallelProbeTests.Cases())) await TestAsync(test.Name, test.Run);
 foreach (var test in OutputPlanTests.Cases()) await Test(test.Name, test.Run);
 foreach (var test in ListServerCheckTests.Cases()) await TestAsync(test.Name, test.Run);
 foreach (var test in BatchListParserTests.Cases()) await Test(test.Name, test.Run);

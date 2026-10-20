@@ -58,14 +58,14 @@ public sealed class DiagnosticApplication : IExternalApplication
                 log = new EventWriter(bootstrapLogs, bootstrapRunId!, "bootstrap-rejected-" + Environment.ProcessId);
             }
             manifest = Contract.ReadJson<SessionManifest>(path);
-            parallelContext |= manifest.Operation == ParallelProbePlan.Operation;
+            parallelContext |= ParallelProbePlan.IsParallelOperation(manifest.Operation);
             if (parallelContext && log == null)
             {
                 bootstrapRunId = manifest.RunId;
                 log = new EventWriter(bootstrapLogs, bootstrapRunId, "bootstrap-rejected-" + Environment.ProcessId, manifest.SessionIndex);
             }
             if (!parallelContext) log = new EventWriter(manifest.LogsDirectory, manifest.RunId, manifest.SessionName, manifest.SessionIndex);
-            if (parallelContext && manifest.Operation != ParallelProbePlan.Operation) throw new InvalidDataException("Операция не соответствует двухпроцессному заданию.");
+            if (parallelContext && !ParallelProbePlan.IsParallelOperation(manifest.Operation)) throw new InvalidDataException("Операция не соответствует двухпроцессному заданию.");
             manifest.Validate(token, Contract.BuildId, path);
             using var process = Process.GetCurrentProcess();
             var exe = process.MainModule!.FileName;
@@ -147,11 +147,13 @@ public sealed class DiagnosticApplication : IExternalApplication
                 Finish(outcome, comparison.Passed ? null : string.Join("\n", comparison.Issues));
                 return;
             }
-            if (manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure")
+            if (manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation)
             {
                 if (queue == null)
                 {
-                    if (app.Documents.Size != 0) throw new InvalidOperationException("Последовательный Probe требует пустой новый сеанс Revit.");
+                    var queueDocumentsBefore = app.Documents.Cast<Document>().Count(d => !d.IsLinked);
+                    if ((parallelContext ? queueDocumentsBefore : app.Documents.Size) != 0) throw new InvalidOperationException("Последовательный Probe требует пустой новый сеанс Revit.");
+                    if (parallelContext) log.Write("parallelQueueStarted", "queue", new { documentsBefore = queueDocumentsBefore, manifest.SequenceSources });
                     var user = string.IsNullOrWhiteSpace(app.Username) ? Environment.UserName : app.Username;
                     queue = new ProbeQueue(manifest.SequenceSources, user, manifest.Mode);
                     log.Write("sequencePlanned", "queue", new { models = queue.Models, revitUser = user, automaticDialogActions = false, manifest.SaveFailureModelIndex });
@@ -171,12 +173,13 @@ public sealed class DiagnosticApplication : IExternalApplication
                 if (saveAsFaultEvidence is { SetupError: not null } || saveAsFaultEvidence is { CleanupError: not null } || saveAsFaultEvidence is { Armed: true, CollisionRemoved: false } || saveAsFaultEvidence?.UnexpectedEntries.Length > 0)
                     throw new IOException("Не удалось подготовить или завершить тест SaveAs: удаление собственной папки не подтверждено либо найден неожиданный результат. Очередь остановлена; см. TXT.");
                 if (!queue.IsComplete) return; // Idling schedules the next ExternalEvent after this one returns.
-                var documents = app.Documents.Cast<Document>().Select(d => new ProbeOpenDocument(d.Title, d.PathName, d.IsModified, d.IsReadOnly,
+                var documents = app.Documents.Cast<Document>().Where(d => !parallelContext || !d.IsLinked).Select(d => new ProbeOpenDocument(d.Title, d.PathName, d.IsModified, d.IsReadOnly,
                     d.IsDetached, d.IsWorkshared, d.IsWorkshared && !d.IsDetached ? ModelPathUtils.ConvertModelPathToUserVisiblePath(d.GetWorksharingCentralModelPath()) : null,
                     retainedSaveAsDocument is { IsValidObject: true } && d.Equals(retainedSaveAsDocument))).ToArray();
                 var missing = queue.Results.Where(r => r.Outcome == "savedVerified" && !documents.Any(d => SamePath(d.PathName, r.OutputPath!))).Select(r => r.Model.Index).ToArray();
                 log.Write("sequenceDocumentsChecked", "verification", new { documents, missingSuccessfulModels = missing });
-                var passed = queue.Passed && missing.Length == 0;
+                if (parallelContext) log.Write("parallelQueueDocumentsChecked", "verification", new { mainDocuments = documents.Length, linkedDocuments = app.Documents.Cast<Document>().Count(d => d.IsLinked) });
+                var passed = queue.Passed && missing.Length == 0 && (!parallelContext || documents.Length == queue.Models.Count && documents.All(d => !d.IsModified && !d.IsReadOnly));
                 if (manifest.Operation == "probe-save-failure")
                 {
                     var check = SaveFailureCheck.Evaluate(saveFaultEvidence, queue.Results, documents);
@@ -216,7 +219,7 @@ public sealed class DiagnosticApplication : IExternalApplication
         }
         catch (Exception ex)
         {
-            log.Write(manifest.Operation == "verify-detach" ? "verificationFailed" : manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" ? "sequenceFailed" : "probeFailed", stage, new { outputPath, exception = ex.ToString(), note = manifest.Operation == "verify-detach" ? "Закрываются только временные фоновые документы проверки, без сохранения." : "Открытый документ автоматически не закрывается." });
+            log.Write(manifest.Operation == "verify-detach" ? "verificationFailed" : manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation ? "sequenceFailed" : "probeFailed", stage, new { outputPath, exception = ex.ToString(), note = manifest.Operation == "verify-detach" ? "Закрываются только временные фоновые документы проверки, без сохранения." : "Открытый документ автоматически не закрывается." });
             Finish("failed", ex.ToString());
         }
         finally
@@ -229,8 +232,15 @@ public sealed class DiagnosticApplication : IExternalApplication
         }
     }
 
-    private void WriteQueueProgress() => Contract.WriteJson(Path.Combine(manifest!.LogsDirectory, "sequence-progress.json"),
-        new ProbeQueueProgress(manifest.RunId, queue!.Models.ToArray(), queue.Results.ToArray(), queue.IsComplete, queue.Passed));
+    private void WriteQueueProgress()
+    {
+        var manifest = this.manifest!; var queue = this.queue!;
+        if (manifest.Operation == ParallelQueueProbe.Operation)
+            Contract.WriteJson(Path.Combine(manifest.LogsDirectory, manifest.SessionName + ".sequence-progress.json"),
+                new ParallelQueueCheckpoint(manifest.RunId, manifest.SessionIndex, queue.Models.ToArray(), queue.Results.ToArray(), queue.IsComplete, queue.Passed));
+        else Contract.WriteJson(Path.Combine(manifest.LogsDirectory, "sequence-progress.json"),
+            new ProbeQueueProgress(manifest.RunId, queue.Models.ToArray(), queue.Results.ToArray(), queue.IsComplete, queue.Passed));
+    }
 
     private string RunProbe(UIApplication ui, string sourcePath, string? plannedOutputName = null)
     {

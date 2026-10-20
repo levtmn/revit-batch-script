@@ -123,7 +123,8 @@ internal static class ParallelProbeRunner
                         ready[i] = true;
                     }
                     if (e.Sequence <= printed[i]) continue;
-                    output.WriteLine($"[Сеанс {i + 1}] {e.Stage}: {(e.Type == "awaitingUser" ? "Ожидает ответа пользователя" : e.Type)}");
+                    var model = plan.Queued && e.Data.TryGetProperty("modelIndex", out var mi) && mi.ValueKind == System.Text.Json.JsonValueKind.Number ? $" {mi.GetInt32()}/2" : "";
+                    output.WriteLine($"[Сеанс {i + 1}]{model} {e.Stage}: {(e.Type == "awaitingUser" ? "Ожидает ответа пользователя" : e.Type)}");
                     printed[i] = e.Sequence;
                 }
                 readErrors[i] = null;

@@ -3,8 +3,8 @@ using System.Text.Json.Serialization;
 
 namespace RevitBatch.Core;
 
-public sealed record ParallelSessionPlan(int SessionIndex, string SourcePath);
-public sealed record ParallelProbePlan(string RunId, string BuildId, string RunDirectory, int LauncherPid, ParallelSessionPlan[] Sessions)
+public sealed record ParallelSessionPlan(int SessionIndex, string SourcePath, string[]? SequenceSources = null);
+public sealed record ParallelProbePlan(string RunId, string BuildId, string RunDirectory, int LauncherPid, ParallelSessionPlan[] Sessions, bool Queued = false)
 {
     public const string Operation = "probe-parallel";
     public static string Source(int index) => index switch
@@ -13,13 +13,20 @@ public sealed record ParallelProbePlan(string RunId, string BuildId, string RunD
         2 => "RSN://revit/Test/Test_S2_R25.rvt",
         _ => throw new InvalidDataException("Двухпроцессный Probe допускает только сеансы 1 и 2.")
     };
-    public static ParallelProbePlan Create(string id, string directory) =>
-        new(id, Contract.BuildId, directory, Environment.ProcessId, [new(1, Source(1)), new(2, Source(2))]);
+    public static bool IsParallelOperation(string operation) => operation is Operation or ParallelQueueProbe.Operation;
+    [JsonIgnore] public string JobOperation => Queued ? ParallelQueueProbe.Operation : Operation;
+    public string[] Sources(int index) => Queued ? ParallelQueueProbe.Sources(index) : [Source(index)];
+    public static ParallelProbePlan Create(string id, string directory, bool queued = false) =>
+        new(id, Contract.BuildId, directory, Environment.ProcessId, Enumerable.Range(1, 2).Select(i =>
+        {
+            var sources = queued ? ParallelQueueProbe.Sources(i) : [Source(i)];
+            return new ParallelSessionPlan(i, sources[0], queued ? sources : null);
+        }).ToArray(), queued);
     public void Validate()
     {
         if (!Guid.TryParseExact(RunId, "N", out _) || BuildId != Contract.BuildId || LauncherPid <= 0 ||
             !Path.IsPathFullyQualified(RunDirectory) || Sessions == null || Sessions.Length != 2 ||
-            Sessions.Where((s, i) => s == null || s.SessionIndex != i + 1 || s.SourcePath != Source(i + 1)).Any())
+            Sessions.Where((s, i) => s == null || s.SessionIndex != i + 1 || s.SourcePath != Sources(i + 1)[0] || (Queued ? s.SequenceSources == null || !s.SequenceSources.SequenceEqual(Sources(i + 1)) : s.SequenceSources is { Length: > 0 })).Any())
             throw new InvalidDataException("Неверный план двухпроцессного Probe.");
     }
     public void ValidateBinding(SessionManifest manifest, string? manifestPath)
@@ -27,18 +34,19 @@ public sealed record ParallelProbePlan(string RunId, string BuildId, string RunD
         Validate();
         if (manifest.RunId != RunId || manifest.BuildId != BuildId || !VerificationTarget.SamePath(manifest.RunDirectory, RunDirectory) ||
             manifestPath == null || !VerificationTarget.SamePath(manifestPath, Path.Combine(RunDirectory, "_logs", manifest.SessionName + ".manifest.json")) ||
-            manifest.SourcePath != Source(manifest.SessionIndex) || manifest.Mode != "local" || manifest.Audit || manifest.OpenAllWorksets)
+            manifest.Operation != JobOperation || manifest.SourcePath != Sources(manifest.SessionIndex)[0] ||
+            !manifest.SequenceSources.SequenceEqual(Queued ? Sources(manifest.SessionIndex) : []) || manifest.Mode != "local" || manifest.Audit || manifest.OpenAllWorksets)
             throw new InvalidDataException("Задание не соответствует своему сеансу двухпроцессного Probe.");
     }
     public SessionManifest Manifest(int index) => new() { RunId = RunId, RunDirectory = RunDirectory,
-        SourcePath = Source(index), SessionIndex = index, Operation = Operation };
+        SourcePath = Sources(index)[0], SessionIndex = index, Operation = JobOperation, SequenceSources = Queued ? Sources(index) : [] };
     public static ParallelProbePlan Load(string directory)
     {
         var logs = Path.Combine(directory, "_logs");
         var plan = Contract.ReadJson<ParallelProbePlan>(Path.Combine(logs, "parallel-plan.json")); plan.Validate();
         var root = Contract.ReadJson<JsonElement>(Path.Combine(logs, "run-plan.json"));
         if (!VerificationTarget.SamePath(directory, plan.RunDirectory) || root.GetProperty("runId").GetString() != plan.RunId ||
-            root.GetProperty("buildId").GetString() != plan.BuildId || root.GetProperty("operation").GetString() != Operation ||
+            root.GetProperty("buildId").GetString() != plan.BuildId || root.GetProperty("operation").GetString() != plan.JobOperation ||
             !VerificationTarget.SamePath(root.GetProperty("runDirectory").GetString()!, directory))
             throw new InvalidDataException("Двухпроцессный план не соответствует корневому заданию.");
         return plan;
@@ -63,11 +71,13 @@ public sealed record ParallelSessionReview(int SessionIndex, string SourcePath, 
 {
     public DateTimeOffset? FinishedUtc { get; init; }
     public string? RevitUser { get; init; }
+    public ProbeModelResult[] Models { get; init; } = [];
     public string? JournalPath => Ready != null && Ready.Data.TryGetProperty("journalPath", out var j) && j.ValueKind == JsonValueKind.String ? j.GetString() : null;
 }
 public sealed record ParallelProbeReview(bool Passed, bool ProcessOverlapObserved, bool CompletionLivenessObserved,
     ParallelSessionReview[] Sessions, string[] Issues)
 {
+    public bool Queued { get; init; }
     public static IReadOnlyList<DiagnosticEvent> Events(string directory, string runId, string source, bool forensicPrefix = false)
     {
         var folders = new[] { Path.Combine(directory, "_logs"), Path.Combine(Contract.LocalLogs, runId), Path.Combine(Path.GetTempPath(), "RevitBatch", runId) };
@@ -105,14 +115,15 @@ public sealed record ParallelProbeReview(bool Passed, bool ProcessOverlapObserve
     public static ParallelProbeReview Evaluate(string directory)
     {
         List<string> issues = []; List<ParallelSessionReview> reviews = [];
-        bool overlap = false, completion = false;
+        bool overlap = false, completion = false, queued = false;
         try
         {
             var logs = Path.Combine(directory, "_logs");
-            var plan = ParallelProbePlan.Load(directory);
+            var plan = ParallelProbePlan.Load(directory); queued = plan.Queued;
             foreach (var session in plan.Sessions)
             {
                 List<string> failures = []; int? pid = null; SessionResult? result = null; DiagnosticEvent? ready = null; var readyBound = false; var claimBound = false; string? revitUser = null;
+                ProbeModelResult[] models = [];
                 var prefix = "session-" + session.SessionIndex;
                 try
                 {
@@ -126,44 +137,56 @@ public sealed record ParallelProbeReview(bool Passed, bool ProcessOverlapObserve
                     ready = BoundReady(events, session.SessionIndex, pid.Value, plan.BuildId);
                     readyBound = true;
                     result = Contract.ReadJson<SessionResult>(Path.Combine(logs, prefix + ".result.json"));
-                    var options = events.Single(e => e.Type == "options").Data;
-                    var user = options.GetProperty("revitUser").GetString() ?? "";
                     revitUser = ready.Data.GetProperty("username").GetString();
-                    if (string.IsNullOrWhiteSpace(revitUser) || user != revitUser)
-                        throw new InvalidDataException("Не подтверждено фактическое имя пользователя Revit для имени файла.");
-                    var expectedPath = Path.Combine(directory, RsnPath.Parse(session.SourcePath).OutputName("local", user));
-                    if (result.RunId != plan.RunId || result.SessionIndex != session.SessionIndex || result.Outcome != "savedVerified" || result.Error != null ||
-                        result.OutputPath == null || !VerificationTarget.SamePath(expectedPath, result.OutputPath) ||
-                        options.GetProperty("sourcePath").GetString() != session.SourcePath || options.GetProperty("mode").GetString() != "local" ||
-                        options.GetProperty("audit").GetBoolean() || options.GetProperty("openAllWorksets").GetBoolean() || options.GetProperty("automaticDialogActions").GetBoolean())
-                        throw new InvalidDataException("Результат/параметры не соответствуют модели своего сеанса.");
-                    var previous = ready.Sequence;
-                    foreach (var api in new[] { "CreateNewLocal", "OpenAndActivateDocument", "Save" })
+                    if (plan.Queued)
                     {
-                        var starts = events.Where(e => e.Type == "apiStarting" && e.Stage == api).ToArray();
-                        var returns = events.Where(e => e.Type == "apiReturned" && e.Stage == api).ToArray();
-                        if (starts.Length != 1 || returns.Length != 1 || starts[0].Sequence <= previous || starts[0].Sequence >= returns[0].Sequence)
-                            throw new InvalidDataException("Не подтверждена пара API " + api + ".");
-                        previous = returns[0].Sequence;
+                        var progress = Contract.ReadJson<ParallelQueueCheckpoint>(Path.Combine(logs, prefix + ".sequence-progress.json"));
+                        if (progress.RunId != plan.RunId || progress.SessionIndex != session.SessionIndex)
+                            throw new InvalidDataException("Контрольная точка очереди относится к другому заданию/сеансу.");
+                        models = progress.Results;
+                        ParallelQueueProbe.Verify(plan, session.SessionIndex, events, ready, result, progress);
                     }
-                    var snapshot = events.Single(e => e.Type == "documentSnapshot" && e.Stage == "afterSave").Data;
-                    if (snapshot.GetProperty("isDetached").GetBoolean() || !snapshot.GetProperty("isWorkshared").GetBoolean() ||
-                        snapshot.GetProperty("isModified").GetBoolean() || snapshot.GetProperty("isReadOnly").GetBoolean() ||
-                        !VerificationTarget.SamePath(snapshot.GetProperty("pathName").GetString()!, expectedPath) ||
-                        !string.Equals(RsnPath.Parse(snapshot.GetProperty("centralPath").GetString()!).Normalized, session.SourcePath, StringComparison.OrdinalIgnoreCase) ||
-                        snapshot.GetProperty("worksets").EnumerateArray().Any(w => w.GetProperty("isOpen").GetBoolean()))
-                        throw new InvalidDataException("Неверное состояние сохранённого локального документа.");
-                    var documents = events.Single(e => e.Type == "parallelDocumentsChecked").Data;
-                    if (documents.GetProperty("documentsBefore").GetInt32() != 0 || documents.GetProperty("documentsAfter").GetInt32() != 1 || !documents.GetProperty("ownDocumentPresent").GetBoolean())
-                        throw new InvalidDataException("Не подтверждён единственный основной документ своего сеанса.");
-                    if (!events.Any(e => e.Type == "probeCompleted") || events.Any(e => e.Type is "probeFailed" or "failedToStart"))
-                        throw new InvalidDataException("Нет успешного завершения add-in.");
-                    var verified = events.Single(e => e.Type == "modelVerified");
-                    var completed = events.Single(e => e.Type == "probeCompleted");
-                    if (verified.Sequence <= previous || completed.Sequence <= verified.Sequence || verified.Data.GetProperty("length").GetInt64() <= 0 ||
-                        !VerificationTarget.SamePath(verified.Data.GetProperty("outputPath").GetString()!, expectedPath) ||
-                        !VerificationTarget.SamePath(completed.Data.GetProperty("outputPath").GetString()!, expectedPath) || result.FinishedUtc < completed.TimestampUtc)
-                        throw new InvalidDataException("Не подтверждены файл, порядок завершения и результат модели.");
+                    else
+                    {
+                        var options = events.Single(e => e.Type == "options").Data;
+                        var user = options.GetProperty("revitUser").GetString() ?? "";
+                        revitUser = ready.Data.GetProperty("username").GetString();
+                        if (string.IsNullOrWhiteSpace(revitUser) || user != revitUser)
+                            throw new InvalidDataException("Не подтверждено фактическое имя пользователя Revit для имени файла.");
+                        var expectedPath = Path.Combine(directory, RsnPath.Parse(session.SourcePath).OutputName("local", user));
+                        if (result.RunId != plan.RunId || result.SessionIndex != session.SessionIndex || result.Outcome != "savedVerified" || result.Error != null ||
+                            result.OutputPath == null || !VerificationTarget.SamePath(expectedPath, result.OutputPath) ||
+                            options.GetProperty("sourcePath").GetString() != session.SourcePath || options.GetProperty("mode").GetString() != "local" ||
+                            options.GetProperty("audit").GetBoolean() || options.GetProperty("openAllWorksets").GetBoolean() || options.GetProperty("automaticDialogActions").GetBoolean())
+                            throw new InvalidDataException("Результат/параметры не соответствуют модели своего сеанса.");
+                        var previous = ready.Sequence;
+                        foreach (var api in new[] { "CreateNewLocal", "OpenAndActivateDocument", "Save" })
+                        {
+                            var starts = events.Where(e => e.Type == "apiStarting" && e.Stage == api).ToArray();
+                            var returns = events.Where(e => e.Type == "apiReturned" && e.Stage == api).ToArray();
+                            if (starts.Length != 1 || returns.Length != 1 || starts[0].Sequence <= previous || starts[0].Sequence >= returns[0].Sequence)
+                                throw new InvalidDataException("Не подтверждена пара API " + api + ".");
+                            previous = returns[0].Sequence;
+                        }
+                        var snapshot = events.Single(e => e.Type == "documentSnapshot" && e.Stage == "afterSave").Data;
+                        if (snapshot.GetProperty("isDetached").GetBoolean() || !snapshot.GetProperty("isWorkshared").GetBoolean() ||
+                            snapshot.GetProperty("isModified").GetBoolean() || snapshot.GetProperty("isReadOnly").GetBoolean() ||
+                            !VerificationTarget.SamePath(snapshot.GetProperty("pathName").GetString()!, expectedPath) ||
+                            !string.Equals(RsnPath.Parse(snapshot.GetProperty("centralPath").GetString()!).Normalized, session.SourcePath, StringComparison.OrdinalIgnoreCase) ||
+                            snapshot.GetProperty("worksets").EnumerateArray().Any(w => w.GetProperty("isOpen").GetBoolean()))
+                            throw new InvalidDataException("Неверное состояние сохранённого локального документа.");
+                        var documents = events.Single(e => e.Type == "parallelDocumentsChecked").Data;
+                        if (documents.GetProperty("documentsBefore").GetInt32() != 0 || documents.GetProperty("documentsAfter").GetInt32() != 1 || !documents.GetProperty("ownDocumentPresent").GetBoolean())
+                            throw new InvalidDataException("Не подтверждён единственный основной документ своего сеанса.");
+                        if (!events.Any(e => e.Type == "probeCompleted") || events.Any(e => e.Type is "probeFailed" or "failedToStart"))
+                            throw new InvalidDataException("Нет успешного завершения add-in.");
+                        var verified = events.Single(e => e.Type == "modelVerified");
+                        var completed = events.Single(e => e.Type == "probeCompleted");
+                        if (verified.Sequence <= previous || completed.Sequence <= verified.Sequence || verified.Data.GetProperty("length").GetInt64() <= 0 ||
+                            !VerificationTarget.SamePath(verified.Data.GetProperty("outputPath").GetString()!, expectedPath) ||
+                            !VerificationTarget.SamePath(completed.Data.GetProperty("outputPath").GetString()!, expectedPath) || result.FinishedUtc < completed.TimestampUtc)
+                            throw new InvalidDataException("Не подтверждены файл, порядок завершения и результат модели.");
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -172,7 +195,7 @@ public sealed record ParallelProbeReview(bool Passed, bool ProcessOverlapObserve
                         try { ready = BoundReady(Events(directory, plan.RunId, prefix, forensicPrefix: true), session.SessionIndex, pid!.Value, plan.BuildId); readyBound = true; }
                         catch (Exception) { } // Never substitute an unbound or ambiguous journal.
                 }
-                reviews.Add(new(session.SessionIndex, session.SourcePath, pid, result?.Outcome, result?.OutputPath, failures.Count == 0, failures.ToArray(), readyBound ? ready : null) { FinishedUtc = result?.FinishedUtc, RevitUser = revitUser });
+                reviews.Add(new(session.SessionIndex, session.SourcePath, pid, result?.Outcome, result?.OutputPath, failures.Count == 0, failures.ToArray(), readyBound ? ready : null) { FinishedUtc = result?.FinishedUtc, RevitUser = revitUser, Models = models });
             }
             if (reviews.Select(s => s.Pid).Distinct().Count() != 2 || reviews.Any(s => s.Pid is null)) issues.Add("Нет двух разных привязанных PID.");
             if (reviews.Any(s => s.Pid == plan.LauncherPid)) issues.Add("PID сеанса совпадает с Launcher.");
@@ -190,6 +213,6 @@ public sealed record ParallelProbeReview(bool Passed, bool ProcessOverlapObserve
             if (!completion) issues.Add("Оба процесса не подтверждены работающими после двух результатов; Launcher мог быть закрыт раньше.");
         }
         catch (Exception ex) { issues.Add(ex.Message); }
-        return new(issues.Count == 0 && reviews.Count == 2 && reviews.All(s => s.Passed), overlap, completion, reviews.ToArray(), issues.ToArray());
+        return new(issues.Count == 0 && reviews.Count == 2 && reviews.All(s => s.Passed), overlap, completion, reviews.ToArray(), issues.ToArray()) { Queued = queued };
     }
 }
