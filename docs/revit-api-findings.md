@@ -1,12 +1,16 @@
 # Revit API pilot findings
 
-Status: seven successful owner-run model probes through 17 October 2026 UTC, plus compilation and independent regression tests. This is partial Stage 1 evidence, not П01–П19 acceptance.
+Current status, 20 October 2026: partial Stage 1 native evidence includes the earlier single-model/detached-content/sequential/fault gates and now the bounded two-process proof. These are not full П01–П19 acceptance. Earlier dated sections below retain observations and limitations at the time of each review; subsequent findings supersede their pending items.
 
 The add-in references the owner's 25.1.0.44 RevitAPI.dll/RevitAPIUI.dll with CopyLocal=false. Windows desktop framework references resolve the Microsoft.VisualBasic, System.Drawing and WindowsBase identities used by those DLLs. None of the Autodesk binaries are in Git or the packaged product.
 
 The candidate calls compile: IExternalApplication startup, ApplicationInitialized, ExternalEvent.Create/Raise/Execute, temporary Idling wake-up, CreateNewLocal, OpenAndActivateDocument, OpenOptions/Audit/workset configuration, Save, SaveAsCentral, OpenWorksetsDefault, central-path inspection, user-workset state/ownership, DialogBoxShowing and FailuresProcessing observation, failure-definition resolution captions, and RecordingJournalFilename.
 
-Compilation alone does not confirm runtime behavior. Field runs confirm scheduling, basic opening/saving and guarded closed-workset relinquishing twice, while per-workset detached element preservation, AllEditable reopen defaults and failure handling remain unverified. The pilot leaves all dialogs manual and never synchronizes to the source central.
+At the initial review, compilation alone did not confirm runtime behavior. Field runs then confirmed scheduling, basic opening/saving and guarded closed-workset relinquishing twice, while per-workset detached element preservation, AllEditable reopen defaults and failure handling remain unverified. The pilot leaves all dialogs manual and never synchronizes to the source central.
+
+## Two-process field finding, 20 October 2026
+
+Run 85795ec8 / .14 verifies fresh Revit 25.1.0.44 PIDs 9812/15184 with distinct indexed manifests/claims/results/journals and common API username grachya. One Accepted ExternalEvent executes per process; ready latencies are 14.774/14.404 s. CreateNewLocal/OpenAndActivateDocument/Save return for each local, leaving only its own main document open, unmodified/writable, correct RSN central, closed ownerless user worksets. Launcher starts the second after the first ready, 14.836 s after the first process, and observes both alive at second start and after both results. Full 14/8/16/17 streams and both raw journal hashes agree. This closes the bounded two-process happy path only; native API calls do not overlap, and the session-2 link dialog (manual 1002) occurs after session 1 finishes. Multiple models per parallel queue, three processes, 10-minute background chaining, concurrent model contention, loaded links, defaults/resources/closure and wider acceptance remain open. No repeat/rebuild is indicated. Full evidence: field-test-2026-10-20-parallel16.md.
 
 ## Confirmed on the target
 
@@ -18,7 +22,7 @@ Run 58c3fe87f1de41fc9236522659558fba, PID 14624, source `RSN://revit/Test/Test_S
 - modelVerified, probeCompleted and result savedVerified agree. The archived RVT is 51,949,568 bytes. Its BasicFileInfo independently identifies a local workshared model, user Talan, original RSN central, Revit 2025 and the reported save path.
 - The journal shows removal of the pilot's temporary event handlers after completion. All dialogs remained manual. No SynchronizeWithCentral call is implemented or evidenced. BasicFileInfo's "All Local Changes Saved To Central" field does not demonstrate a synchronization by this tool.
 
-## Not established
+## Not established at the initial review
 
 Exact Owner/default-state snapshots after reopen, ownership release with all worksets open under the new implementation, per-workset preservation of elements/identities in unloaded worksets, warning identifiers/resolutions, sequential queues, parallel processes and peak memory. Direct central reopening/loading/view access is now demonstrated separately in round six; a single save or native aggregate stream count cannot validate the remaining criteria.
 

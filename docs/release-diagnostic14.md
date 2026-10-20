@@ -1,5 +1,7 @@
 # Diagnostic .14 two-process handoff (20 October 2026)
 
+Native field follow-up 85795ec8 now passes the bounded two-process happy path: separate PIDs 9812/15184, both locals saved and their processes observed alive after results, matching claims/events/package fingerprints and both raw journal hashes. No executable change or repeated test is needed. API calls did not overlap; multi-model/three-process/background/closure and other Stage 1 gates remain open. See field-test-2026-10-20-parallel16.md. Initial delivery/past field-review statements below are retained as history.
+
 Post-delivery field review: 2d902390 runs the old probe-sequence command successfully in one Revit, with matching .14 package/installed/API hashes and two saved locals. It is not the new two-process test and does not establish a failed second launch. No rebuild or reinstallation is indicated; owner should run the existing Probe-Two-Processes.cmd/menu 13 once. See field-test-2026-10-20-sequence15.md. Two-process native evidence remains pending; initial delivery facts follow.
 
 The .13 Windows preview passed; the next missing Stage 1 gate is process isolation. This increment starts two dedicated Revit processes with one fixed test model per process, using local/Audit=false/closed user worksets. It does not integrate the list parser/production launch flow or complete Stage 1. Architecture and limitations: `two-process-probe.md`. Requirements remain ТЗ v1.3.

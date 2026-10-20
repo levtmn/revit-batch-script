@@ -1,5 +1,7 @@
 # Bounded two-process proof (.14)
 
+Native update: 85795ec8 passes the bounded happy path with distinct claimed PIDs 9812/15184, both locals saved and both processes observed alive after results. Both raw journals and all 55 events agree; no rebuild or repeated test. Native API intervals do not overlap, and session 1 completes before the sibling dialog. See field-test-2026-10-20-parallel16.md; other variants remain open.
+
 Advances the missing Stage 1 process-isolation gate after the .13 preview field pass. This is one fixed local/Audit=false/closed-user-worksets model in each of two new Revit processes, not the full grouped launcher. Sources are exactly `RSN://revit/Test/Test_S1_R25.rvt` and `Test_S2_R25.rvt`; no production/list/custom path input is accepted. Native Stage 1 still includes three processes, two-model queues per parallel process, other launch modes/background/linked/defaults/resource/contention/licensing tests and full П01–П19.
 
 ## Binding and ownership
@@ -29,4 +31,4 @@ parallel-check.json records the computed check. The TXT recomputes it rather tha
 
 145 independent test groups pass. Tests cover ownership/scope/duplicate claims, wrong source/path/index/build/token/root, sequence/API/document/journal/user errors, suffix occupation, installation mismatch, readiness/timeout/failure/exit/dialog independence and pending-start cancellation. A real OS child-process harness exercises two synthetic dotnet helpers with separate environment/claims, observes both alive and releases them cooperatively after handle disposal. It uses no Revit/model API and ships only in the test executable, not the ZIP. No native integration is inferred. Results and package integrity are recorded in release-diagnostic14.md after build.
 
-Owner protocol: `ПРОВЕРКА два процесса.txt`; one new two-process run and one returned TXT. Keep prior successful parser/REST/preview/content/save-failure gates closed. Real two-process behavior, sibling dialog isolation, untouched pre-existing Revit, console closing/Ctrl+C, installed trust/licensing/cache interactions and all broader acceptance gates remain unverified until appropriate native evidence returns.
+Owner protocol: `ПРОВЕРКА два процесса.txt`; one new two-process run and one returned TXT. Keep prior successful parser/REST/preview/content/save-failure gates closed. The bounded two-process happy path now passes by 85795ec8 and must not be repeated. Active sibling queue/dialog independence, untouched pre-existing Revit, console closing/Ctrl+C, wider trust/licensing/cache interactions and broader acceptance gates remain unverified.
