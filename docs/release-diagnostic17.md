@@ -1,5 +1,7 @@
 # Diagnostic .17 background scheduling handoff (20 October 2026)
 
+Post-delivery field update 7180cb6d: native scheduling/resources pass (six saved locals, twenty heartbeats/600+ seconds per slot, 422 consistent events, 463 valid metric samples and matching full journal hashes). Combined passed=false is correct because slot 1 has no minimized sample inside its pause; slots 2/3 do. A long initial manual dialog separates the pauses. Delivered console wording mistakenly treats historical pause starts as simultaneous; source-only correction with a late-slot regression passes 183/183 groups and will ship in a later package. The .17 ZIP/target/hash below remain unchanged; no reinstall/native rerun requested. See field-test-2026-10-20-background19.md. Remaining initial-pending statements below are delivery history, not current conclusions.
+
 After native .16/d3a0a09e passes, this increment adds the deliberately delayed background recipe and owned-process resource sampling. Scope: background-probe.md. Requirements remain ТЗ v1.3. Native ten-minute/minimized operation is pending; local/simulated clocks cannot establish it.
 
 - Executable commit: `33b2ce48f97be2f68bee73a06e35f32534845914`.

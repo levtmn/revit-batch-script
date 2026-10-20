@@ -62,7 +62,8 @@ internal static class ParallelProbeRunner
         };
         IProbeProcess?[] processes = new IProbeProcess?[count];
         bool[] attempted = new bool[count], terminal = new bool[count], ready = new bool[count];
-        bool[] pauseStarted = new bool[count];
+        bool[] pauseStarted = new bool[count], pauseActive = new bool[count];
+        var pausePromptShown = false;
         long[] printed = new long[count], startedAt = new long[count];
         string?[] readErrors = new string?[count];
         ProcessIdentity?[] identities = new ProcessIdentity?[count];
@@ -80,6 +81,16 @@ internal static class ParallelProbeRunner
                     break;
                 }
                 for (var i = 0; i < count; i++) Poll(i);
+                if (plan.Background && !pausePromptShown && pauseStarted.All(x => x) && pauseActive.Any(x => x))
+                {
+                    var waiting = Enumerable.Range(0, count).Where(i => pauseActive[i] && !terminal[i]).Select(i => i + 1).ToArray();
+                    if (waiting.Length > 0)
+                    {
+                        log.Write("backgroundPausePrompt", "background", new { waitingSessions = waiting });
+                        output.WriteLine($"Первые модели всех трёх сеансов сохранены. Сейчас в паузе: {string.Join(", ", waiting)}. Нажмите Win+D, подождите 11 минут и вернитесь к окнам. Не закрывайте их.");
+                        pausePromptShown = true;
+                    }
+                }
                 var next = Array.FindIndex(attempted, a => !a);
                 if (next > 0 && (processes[next - 1] == null || ParallelProbePlan.MayStartSecond(ticks() - startedAt[next - 1], ready[next - 1], terminal[next - 1] || processes[next - 1]!.HasExited, readinessSeconds)))
                 {
@@ -158,8 +169,9 @@ internal static class ParallelProbeRunner
                     if (e.Type == "backgroundWaitStarted")
                     {
                         pauseStarted[i] = true;
-                        if (pauseStarted.All(x => x)) output.WriteLine("Все три сеанса в фоновой паузе. Нажмите Win+D, подождите 11 минут и вернитесь к окнам. Не закрывайте их.");
+                        pauseActive[i] = true;
                     }
+                    if (e.Type == "backgroundWaitCompleted") pauseActive[i] = false;
                     printed[i] = e.Sequence;
                 }
                 readErrors[i] = null;

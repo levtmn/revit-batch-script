@@ -121,6 +121,36 @@ internal static class BackgroundProbeTests
                 () => { ticks += 1000; stop.Cancel(); return Task.CompletedTask; });
             Check(!r.Passed && count == 1 && !File.Exists(FileOf(dir, "session-2.pid.json")) && File.ReadAllText(ReportExporter.Export(dir)).Contains("parallelMonitoringStopped"));
         });
+        yield return AsyncCase("Late first pause names only its active slot after peer queues have finished", async dir =>
+        {
+            var p = Setup(dir, background: true); long ticks = 0; var output = new StringWriter();
+            string? all = null; SessionResult? result = null; var began = false; var completed = false;
+            var file = FileOf(dir, "session-1.events.jsonl"); var resultFile = FileOf(dir, "session-1.result.json");
+            var r = await ParallelProbeRunner.Run(p, Manifests(p), "synthetic.exe", 180, Monitor(p), output, default,
+                (m, _) =>
+                {
+                    Seed(p, m.SessionIndex); AddPause(p, m.SessionIndex);
+                    if (m.SessionIndex == 1)
+                    {
+                        all = File.ReadAllText(file); result = Contract.ReadJson<SessionResult>(resultFile); File.Delete(resultFile);
+                        Write(file, EventReader.Read(file).Events.TakeWhile(e => e.Type != "backgroundWaitStarted"));
+                    }
+                    return new FakeProcess(m.SessionIndex, false);
+                }, () => ticks, () =>
+                {
+                    ticks += 1000;
+                    if (ticks == 7000)
+                    {
+                        var rows = all!.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonSerializer.Deserialize<DiagnosticEvent>(l, Contract.Json)!).ToList();
+                        Write(file, rows.Take(rows.FindIndex(e => e.Type == "backgroundWaitStarted") + 1)); began = true;
+                    }
+                    if (ticks == 8000) { File.WriteAllText(file, all); Contract.WriteJson(resultFile, result!); completed = true; }
+                    Check(ticks <= 10000); return Task.CompletedTask;
+                });
+            var prompt = ParallelProbeReview.Events(dir, p.RunId, "parallel-monitor").Single(e => e.Type == "backgroundPausePrompt");
+            Check(began && completed && r.Sessions.All(s => s.Passed) && prompt.Data.GetProperty("waitingSessions").Deserialize<int[]>(Contract.Json)!.SequenceEqual(new[] { 1 }));
+            Check(output.ToString().Contains("Сейчас в паузе: 1.") && !output.ToString().Contains("Все три сеанса в фоновой паузе"));
+        });
         yield return AsyncCase("A failed timer wake releases monitoring without killing Revit or blocking other queues", async dir =>
         {
             var p = Setup(dir, background: true); long ticks = 0; var children = new List<FakeProcess>();
