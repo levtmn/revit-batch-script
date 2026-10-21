@@ -79,6 +79,13 @@ internal static class BatchLocalTests
             Check(BatchLocal.CheckRuntime(p,1,1,"02").EndsWith("x_02.rvt"));
             Throws(()=>BatchLocal.CheckRuntime(p,2,1,"02"));Check(BatchLocal.CheckRuntime(p,2,2,"02").EndsWith("y_02.rvt"));
         });
+        yield return Case("Changed Revit user cannot reserve a path different from the frozen queue filename", dir=>
+        {
+            var p=Setup(dir,"RSN://a/x.rvt");var model=BatchLocal.Models(p,1,"First")[0];
+            Throws(()=>BatchLocal.ReserveOutput(p,1,1,"Second",model.OutputFileName));
+            Check(!Directory.Exists(Path.Combine(p.RunDirectory,"_logs","output-claims")));
+            BatchLocal.ReserveOutput(p,1,1,"First",model.OutputFileName);
+        });
         yield return ("Output reservations are atomic and preserve existing RVT and backup targets",()=>InDirectory(async dir=>
         {
             var p=Setup(dir,"RSN://a/x.rvt");

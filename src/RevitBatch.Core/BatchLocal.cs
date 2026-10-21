@@ -52,9 +52,11 @@ public static class BatchLocal
         return paths.ResultPath;
     }
 
-    public static object ReserveOutput(ParallelProbePlan plan, int index, int modelIndex, string? revitUser)
+    public static object ReserveOutput(ParallelProbePlan plan, int index, int modelIndex, string? revitUser, string? expectedFileName = null)
     {
         var path = CheckRuntime(plan, index, modelIndex, revitUser);
+        if (expectedFileName != null && !string.Equals(Path.GetFileName(path), expectedFileName, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Имя пользователя Revit изменилось во время очереди; модель пропускается.");
         var claims = Path.Combine(plan.RunDirectory, "_logs", "output-claims"); Directory.CreateDirectory(claims);
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFileName(path).ToUpperInvariant())));
         var claim = new { plan.RunId, sessionIndex = index, modelIndex, outputPath = path, revitUser };

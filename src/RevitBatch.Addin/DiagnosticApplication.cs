@@ -218,7 +218,7 @@ public sealed class DiagnosticApplication : IExternalApplication
                     if (manifest.Operation == BatchLocal.Operation)
                     {
                         stage = "outputPlanning";
-                        log.Write("batchOutputReserved", "output", BatchLocal.ReserveOutput(ParallelProbePlan.Load(manifest.RunDirectory), manifest.SessionIndex, model.Index, app.Username));
+                        log.Write("batchOutputReserved", "output", BatchLocal.ReserveOutput(ParallelProbePlan.Load(manifest.RunDirectory), manifest.SessionIndex, model.Index, app.Username, model.OutputFileName));
                     }
                     return RunProbe(ui, model.SourcePath, model.OutputFileName);
                 });
