@@ -31,6 +31,15 @@ public sealed class ProbeQueue
         }).ToArray();
     }
 
+    public ProbeQueue(ProbeQueueModel[] plannedModels)
+    {
+        if (plannedModels == null || plannedModels.Length == 0 || plannedModels.Where((m, i) => m.Index != i + 1 ||
+                string.IsNullOrWhiteSpace(m.OutputFileName) || m.OutputFileName.IndexOfAny(['/', '\\']) >= 0).Any() ||
+            plannedModels.Select(m => RsnPath.Parse(m.SourcePath).Normalized).Distinct(StringComparer.OrdinalIgnoreCase).Count() != plannedModels.Length)
+            throw new InvalidDataException("Неверный план очереди из списка.");
+        models = plannedModels.ToArray();
+    }
+
     public static void ValidateSources(string[] sources)
     {
         if (sources is null || sources.Length != 2 || sources.Any(string.IsNullOrWhiteSpace)) throw new InvalidDataException("Последовательный Probe требует ровно две тестовые модели.");

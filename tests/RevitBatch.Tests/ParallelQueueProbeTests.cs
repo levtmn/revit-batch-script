@@ -225,15 +225,16 @@ internal static class ParallelQueueProbeTests
         if(!claimNew)Contract.WriteJson(FileOf(p.RunDirectory,prefix+".pid.json"),identity);
         if(claimNew)SessionClaim.Write(m,pid,start);else Contract.WriteJson(FileOf(p.RunDirectory,prefix+".claim.json"),new SessionClaim(p.RunId,slot,p.BuildId,pid,start));
         var journal=Path.Combine(p.RunDirectory,"journal-queue-"+slot+".txt");File.WriteAllText(journal,"SYNTHETIC QUEUE JOURNAL "+slot);
-        var models=new ProbeQueue(p.Sources(slot),"Ewg").Models.ToArray();var rows=new List<ProbeModelResult>();var events=new List<DiagnosticEvent>();
+        var models=p.Batch != null ? BatchLocal.Models(p,slot,"Ewg") : new ProbeQueue(p.Sources(slot),"Ewg").Models.ToArray();var rows=new List<ProbeModelResult>();var events=new List<DiagnosticEvent>();
         void E(string type,string stage,object data)=>events.Add(new(1,p.BuildId,p.RunId,slot,prefix,pid,events.Count+1,DateTimeOffset.UtcNow,events.Count,type,stage,Data(data)));
         E("bootstrapValidated","bootstrap",new{pid,fileVersion=Contract.RevitVersion,synthetic=true});E("externalEventRaised","scheduler",new{result="Accepted"});E("ready","ExternalEvent.Execute",new{pid,buildId=p.BuildId,journalPath=journal,username="Ewg"});
         E("parallelQueueStarted","queue",new{documentsBefore=0,sequenceSources=p.Sources(slot)});E("sequencePlanned","queue",new{models,revitUser="Ewg",automaticDialogActions=false});
         foreach(var model in models)
         {
-            if(model.Index==2)E("externalEventRaised","scheduler",new{result="Accepted"});
+            if(model.Index>1)E("externalEventRaised","scheduler",new{result="Accepted"});
             var begin=DateTimeOffset.UtcNow;var path=Path.Combine(p.RunDirectory,model.OutputFileName);
             E("sequenceModelStarting","queue",new{modelIndex=model.Index,sourcePath=model.SourcePath,model.OutputFileName});
+            if(p.Batch != null) E("batchOutputReserved","output",BatchLocal.ReserveOutput(p,slot,model.Index,"Ewg"));
             E("options","open",new{modelIndex=model.Index,sourcePath=model.SourcePath,outputPath=path,revitUser="Ewg",mode="local",audit=false,openAllWorksets=false,automaticDialogActions=false});
             foreach(var api in new[]{"CreateNewLocal","OpenAndActivateDocument","Save"}){E("apiStarting",api,new{modelIndex=model.Index,outputPath=path});E("apiReturned",api,new{modelIndex=model.Index,outputPath=path,elapsedMs=1});}
             E("documentSnapshot","afterSave",new{modelIndex=model.Index,pathName=path,centralPath=model.SourcePath,isWorkshared=true,isDetached=false,isModified=false,isReadOnly=false,worksets=new[]{new{isOpen=false}}});
@@ -242,7 +243,7 @@ internal static class ParallelQueueProbeTests
         }
         Contract.WriteJson(FileOf(p.RunDirectory,prefix+".sequence-progress.json"),new ParallelQueueCheckpoint(p.RunId,slot,models,rows.ToArray(),true,true));
         var docs=models.Select(model=>new ProbeOpenDocument(model.OutputFileName[..^4],Path.Combine(p.RunDirectory,model.OutputFileName),false,false,false,true,model.SourcePath,false)).ToArray();
-        E("sequenceDocumentsChecked","verification",new{documents=docs,missingSuccessfulModels=Array.Empty<int>()});E("parallelQueueDocumentsChecked","verification",new{mainDocuments=2,linkedDocuments=0});E("sequenceCompleted","finished",new{results=rows,missingSuccessfulModels=Array.Empty<int>(),outcome="sequenceVerified"});
+        E("sequenceDocumentsChecked","verification",new{documents=docs,missingSuccessfulModels=Array.Empty<int>()});E("parallelQueueDocumentsChecked","verification",new{mainDocuments=models.Length,linkedDocuments=0});E("sequenceCompleted","finished",new{results=rows,missingSuccessfulModels=Array.Empty<int>(),outcome="sequenceVerified"});
         Write(p.RunDirectory,slot,events);Contract.WriteJson(FileOf(p.RunDirectory,prefix+".result.json"),new SessionResult(p.RunId,slot,"sequenceVerified",null,null,DateTimeOffset.UtcNow));
     }
     private static void Observe(ParallelProbePlan p)

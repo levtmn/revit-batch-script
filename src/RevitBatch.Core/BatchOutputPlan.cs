@@ -36,7 +36,7 @@ public static class BatchOutputPlanner
 {
     public static BatchOutputPlan Create(BatchListDocument document, string outputRoot, DateTimeOffset startedLocal,
         string mode, bool audit, bool allWorksets, string windowsUser, int maxResultPathLength = 250,
-        int sessionWarningThreshold = 4, Func<string, bool>? occupied = null)
+        int sessionWarningThreshold = 4, Func<string, bool>? occupied = null, string? selectedDirectory = null)
     {
         if (!document.Accepted) throw new InvalidDataException("Для расчёта нужен принятый список без ошибок.");
         if (mode is not ("local" or "detach")) throw new InvalidDataException("Неизвестный режим расчёта.");
@@ -44,8 +44,16 @@ public static class BatchOutputPlanner
         if (string.IsNullOrWhiteSpace(outputRoot)) throw new InvalidDataException("Не указана папка результатов.");
         occupied ??= p => Directory.Exists(p) || File.Exists(p);
         var folderBase = "Revit_Batch_" + startedLocal.ToString("yyyy.MM.dd.HH.mm.ss", CultureInfo.InvariantCulture);
-        var directory = Join(outputRoot, folderBase);
-        for (var suffix = 2; occupied(directory); suffix++) directory = Join(outputRoot, folderBase + "_" + suffix.ToString("D2", CultureInfo.InvariantCulture));
+        var directory = selectedDirectory ?? Join(outputRoot, folderBase);
+        if (selectedDirectory == null)
+            for (var suffix = 2; occupied(directory); suffix++) directory = Join(outputRoot, folderBase + "_" + suffix.ToString("D2", CultureInfo.InvariantCulture));
+        else if (directory != Join(outputRoot, folderBase))
+        {
+            var prefix = Join(outputRoot, folderBase) + "_";
+            if (!directory.StartsWith(prefix, StringComparison.Ordinal) || !int.TryParse(directory[prefix.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var ordinal) ||
+                ordinal < 2 || directory[prefix.Length..] != ordinal.ToString("D2", CultureInfo.InvariantCulture))
+                throw new InvalidDataException("Папка задания не соответствует корню и времени запуска.");
+        }
         HashSet<string> displayed = new(StringComparer.OrdinalIgnoreCase), estimated = new(StringComparer.OrdinalIgnoreCase);
         List<OutputPlanIssue> issues = [];
         var groups = document.Groups.Select(group => new OutputPlanGroup(group.SessionIndex, group.Models.Select(model =>
@@ -90,7 +98,7 @@ public static class BatchOutputPlanner
     private static string Join(string root, string name) => root.TrimEnd('/', '\\') +
         (root.StartsWith('/') ? "/" : "\\") + name;
 
-    public static string Summary(BatchOutputPlan plan, string availabilitySummary)
+    public static string Summary(BatchOutputPlan plan, string availabilitySummary, bool forExecution = false)
     {
         if (!plan.Valid) throw new InvalidDataException("Сводка требует план без ошибок путей.");
         var text = new StringBuilder();
@@ -98,7 +106,8 @@ public static class BatchOutputPlanner
         text.AppendLine($"Режим: {(plan.Mode == "local" ? "Создать новый локальный" : "Отсоединить от файла хранилища")}; проверка моделей (Audit): {(plan.Audit ? "Да" : "Нет")}; рабочие наборы: {(plan.OpenAllWorksets ? "Все" : "Редактируемые")}");
         text.AppendLine(availabilitySummary);
         text.AppendLine("Папка результатов (предварительно; не создана): " + plan.RunDirectory);
-        text.AppendLine($"Предусмотрено сеансов Revit: {plan.Groups.Length}; моделей: {plan.ModelCount}. В этом режиме сеансы не запускаются.");
+        if (forExecution) text.AppendLine($"Будет запущено сеансов Revit: {plan.Groups.Length}; моделей: {plan.ModelCount}.");
+        else text.AppendLine($"Предусмотрено сеансов Revit: {plan.Groups.Length}; моделей: {plan.ModelCount}. В этом режиме сеансы не запускаются.");
         foreach (var group in plan.Groups)
         {
             text.AppendLine($"Сеанс {group.SessionIndex} (моделей: {group.Models.Length}):");
@@ -108,7 +117,8 @@ public static class BatchOutputPlanner
         if (plan.Mode == "local") text.AppendLine("Оценка длины использует имя пользователя Windows: " + plan.WindowsUser + ". Фактическое имя пользователя Revit станет известно после запуска.");
         if (plan.Groups.Length > plan.SessionWarningThreshold)
             text.AppendLine($"Внимание: одновременно будет запущено сеансов Revit: {plan.Groups.Length} (рекомендуется не более {plan.SessionWarningThreshold}). Каждый сеанс держит открытыми все свои модели; возможна нехватка оперативной памяти и замедление работы компьютера.");
-        text.AppendLine("Это предварительный расчёт. Revit не запускался; папка результатов не создавалась, обработка моделей не выполнялась.");
+        if (forExecution) text.AppendLine("После подтверждения будут созданы папка результатов и новые сеансы Revit. Все диалоги обрабатываются вручную.");
+        else text.AppendLine("Это предварительный расчёт. Revit не запускался; папка результатов не создавалась, обработка моделей не выполнялась.");
         return text.ToString();
     }
 }

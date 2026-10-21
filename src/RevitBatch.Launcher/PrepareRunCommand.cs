@@ -4,6 +4,9 @@ using RevitBatch.Core;
 namespace RevitBatch.Launcher;
 
 // Integrated preparation only. No process factory, manifest token or result-folder creator belongs here.
+internal sealed record PreparationLaunch(string RunId, string Directory, BatchListDocument Document, BatchOutputPlan Plan,
+    ListServerCheckResult Check, Settings Settings, CancellationToken Stop);
+
 internal static class PrepareRunCommand
 {
     internal sealed record RevitEnvironment(bool Windows, string? Path, string? Version)
@@ -15,7 +18,7 @@ internal static class PrepareRunCommand
         string? defaultFile = null, string? settingsPath = null, string? profileDirectory = null,
         DateTimeOffset? startedLocal = null, Func<Settings, RevitEnvironment>? inspect = null,
         Func<BatchListDocument, Settings, EventWriter, CancellationToken, Task<ListServerCheckResult>>? check = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, Func<PreparationLaunch, Task<int>>? execute = null, Action<Settings>? additionalGuard = null)
     {
         var started = startedLocal ?? DateTimeOffset.Now;
         var id = Guid.NewGuid().ToString("N");
@@ -24,15 +27,15 @@ internal static class PrepareRunCommand
         Directory.CreateDirectory(logs);
         var log = new EventWriter(logs, id, "run-preparation");
         Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId = id, buildId = Contract.BuildId,
-            operation = "prepare-run", diagnosticOnly = true, revitStarted = false, startedLocal = started });
+            operation = execute == null ? "prepare-run" : BatchLocal.Operation, diagnosticOnly = true, revitStarted = false, startedLocal = started });
         var buildInfo = Path.Combine(AppContext.BaseDirectory, "build-info.json");
         if (File.Exists(buildInfo)) File.Copy(buildInfo, Path.Combine(logs, "build-info.json"));
-        log.Write("launcherStarting", "preparation", new { command = "--prepare-run", bootLogPath = Environment.GetEnvironmentVariable("REVIT_BATCH_BOOT_LOG") });
+        log.Write("launcherStarting", "preparation", new { command = execute == null ? "--prepare-run" : "--batch-local", bootLogPath = Environment.GetEnvironmentVariable("REVIT_BATCH_BOOT_LOG") });
         log.Write("runPreparationStarting", "preparation");
-        output.WriteLine("Подготовка задания: список, REST, настройки открытия и пути результатов. Revit не запускается.");
+        output.WriteLine(execute == null ? "Подготовка задания: список, REST, настройки открытия и пути результатов. Revit не запускается." : "Запуск по списку: новые локальные копии; Audit: Нет; рабочие наборы: Редактируемые. Все диалоги ручные. Модели остаются открытыми.");
         output.WriteLine("Папка диагностического задания: " + directory);
         settingsPath ??= Path.Combine(AppContext.BaseDirectory, "settings.json");
-        var example = defaultFile ?? Path.Combine(AppContext.BaseDirectory, "examples", "Revit_Batch_prepare-run.txt");
+        var example = defaultFile ?? Path.Combine(AppContext.BaseDirectory, "examples", execute == null ? "Revit_Batch_prepare-run.txt" : "Revit_Batch_run-local.txt");
         inspect ??= settings =>
         {
             var exe = EnvironmentProbe.FindRevit(settings);
@@ -91,17 +94,17 @@ internal static class PrepareRunCommand
                     // Retry always rereads settings; failed reads must never silently reuse the old endpoint.
                     Settings? restSettings = null;
                     string? settingsError = null;
-                    try
+                    try { restSettings = Contract.ReadJson<Settings>(settingsPath); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+                    { settingsError = "Не удалось прочитать настройки " + settingsPath + ": " + ex.Message; }
+                    if (restSettings != null)
                     {
-                        restSettings = Contract.ReadJson<Settings>(settingsPath);
-                        Guard(restSettings);
+                        Guard(restSettings); // Build/install failures cannot become a bypassable REST failure.
                         settings = restSettings;
                         if (restSettings.ServerHosts == null || restSettings.RestEndpointTemplate == null || restSettings.RestEndpointTemplates == null ||
                             restSettings.RestCredentialHosts == null || restSettings.RestEndpointTemplates.Values.Any(v => v == null))
-                            throw new InvalidDataException("Параметры REST не могут иметь значение null.");
+                        { restSettings = null; settingsError = "Параметры REST не могут иметь значение null."; }
                     }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-                    { restSettings = null; settingsError = "Не удалось прочитать настройки " + settingsPath + ": " + ex.Message; }
                     log.Write("runPreparationSettingsRead", "REST", new { settingsPath, settings = SafeSettings(restSettings), error = settingsError });
                     output.WriteLine("Проверка наличия моделей на Revit Server…");
                     var result = restSettings == null
@@ -136,9 +139,9 @@ internal static class PrepareRunCommand
             }
             File.WriteAllBytes(Path.Combine(logs, "list.txt"), document.OriginalBytes!);
             BatchOutputPlanner.ValidateLimits(settings.MaxResultPathLength, settings.SessionWarningThreshold);
-            var mode = Choice("Выберите вариант открытия файлов:\n[1] - Создать новый локальный\n[2] - Отсоединить от файла хранилища", "1", "2") == "1" ? "local" : "detach";
-            var audit = Choice("Выполнить проверку моделей?\n[1] - Нет\n[2] - Да", "1", "2") == "2";
-            var all = Choice("Выберите способ открытия рабочих наборов:\n[1] - Редактируемые\n[2] - Все", "1", "2") == "2";
+            var mode = execute != null ? "local" : Choice("Выберите вариант открытия файлов:\n[1] - Создать новый локальный\n[2] - Отсоединить от файла хранилища", "1", "2") == "1" ? "local" : "detach";
+            var audit = execute == null && Choice("Выполнить проверку моделей?\n[1] - Нет\n[2] - Да", "1", "2") == "2";
+            var all = execute == null && Choice("Выберите способ открытия рабочих наборов:\n[1] - Редактируемые\n[2] - Все", "1", "2") == "2";
             log.Write("runPreparationOptions", "preparation", new { mode, audit, openAllWorksets = all });
             OutputFolderPrompt.Read(reader, output, log, profileDirectory, root =>
             {
@@ -152,16 +155,22 @@ internal static class PrepareRunCommand
                 return "Пути результатов не приняты:\n" + string.Join('\n', candidate.Issues.Select(e =>
                     $"  строка {e.LineNumber}: {e.SourcePath} — {e.Reason}: {e.Length}, допустимо {e.Limit}."));
             }, "Укажите путь для сохранения файлов:");
-            var summary = BatchOutputPlanner.Summary(plan!, acceptedCheck.AcceptedSummary());
+            var summary = BatchOutputPlanner.Summary(plan!, acceptedCheck.AcceptedSummary(), execute != null);
             File.WriteAllText(Path.Combine(logs, "plan-summary.txt"), summary);
             outcome = "awaitingConfirmation";
             Persist();
             output.WriteLine(summary);
-            output.WriteLine("Подтверждение ниже сохраняет только диагностический план. Папка результатов и сеансы Revit этим действием не создаются.");
-            var confirm = Choice("Сохранить подготовленный план?\n[1] - Да\n[2] - Нет", "1", "2");
+            if (execute == null) output.WriteLine("Подтверждение ниже сохраняет только диагностический план. Папка результатов и сеансы Revit этим действием не создаются.");
+            var confirm = Choice(execute == null ? "Сохранить подготовленный план?\n[1] - Да\n[2] - Нет" : "Начать обработку?\n[1] - Да\n[2] - Нет", "1", "2");
             log.Write("runPreparationConfirmation", "preparation", new { choice = confirm });
-            if (confirm == "2") throw new OperationCanceledException("Сохранение подготовленного плана отменено пользователем.");
+            if (confirm == "2") throw new OperationCanceledException(execute == null ? "Сохранение подготовленного плана отменено пользователем." : "Запуск отменён до создания папки результатов.");
             stop.Token.ThrowIfCancellationRequested();
+            if (execute != null)
+            {
+                outcome = "launchConfirmed"; Persist();
+                log.Write("batchLaunchConfirmed", "preparation", new { document.Sha256 });
+                return await execute(new(id, directory, document, plan!, acceptedCheck, settings, stop.Token));
+            }
             Contract.WriteJson(Path.Combine(logs, "prepared-plan.json"), new { schemaVersion = 1, runId = id,
                 buildId = Contract.BuildId, diagnosticOnly = true, executable = false, confirmedUtc = DateTimeOffset.UtcNow,
                 plan, availabilitySummary = acceptedCheck.AcceptedSummary(), serverCheck = acceptedCheck });
@@ -195,6 +204,7 @@ internal static class PrepareRunCommand
             log.Write("runPreparationEnvironmentChecked", "environment", found);
             if (!found.Valid) throw new InvalidOperationException($"Требуется Revit 2025.1 (сборка 25.1.0.44); найдено: {found.Version ?? "не установлен"}." +
                 (found.Windows ? "" : " Подготовка задания выполняется на Windows."));
+            additionalGuard?.Invoke(settings);
         }
         string Choice(string prompt, params string[] choices)
         {

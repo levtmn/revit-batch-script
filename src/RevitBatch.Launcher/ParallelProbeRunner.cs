@@ -51,7 +51,14 @@ internal static class ParallelProbeRunner
         var count = plan.SessionCount;
         if (readinessSeconds < 1 || manifests.Length != count || manifests.Select(m => m.Token).Distinct().Count() != count)
             throw new InvalidDataException("Неверные параметры запуска параллельных сеансов.");
-        foreach (var m in manifests) m.Validate(m.Token, Contract.BuildId, Path.Combine(m.LogsDirectory, m.SessionName + ".manifest.json"));
+        foreach (var m in manifests)
+        {
+            var path = Path.Combine(m.LogsDirectory, m.SessionName + ".manifest.json");
+            m.Validate(m.Token, Contract.BuildId, path);
+            var stored = Contract.ReadJson<SessionManifest>(path);
+            if (System.Text.Json.JsonSerializer.Serialize(m, Contract.Json) != System.Text.Json.JsonSerializer.Serialize(stored, Contract.Json))
+                throw new InvalidDataException("Манифест на диске отличается от подтверждённого задания.");
+        }
         if (!manifests.Select(m => m.SessionIndex).SequenceEqual(Enumerable.Range(1, count))) throw new InvalidDataException("Неверный порядок сеансов.");
         ticks ??= () => Environment.TickCount64;
         pause ??= () => Task.Delay(250);
@@ -71,12 +78,16 @@ internal static class ParallelProbeRunner
         var logs = Path.Combine(plan.RunDirectory, "_logs");
         try
         {
-            if (!stop.IsCancellationRequested) Start(0);
+            if (!stop.IsCancellationRequested) { Start(0); if (plan.Batch != null && count == 1) Observe("allStarted"); }
             while (true)
             {
                 if (stop.IsCancellationRequested)
                 {
                     log.Write("parallelMonitoringStopped", "monitor", new { reason = "Launcher закрывается; ранее запущенные Revit продолжают работу", attempted });
+                    if (plan.Batch != null)
+                        for (var i = 0; i < count; i++)
+                            if (!attempted[i]) Contract.WriteJson(Path.Combine(logs, manifests[i].SessionName + ".launch-failure.json"), new {
+                                plan.RunId, sessionIndex = i + 1, reason = "сеанс не запущен: окно Launcher закрыто", sources = plan.Sources(i + 1) });
                     output.WriteLine("Наблюдение остановлено. Ранее запущенные Revit продолжают работу; новые сеансы не запускаются.");
                     break;
                 }
@@ -99,7 +110,7 @@ internal static class ParallelProbeRunner
                         log.Write("parallelReadinessReleased", "startup", new { sessionIndex = next, nextSessionIndex = next + 1, readinessSeconds, firstExited = processes[next - 1]!.HasExited });
                         output.WriteLine($"[Сеанс {next}] Ожидание готовности завершено для запуска сеанса {next + 1}. Работающий Revit не останавливается.");
                     }
-                    if (!stop.IsCancellationRequested) { Start(next); Observe(next == 1 ? "secondStarted" : "thirdStarted"); }
+                    if (!stop.IsCancellationRequested) { Start(next); Observe(plan.Batch != null ? next == count - 1 ? "allStarted" : "sessionStarted" : next == 1 ? "secondStarted" : "thirdStarted"); }
                 }
                 var complete = attempted.All(x => x) && terminal.All(x => x);
                 if (plan.Background && (lastResource == long.MinValue || ticks() - lastResource >= BackgroundProbe.ResourceSeconds * 1000 || complete)) SampleResources();
@@ -156,8 +167,18 @@ internal static class ParallelProbeRunner
                     }
                     if (plan.Background && e.Type == "backgroundWakeFailed") terminal[i] = true;
                     if (e.Sequence <= printed[i]) continue;
-                    var model = plan.Queued && e.Data.TryGetProperty("modelIndex", out var mi) && mi.ValueKind == System.Text.Json.JsonValueKind.Number ? $" {mi.GetInt32()}/2" : "";
-                    var status = e.Type switch
+                    var model = plan.Queued && e.Data.TryGetProperty("modelIndex", out var mi) && mi.ValueKind == System.Text.Json.JsonValueKind.Number
+                        ? $" {mi.GetInt32()}/{plan.Sources(i + 1).Length}" + (plan.Batch != null ? " " + RsnPath.Parse(plan.Sources(i + 1)[mi.GetInt32() - 1]).FileName + " —" : "") : "";
+                    var status = plan.Batch != null ? e.Type switch
+                    {
+                        "sequenceModelStarting" => "Открывается",
+                        "apiStarting" when e.Stage == "Save" => "Сохраняется",
+                        "sequenceModelFinished" => e.Data.GetProperty("result").GetProperty("outcome").GetString() == "savedVerified" ? "Готово" : "Пропускается: " + e.Data.GetProperty("result").GetProperty("error").GetString(),
+                        "awaitingUser" => "Ожидает ответа пользователя",
+                        "ready" => "Готов к работе",
+                        "sequenceCompleted" => "Завершён",
+                        _ => null
+                    } : e.Type switch
                     {
                         "awaitingUser" => "Ожидает ответа пользователя",
                         "backgroundWaitStarted" => "Первая модель сохранена. Фоновая пауза десять минут.",
@@ -165,7 +186,7 @@ internal static class ParallelProbeRunner
                         "backgroundWaitCompleted" => "Фоновая пауза завершена; далее вторая модель.",
                         _ => e.Type
                     };
-                    output.WriteLine($"[Сеанс {i + 1}]{model} {e.Stage}: {status}");
+                    if (status != null) output.WriteLine($"[Сеанс {i + 1}]{model} {(plan.Batch == null ? e.Stage + ": " : "")}{status}");
                     if (e.Type == "backgroundWaitStarted")
                     {
                         pauseStarted[i] = true;
@@ -195,7 +216,7 @@ internal static class ParallelProbeRunner
         {
             var alive = processes.All(p => p != null && !p.HasExited);
             var pids = processes.Where(p => p != null).Select(p => p!.Id).ToArray();
-            if (count == 3) log.Write("parallelProcessesObserved", "monitor", new { phase, allAlive = alive, sessionCount = count, pids });
+            if (plan.Batch != null || count == 3) log.Write("parallelProcessesObserved", "monitor", new { phase, allAlive = alive, sessionCount = count, pids });
             else log.Write("parallelProcessesObserved", "monitor", new { phase, bothAlive = alive, pids });
         }
         void SampleResources()

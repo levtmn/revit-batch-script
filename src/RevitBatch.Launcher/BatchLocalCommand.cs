@@ -1,0 +1,67 @@
+using RevitBatch.Core;
+
+namespace RevitBatch.Launcher;
+
+internal static class BatchLocalCommand
+{
+    public static Task<int> Run(string? supplied, TextReader input, TextWriter output, DateTimeOffset started) =>
+        PrepareRunCommand.Run(supplied, input, output, startedLocal: started, execute: context => Launch(context, output), additionalGuard: settings =>
+        {
+            Installer.RequireCurrentBuild();
+            if (settings.ReadinessWarningSeconds < 1) throw new InvalidDataException("readinessWarningSeconds должен быть положительным числом.");
+        });
+
+    internal static async Task<int> Launch(PreparationLaunch context, TextWriter output,
+        Func<ParallelProbePlan, SessionManifest[], EventWriter, Task<ParallelProbeReview>>? run = null)
+    {
+        var directory = context.Directory;
+        var log = new EventWriter(Path.Combine(directory, "_logs"), context.RunId, "batch-launcher");
+        try
+        {
+            context.Stop.ThrowIfCancellationRequested();
+            if (run == null)
+            {
+                Installer.RequireCurrentBuild();
+                if (!EnvironmentProbe.IsTarget(EnvironmentProbe.FindRevit(context.Settings)))
+                    throw new InvalidOperationException("Сборка Revit изменилась после подготовки; запуск отменён.");
+            }
+            directory = ParallelRunDirectory.Create(context.Plan.OutputRoot, context.Plan.StartedLocal);
+            var logs = Path.Combine(directory, "_logs");
+            log = new EventWriter(logs, context.RunId, "batch-launcher");
+            Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId = context.RunId, buildId = Contract.BuildId,
+                operation = BatchLocal.Operation, runDirectory = directory, diagnosticOnly = true });
+            Contract.WriteJson(Path.Combine(context.Directory, "_logs", "run-location.json"), new RunLocation(context.RunId, directory));
+            foreach (var file in Directory.EnumerateFiles(Path.Combine(context.Directory, "_logs")))
+                if (Path.GetFileName(file) is not ("run-plan.json" or "run-location.json")) File.Copy(file, Path.Combine(logs, Path.GetFileName(file)));
+            if (run == null) log.Write("batchInstallationChecked", "environment", new { installedAddin = Installer.Inventory() });
+            var outputPlan = BatchOutputPlanner.Create(context.Document, context.Plan.OutputRoot, context.Plan.StartedLocal, "local", false, false,
+                context.Plan.WindowsUser, context.Plan.MaxResultPathLength, context.Plan.SessionWarningThreshold, selectedDirectory: directory);
+            Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId = context.RunId, buildId = Contract.BuildId,
+                operation = BatchLocal.Operation, runDirectory = directory, diagnosticOnly = true, outputPlan, serverCheck = context.Check });
+            log.Write("batchDirectoryReserved", "output", new { proposedDirectory = context.Plan.RunDirectory, actualDirectory = directory, outputPlan });
+            if (!outputPlan.Valid) throw new IOException("После выбора свободной папки пути стали слишком длинными. Сеансы не запущены; см. TXT.");
+            if (!VerificationTarget.SamePath(context.Plan.RunDirectory, directory)) output.WriteLine("Предварительная папка занята; выбрана свободная папка: " + directory);
+            var plan = BatchLocal.Create(context.RunId, outputPlan); plan.Validate();
+            var manifests = Enumerable.Range(1, plan.SessionCount).Select(plan.Manifest).ToArray();
+            // The full plan and every manifest exist before the first process is started.
+            Contract.WriteJson(Path.Combine(logs, "parallel-plan.json"), plan);
+            foreach (var manifest in manifests) Contract.WriteJson(Path.Combine(logs, manifest.SessionName + ".manifest.json"), manifest);
+            log.Write("batchPlanCommitted", "startup", new { groups = plan.SessionCount, models = outputPlan.ModelCount, plan.BuildId });
+            output.WriteLine("Папка задания: " + directory);
+            output.WriteLine("Закрытие Launcher оставляет запущенные Revit работающими; ещё не запущенные сеансы не запускаются.");
+            var monitor = new EventWriter(logs, context.RunId, "parallel-monitor");
+            var review = run != null ? await run(plan, manifests, monitor) : await ParallelProbeRunner.Run(plan, manifests,
+                EnvironmentProbe.FindRevit(context.Settings)!, context.Settings.ReadinessWarningSeconds, monitor, output, context.Stop);
+            foreach (var session in review.Sessions)
+                foreach (var model in session.Models)
+                    output.WriteLine($"[Сеанс {session.SessionIndex}] {model.Model.Index}/{plan.Sources(session.SessionIndex).Length} {model.Model.SourcePath} — {(model.Outcome == "savedVerified" ? "Готово: " + model.OutputPath : "Пропускается: " + model.Error)}");
+            output.WriteLine(review.Passed ? "Обработка списка завершена. Все результаты сохранены, модели остаются открытыми." : "Обработка списка подтверждена не полностью. Причины и результаты сеансов сохранены в TXT; запущенные Revit не закрываются.");
+            output.WriteLine("Отчёт: " + ReportExporter.Export(directory));
+            return review.Passed ? 0 : 1;
+        }
+        catch (OperationCanceledException ex) { log.Write("batchLaunchCancelled", "startup", new { reason = ex.Message }); output.WriteLine("Запуск отменён; ранее запущенные Revit продолжают работу."); }
+        catch (Exception ex) { log.Write("batchLaunchFailed", "startup", new { exception = ex.ToString() }); output.WriteLine("Ошибка запуска по списку: " + ex.Message); }
+        output.WriteLine("Отчёт: " + ReportExporter.Export(directory));
+        return 1;
+    }
+}

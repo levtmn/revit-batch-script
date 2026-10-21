@@ -66,10 +66,10 @@ public sealed record SessionManifest
     public void Validate(string token, string actualBuildId, string? manifestPath = null)
     {
         if (SchemaVersion != Contract.SchemaVersion || BuildId != actualBuildId) throw new InvalidDataException("Несовместимая версия задания или сборки.");
-        if (!Guid.TryParseExact(RunId, "N", out _) || (ParallelProbePlan.IsParallelOperation(Operation) ? SessionIndex < 1 || SessionIndex > (Operation is ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation ? 3 : 2) : SessionIndex != 1)) throw new InvalidDataException("Неверный идентификатор задания или сеанса.");
+        if (!Guid.TryParseExact(RunId, "N", out _) || (ParallelProbePlan.IsParallelOperation(Operation) ? SessionIndex < 1 || Operation != BatchLocal.Operation && SessionIndex > (Operation is ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation ? 3 : 2) : SessionIndex != 1)) throw new InvalidDataException("Неверный идентификатор задания или сеанса.");
         if (Token.Length != 64 || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(Token), Encoding.UTF8.GetBytes(token))) throw new InvalidDataException("Неверный токен задания.");
         if (Mode is not ("local" or "detach")) throw new InvalidDataException("Неизвестный режим.");
-        if (Operation is not ("probe" or "verify-detach" or "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or "probe-parallel" or "probe-parallel-queue" or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation)) throw new InvalidDataException("Неизвестная операция задания.");
+        if (Operation is not ("probe" or "verify-detach" or "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or "probe-parallel" or "probe-parallel-queue" or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation)) throw new InvalidDataException("Неизвестная операция задания.");
         if (Operation is "probe-save-failure" or "probe-saveas-failure" ? SaveFailureModelIndex != 1 : SaveFailureModelIndex != null)
             throw new InvalidDataException("Тестовый отказ сохранения первой модели разрешён только отдельной командой.");
         if (Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation)
@@ -77,6 +77,11 @@ public sealed record SessionManifest
             ProbeQueue.ValidateSources(SequenceSources);
             if (Mode != (Operation == "probe-saveas-failure" ? "detach" : "local") || Audit || OpenAllWorksets || SourcePath != SequenceSources[0])
                 throw new InvalidDataException("Режим, параметры или первый путь последовательного опыта не согласованы с его командой.");
+        }
+        else if (Operation == BatchLocal.Operation)
+        {
+            if (Mode != "local" || Audit || OpenAllWorksets || SequenceSources == null || SequenceSources.Length == 0 || SourcePath != SequenceSources[0])
+                throw new InvalidDataException("Неверные параметры локального задания из списка.");
         }
         else if (SequenceSources == null || SequenceSources.Length != 0) throw new InvalidDataException("Очередь передана другой операции задания.");
         if (Operation == "verify-detach")

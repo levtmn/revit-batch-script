@@ -532,6 +532,8 @@ Result: a user can walk through all prompts and gets a correct session plan. Inv
 
 ### Stage 4 — Multi-session launch and per-session queue
 
+Increment .19 connects fresh list/REST preparation to actual local/no-Audit/closed-workset execution, with final confirmation, atomic run directory/replanning, global frozen names/actual-user output claims, arbitrary queue/session lengths and indexed durable evidence. The first native field gate is a 1/3/2 test-only list, pending. Prepare-Run remains nonexecuting. Other variants/full UI/warning/closure/resource acceptance are not implied. See docs/list-local-execution.md.
+
 Implement the run plan, manifests, process launch with staggering and the readiness timeout, the «[Сеанс N] Revit запущен, PID <номер>» line, the add-in's self-validation and the Launcher's PID consistency log, monitoring of process exit, the behaviour when the Launcher is closed or Ctrl+C is pressed after confirmation, and the `ExternalEvent` queue (with the wake-up chosen in Stage 1) that uses the operations confirmed in Stage 1. Add the never-overwrite check and verification of the central path or independence where the API allows it.
 
 Result: every group is processed strictly sequentially in its own process. Sessions run in parallel. Other Revit processes receive nothing. All successfully processed documents stay open, and a save error shows «Пропускается» and continues with the next model.
