@@ -1,6 +1,6 @@
 # Diagnostic .20 selectable list execution handoff (22 October 2026)
 
-Scope: docs/list-options-execution.md; requirements remain ТЗ v1.3. The prior .19 native 1/3/2 happy path passes by e2a19203. This increment wires mode/Audit/workset choices to actual execution and mode-aware review; native .20 results are pending.
+Scope: docs/list-options-execution.md; requirements remain ТЗ v1.3. The prior .19 native 1/3/2 happy path passes by e2a19203. This increment wires mode/Audit/workset choices to actual execution and mode-aware review; the selected native .20 detach/Audit/all-open recipe now passes by 8844ae7c; other combinations/acceptance remain open. See field-test-2026-10-22-options22.md. Published binaries/ZIP are unchanged.
 
 - Executable commit: `635d7f56ae8c2c86d5cc2e41e37c4749a73deddd`.
 - BuildId: `0.1.0+635d7f56ae8c.635d7f56ae8c2c86d5cc2e41e37c4749a73deddd`.
@@ -17,3 +17,5 @@ Owner handoff: ПРОВЕРКА режимов списка.txt. One add-in inst
 No warning automation, synchronization with the original RSN, foreign-window control, process termination/restart or resumable prepared-plan is added. Full native choice matrix, stored UI defaults/content, loaded links, path/naming races, Windows closure/unsaved/fault/load acceptance, .17 slot-1 minimized observation and full П01–П19 remain open.
 
 Ignored evidence: artifacts/diagnostic20-build.log, diagnostic20-options-tests.log, diagnostic20-options-api-build.log, diagnostic20-handoff/package-validation.json and diagnostic20-cli-smoke/validation.json. The clean managed build worktree is archived after copy-out and validation.
+
+Field update, 8844ae7c: both independent-central saves, open/ownerless/noneditable worksets after release, two audit phases, one ordinary loaded link and retained final documents pass. All 68 events, six API pairs, installed hashes and full journal hash agree. No new ZIP/rebuild/reinstall/repeat is indicated; no source or test/API rerun accompanies this evidence-only review.

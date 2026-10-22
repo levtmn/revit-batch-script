@@ -2,6 +2,8 @@
 
 After native .19/e2a19203 passes, Run-List.cmd / --batch [list path] / menu 19 connects the existing mode/Audit/workset prompts to actual list execution. Run-List-Local.cmd/menu 18 retains local/no-Audit/closed worksets; Prepare-Run remains nonexecuting. No saved diagnostic plan is imported. Requirements remain ТЗ v1.3; this is implementation of the agreed choices, not a requirements change.
 
+Native field update: 8844ae7c passes the selected detach/Audit/all-open two-model recipe, both ownership releases and retained independent centrals. Two audit phases and one ordinary linked load appear in the full journal. All 68 events/six API pairs/hash/bindings agree. No reinstall/repeat is needed. Other combinations and full content/default/link acceptance are separate. See field-test-2026-10-22-options22.md.
+
 ## Contracts and operations
 
 ParallelProbePlan has an explicit BatchOptions flag and derives the distinct batch-options operation. A flag without a Batch plan is rejected. Only this operation permits the selected local/detach, Audit and workset combination; legacy probes and batch-local remain fixed. The plan is recomputed from its input/settings, and each manifest must bind mode/Audit/worksets, ordered sources, root, operation, build and index to that plan. The runner retains stored-token equality and one owned process per group. Both preconfirmation planning and actual-directory rebasing use the selected parameters. All manifests exist before first process.
