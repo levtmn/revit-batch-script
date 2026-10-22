@@ -4,27 +4,29 @@ using System.Text.Json;
 
 namespace RevitBatch.Core;
 
-// First list-driven native branch: local/no Audit/closed user worksets, manual dialogs.
+// Shared list execution. The original operation remains fixed; selectable options use a distinct operation.
 public static class BatchLocal
 {
     public const string Operation = "batch-local";
-    public static ParallelProbePlan Create(string id, BatchOutputPlan output) => new(id, Contract.BuildId, output.RunDirectory, Environment.ProcessId,
-        output.Groups.Select(g => new ParallelSessionPlan(g.SessionIndex, g.Models[0].SourcePath, g.Models.Select(m => m.SourcePath).ToArray())).ToArray(), Queued: true, Batch: output);
+    public const string OptionsOperation = "batch-options";
+    public static bool IsOperation(string operation) => operation is Operation or OptionsOperation;
+    public static ParallelProbePlan Create(string id, BatchOutputPlan output, bool options = false) => new(id, Contract.BuildId, output.RunDirectory, Environment.ProcessId,
+        output.Groups.Select(g => new ParallelSessionPlan(g.SessionIndex, g.Models[0].SourcePath, g.Models.Select(m => m.SourcePath).ToArray())).ToArray(), Queued: true, Batch: output, BatchOptions: options);
 
     public static void Validate(ParallelProbePlan plan)
     {
         var b = plan.Batch!;
-        if (b.Mode != "local" || b.Audit || b.OpenAllWorksets || b.Groups == null || b.Groups.Length == 0 ||
+        if (b.Mode is not ("local" or "detach") || !plan.BatchOptions && (b.Mode != "local" || b.Audit || b.OpenAllWorksets) || b.Groups == null || b.Groups.Length == 0 ||
             b.Groups.Where((g, i) => g == null || g.SessionIndex != i + 1 || g.Models == null || g.Models.Length == 0).Any() ||
             b.ListSha256 == null || b.ListSha256.Length != 64 || b.ListSha256.Any(c => !Uri.IsHexDigit(c)) || !VerificationTarget.SamePath(b.RunDirectory, plan.RunDirectory))
-            throw new InvalidDataException("Неверный план локальной обработки списка.");
+            throw new InvalidDataException("Неверный план обработки списка.");
         var models = b.Groups.SelectMany(g => g.Models).ToArray();
         if (models.Any(m => m == null) || models.Select(m => m.SourcePath).Distinct(StringComparer.OrdinalIgnoreCase).Count() != models.Length ||
             models.Any(m => m.LineNumber <= 0) || models.Select(m => m.LineNumber).Distinct().Count() != models.Length || !models.Select(m => m.LineNumber).SequenceEqual(models.Select(m => m.LineNumber).Order()))
             throw new InvalidDataException("Неверный порядок или повтор моделей в плане.");
         var document = new BatchListDocument(b.ListFilePath, null, b.ListSha256, b.Groups.Select(g => new BatchListGroup(g.SessionIndex,
             g.Models.Select(m => new BatchListModel(m.LineNumber, m.SourcePath)).ToArray())).ToArray(), [], null);
-        var expected = BatchOutputPlanner.Create(document, b.OutputRoot, b.StartedLocal, "local", false, false, b.WindowsUser,
+        var expected = BatchOutputPlanner.Create(document, b.OutputRoot, b.StartedLocal, b.Mode, b.Audit, b.OpenAllWorksets, b.WindowsUser,
             b.MaxResultPathLength, b.SessionWarningThreshold, selectedDirectory: b.RunDirectory);
         if (!expected.Valid || JsonSerializer.Serialize(expected, Contract.Json) != JsonSerializer.Serialize(b, Contract.Json))
             throw new InvalidDataException("Имена или пути плана не соответствуют исходным моделям и настройкам.");

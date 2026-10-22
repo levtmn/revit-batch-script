@@ -5,7 +5,7 @@ namespace RevitBatch.Core;
 public sealed record ParallelQueueCheckpoint(string RunId, int SessionIndex, ProbeQueueModel[] Models,
     ProbeModelResult[] Results, bool IsComplete, bool AllSavesVerified);
 
-// Fixed Stage 1 queues, not the general list-driven launcher.
+// Evidence review shared by fixed Stage 1 queues and validated list-driven plans.
 public static class ParallelQueueProbe
 {
     public const string Operation = "probe-parallel-queue";
@@ -26,6 +26,11 @@ public static class ParallelQueueProbe
         var sources = plan.Sources(index);
         var models = plan.Batch != null ? BatchLocal.Models(plan, index, user) : new ProbeQueue(sources, user).Models.ToArray();
         var count = models.Length;
+        var mode = plan.Batch?.Mode ?? "local"; var detach = mode == "detach";
+        var audit = plan.Batch?.Audit ?? false; var all = plan.Batch?.OpenAllWorksets ?? false;
+        var relinquishes = events.Count(e => e.Type == "apiStarting" && e.Stage == "RelinquishOwnership");
+        if ((!detach && relinquishes != 0) || relinquishes > count) throw new InvalidDataException("Неожиданные операции освобождения владения.");
+        var apiCount = count * (detach ? 2 : 3) + relinquishes;
         var planned = events.Single(e => e.Type == "sequencePlanned");
         var started = events.Single(e => e.Type == "parallelQueueStarted");
         if (started.Data.GetProperty("documentsBefore").GetInt32() != 0 ||
@@ -41,8 +46,10 @@ public static class ParallelQueueProbe
         if (raises.Length != count || raises.Any(e => e.Data.GetProperty("result").GetString() != "Accepted") || raises[0].Sequence >= ready.Sequence ||
             events.Count(e => e.Type == "options") != count || events.Count(e => e.Type == "sequenceModelStarting") != count ||
             events.Count(e => e.Type == "sequenceModelFinished") != count || events.Count(e => e.Type == "modelVerified") != count ||
-            events.Count(e => e.Type == "apiStarting") != count * 3 || events.Count(e => e.Type == "apiReturned") != count * 3 ||
-            events.Count(e => e.Type == "documentSnapshot" && e.Stage == "afterSave") != count)
+            events.Count(e => e.Type == "apiStarting") != apiCount || events.Count(e => e.Type == "apiReturned") != apiCount ||
+            events.Count(e => e.Type == "documentSnapshot" && e.Stage == "afterSave") != count ||
+            events.Count(e => e.Type == "saveAsOptions") != (detach ? count : 0) ||
+            events.Count(e => e.Type == "documentSnapshot" && e.Stage == "afterRelinquish") != relinquishes)
             throw new InvalidDataException("Не подтверждены отдельные callback и все модели очереди.");
         if (plan.Batch != null)
         {
@@ -59,6 +66,8 @@ public static class ParallelQueueProbe
             DiagnosticEvent ModelEvent(string type) => events.Single(e => e.Type == type && e.Data.GetProperty("modelIndex").GetInt32() == i + 1);
             var begin = ModelEvent("sequenceModelStarting"); var end = ModelEvent("sequenceModelFinished");
             var options = ModelEvent("options"); var o = options.Data;
+            if (plan.BatchOptions && (o.GetProperty("overwrite").GetBoolean() || o.GetProperty("detachAndPrompt").GetBoolean()))
+                throw new InvalidDataException("Недопустимые параметры перезаписи или отсоединения.");
             if (plan.Batch != null)
             {
                 var claim = ModelEvent("batchOutputReserved");
@@ -70,27 +79,52 @@ public static class ParallelQueueProbe
             if (begin.Sequence <= previous || options.Sequence <= begin.Sequence || begin.Data.GetProperty("sourcePath").GetString() != model.SourcePath ||
                 row.Model != model || row.Outcome != "savedVerified" || row.Error != null || row.OutputPath == null || !VerificationTarget.SamePath(row.OutputPath, path) ||
                 row.StartedUtc > row.FinishedUtc || (i > 0 && row.StartedUtc < progress.Results[i - 1].FinishedUtc) ||
-                o.GetProperty("sourcePath").GetString() != model.SourcePath || o.GetProperty("revitUser").GetString() != user || o.GetProperty("mode").GetString() != "local" ||
-                o.GetProperty("audit").GetBoolean() || o.GetProperty("openAllWorksets").GetBoolean() || o.GetProperty("automaticDialogActions").GetBoolean() ||
+                o.GetProperty("sourcePath").GetString() != model.SourcePath || o.GetProperty("revitUser").GetString() != user || o.GetProperty("mode").GetString() != mode ||
+                o.GetProperty("audit").GetBoolean() != audit || o.GetProperty("openAllWorksets").GetBoolean() != all || o.GetProperty("automaticDialogActions").GetBoolean() ||
                 !VerificationTarget.SamePath(o.GetProperty("outputPath").GetString()!, path))
                 throw new InvalidDataException("Неверные порядок, источник, параметры или результат модели очереди.");
             previous = options.Sequence;
-            foreach (var api in new[] { "CreateNewLocal", "OpenAndActivateDocument", "Save" })
+            foreach (var api in detach ? new[] { "OpenAndActivateDocument", "SaveAs" } : new[] { "CreateNewLocal", "OpenAndActivateDocument", "Save" })
             {
                 var a = events.Single(e => e.Type == "apiStarting" && e.Stage == api && e.Data.GetProperty("modelIndex").GetInt32() == i + 1);
                 var z = events.Single(e => e.Type == "apiReturned" && e.Stage == api && e.Data.GetProperty("modelIndex").GetInt32() == i + 1);
+                if (api == "SaveAs")
+                {
+                    var save = ModelEvent("saveAsOptions"); var data = save.Data;
+                    if (save.Sequence <= previous || save.Sequence >= a.Sequence || !data.GetProperty("saveAsCentral").GetBoolean() ||
+                        data.GetProperty("overwriteExistingFile").GetBoolean() || data.GetProperty("detachFromCentral").GetString() != "DetachAndPreserveWorksets" ||
+                        data.GetProperty("openWorksetsDefault").GetString() != (all ? "AllWorksets" : "AllEditable") ||
+                        !VerificationTarget.SamePath(data.GetProperty("outputPath").GetString()!, path))
+                        throw new InvalidDataException("Не подтверждены параметры новой независимой центральной модели.");
+                }
                 if (a.Sequence <= previous || z.Sequence <= a.Sequence ||
                     !VerificationTarget.SamePath(a.Data.GetProperty("outputPath").GetString()!, path) || !VerificationTarget.SamePath(z.Data.GetProperty("outputPath").GetString()!, path))
                     throw new InvalidDataException("Не подтверждена последовательная пара API модели очереди: " + api);
                 previous = z.Sequence;
             }
             var snapshot = events.Single(e => e.Type == "documentSnapshot" && e.Stage == "afterSave" && e.Data.GetProperty("modelIndex").GetInt32() == i + 1);
-            var s = snapshot.Data; var verified = ModelEvent("modelVerified");
-            if (snapshot.Sequence <= previous || verified.Sequence <= snapshot.Sequence || end.Sequence <= verified.Sequence ||
-                !s.GetProperty("isWorkshared").GetBoolean() || s.GetProperty("isDetached").GetBoolean() || s.GetProperty("isModified").GetBoolean() || s.GetProperty("isReadOnly").GetBoolean() ||
-                !VerificationTarget.SamePath(s.GetProperty("pathName").GetString()!, path) ||
-                !string.Equals(RsnPath.Parse(s.GetProperty("centralPath").GetString()!).Normalized, model.SourcePath, StringComparison.OrdinalIgnoreCase) ||
-                s.GetProperty("worksets").EnumerateArray().Any(w => w.GetProperty("isOpen").GetBoolean()) ||
+            var verified = ModelEvent("modelVerified");
+            if (snapshot.Sequence <= previous) throw new InvalidDataException("Нет снимка после сохранения модели.");
+            VerifySnapshot(snapshot.Data, model.SourcePath, path, requireReleased: false);
+            previous = snapshot.Sequence;
+            if (detach && snapshot.Data.GetProperty("worksets").EnumerateArray().Any(w => !string.IsNullOrEmpty(w.GetProperty("owner").GetString())))
+            {
+                var a = events.Single(e => e.Type == "apiStarting" && e.Stage == "RelinquishOwnership" && e.Data.GetProperty("modelIndex").GetInt32() == i + 1);
+                var z = events.Single(e => e.Type == "apiReturned" && e.Stage == "RelinquishOwnership" && e.Data.GetProperty("modelIndex").GetInt32() == i + 1);
+                var released = events.Single(e => e.Type == "documentSnapshot" && e.Stage == "afterRelinquish" && e.Data.GetProperty("modelIndex").GetInt32() == i + 1);
+                if (a.Sequence <= previous || z.Sequence <= a.Sequence || released.Sequence <= z.Sequence ||
+                    !VerificationTarget.SamePath(a.Data.GetProperty("outputPath").GetString()!, path) || !VerificationTarget.SamePath(z.Data.GetProperty("outputPath").GetString()!, path))
+                    throw new InvalidDataException("Не подтверждено освобождение владения новой центральной модели.");
+                VerifySnapshot(released.Data, model.SourcePath, path, requireReleased: true);
+                previous = released.Sequence;
+            }
+            else if (detach)
+            {
+                VerifySnapshot(snapshot.Data, model.SourcePath, path, requireReleased: true);
+                if (events.Any(e => e.Stage == "RelinquishOwnership" && e.Data.GetProperty("modelIndex").GetInt32() == i + 1))
+                    throw new InvalidDataException("Освобождение владения выполнено без владельцев после SaveAs.");
+            }
+            if (verified.Sequence <= previous || end.Sequence <= verified.Sequence ||
                 verified.Data.GetProperty("length").GetInt64() <= 0 || !VerificationTarget.SamePath(verified.Data.GetProperty("outputPath").GetString()!, path) ||
                 end.Data.GetProperty("result").Deserialize<ProbeModelResult>(Contract.Json) != row ||
                 row.StartedUtc > begin.TimestampUtc || row.FinishedUtc < verified.TimestampUtc || row.FinishedUtc > end.TimestampUtc)
@@ -111,8 +145,24 @@ public static class ParallelQueueProbe
         {
             var path = Path.Combine(plan.RunDirectory, model.OutputFileName);
             if (rows.Count(d => VerificationTarget.SamePath(d.PathName, path) && d.IsWorkshared && !d.IsDetached && !d.IsModified && !d.IsReadOnly &&
-                d.CentralPath != null && string.Equals(RsnPath.Parse(d.CentralPath).Normalized, model.SourcePath, StringComparison.OrdinalIgnoreCase)) != 1)
+                CentralMatches(d.CentralPath, model.SourcePath, path)) != 1)
                 throw new InvalidDataException("В конце очереди отсутствует её сохранённая модель или изменилось состояние документа.");
         }
+        bool CentralMatches(string? central, string source, string path) => central != null && (detach
+            ? VerificationTarget.SamePath(central, path)
+            : string.Equals(RsnPath.Parse(central).Normalized, source, StringComparison.OrdinalIgnoreCase));
+        void VerifySnapshot(JsonElement data, string source, string path, bool requireReleased)
+        {
+            var worksets = data.GetProperty("worksets");
+            if (!data.GetProperty("isWorkshared").GetBoolean() || data.GetProperty("isDetached").GetBoolean() ||
+                data.GetProperty("isModified").GetBoolean() || data.GetProperty("isReadOnly").GetBoolean() ||
+                !VerificationTarget.SamePath(data.GetProperty("pathName").GetString()!, path) ||
+                !CentralMatches(data.GetProperty("centralPath").GetString(), source, path) ||
+                plan.BatchOptions && worksets.GetArrayLength() == 0 ||
+                worksets.EnumerateArray().Any(w => w.GetProperty("isOpen").GetBoolean() != all ||
+                    requireReleased && (w.GetProperty("owner").GetString() != "" || w.GetProperty("isEditable").GetBoolean())))
+                throw new InvalidDataException("Путь, состояние или рабочие наборы сохранённой модели не подтверждены.");
+        }
+
     }
 }

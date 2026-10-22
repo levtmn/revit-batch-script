@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace RevitBatch.Core;
 
 public sealed record ParallelSessionPlan(int SessionIndex, string SourcePath, string[]? SequenceSources = null);
-public sealed record ParallelProbePlan(string RunId, string BuildId, string RunDirectory, int LauncherPid, ParallelSessionPlan[] Sessions, bool Queued = false, bool ThreeProcesses = false, bool Background = false, BatchOutputPlan? Batch = null)
+public sealed record ParallelProbePlan(string RunId, string BuildId, string RunDirectory, int LauncherPid, ParallelSessionPlan[] Sessions, bool Queued = false, bool ThreeProcesses = false, bool Background = false, BatchOutputPlan? Batch = null, bool BatchOptions = false)
 {
     public const string Operation = "probe-parallel";
     public static string Source(int index) => index switch
@@ -13,9 +13,9 @@ public sealed record ParallelProbePlan(string RunId, string BuildId, string RunD
         2 => "RSN://revit/Test/Test_S2_R25.rvt",
         _ => throw new InvalidDataException("Двухпроцессный Probe допускает только сеансы 1 и 2.")
     };
-    public static bool IsParallelOperation(string operation) => operation is Operation or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation;
+    public static bool IsParallelOperation(string operation) => operation is Operation or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation;
     [JsonIgnore] public int SessionCount => Batch?.Groups.Length ?? (ThreeProcesses ? 3 : 2);
-    [JsonIgnore] public string JobOperation => Batch != null ? BatchLocal.Operation : Background ? BackgroundProbe.Operation : ThreeProcesses ? ParallelQueueProbe.ThreeOperation : Queued ? ParallelQueueProbe.Operation : Operation;
+    [JsonIgnore] public string JobOperation => Batch != null ? BatchOptions ? BatchLocal.OptionsOperation : BatchLocal.Operation : Background ? BackgroundProbe.Operation : ThreeProcesses ? ParallelQueueProbe.ThreeOperation : Queued ? ParallelQueueProbe.Operation : Operation;
     public string[] Sources(int index) => index >= 1 && index <= SessionCount
         ? Batch != null ? Batch.Groups[index - 1].Models.Select(m => m.SourcePath).ToArray() : Queued ? ParallelQueueProbe.Sources(index) : [Source(index)]
         : throw new InvalidDataException("Номер сеанса выходит за границы диагностического плана.");
@@ -29,7 +29,7 @@ public sealed record ParallelProbePlan(string RunId, string BuildId, string RunD
     {
         if (Batch != null) BatchLocal.Validate(this);
         if (!Guid.TryParseExact(RunId, "N", out _) || BuildId != Contract.BuildId || LauncherPid <= 0 ||
-            !Path.IsPathFullyQualified(RunDirectory) || (ThreeProcesses && !Queued) || (Background && !ThreeProcesses) || (Batch != null && (!Queued || ThreeProcesses || Background)) || Sessions == null || Sessions.Length != SessionCount ||
+            !Path.IsPathFullyQualified(RunDirectory) || (BatchOptions && Batch == null) || (ThreeProcesses && !Queued) || (Background && !ThreeProcesses) || (Batch != null && (!Queued || ThreeProcesses || Background)) || Sessions == null || Sessions.Length != SessionCount ||
             Sessions.Where((s, i) => s == null || s.SessionIndex != i + 1 || s.SourcePath != Sources(i + 1)[0] || (Queued ? s.SequenceSources == null || !s.SequenceSources.SequenceEqual(Sources(i + 1)) : s.SequenceSources is { Length: > 0 })).Any())
             throw new InvalidDataException("Неверный план параллельного Probe.");
     }
@@ -39,11 +39,12 @@ public sealed record ParallelProbePlan(string RunId, string BuildId, string RunD
         if (manifest.RunId != RunId || manifest.BuildId != BuildId || !VerificationTarget.SamePath(manifest.RunDirectory, RunDirectory) ||
             manifestPath == null || !VerificationTarget.SamePath(manifestPath, Path.Combine(RunDirectory, "_logs", manifest.SessionName + ".manifest.json")) ||
             manifest.Operation != JobOperation || manifest.SourcePath != Sources(manifest.SessionIndex)[0] ||
-            !manifest.SequenceSources.SequenceEqual(Queued ? Sources(manifest.SessionIndex) : []) || manifest.Mode != "local" || manifest.Audit || manifest.OpenAllWorksets)
+            !manifest.SequenceSources.SequenceEqual(Queued ? Sources(manifest.SessionIndex) : []) || manifest.Mode != (Batch?.Mode ?? "local") || manifest.Audit != (Batch?.Audit ?? false) || manifest.OpenAllWorksets != (Batch?.OpenAllWorksets ?? false))
             throw new InvalidDataException("Задание не соответствует своему сеансу параллельного Probe.");
     }
     public SessionManifest Manifest(int index) => new() { RunId = RunId, RunDirectory = RunDirectory,
-        SourcePath = Sources(index)[0], SessionIndex = index, Operation = JobOperation, SequenceSources = Queued ? Sources(index) : [] };
+        SourcePath = Sources(index)[0], SessionIndex = index, Operation = JobOperation, SequenceSources = Queued ? Sources(index) : [],
+        Mode = Batch?.Mode ?? "local", Audit = Batch?.Audit ?? false, OpenAllWorksets = Batch?.OpenAllWorksets ?? false };
     public static ParallelProbePlan Load(string directory)
     {
         var logs = Path.Combine(directory, "_logs");

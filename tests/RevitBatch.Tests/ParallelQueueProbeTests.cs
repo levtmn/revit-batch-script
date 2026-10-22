@@ -219,8 +219,9 @@ internal static class ParallelQueueProbeTests
         Contract.WriteJson(FileOf(dir,"run-plan.json"),new{runId=p.RunId,buildId=p.BuildId,operation=p.JobOperation,runDirectory=dir});Contract.WriteJson(FileOf(dir,"parallel-plan.json"),p);
         foreach(var i in Enumerable.Range(1,p.SessionCount)){var m=p.Manifest(i);Contract.WriteJson(FileOf(dir,m.SessionName+".manifest.json"),m);}return p;
     }
-    internal static void Seed(ParallelProbePlan p,int slot,int? actualPid=null,DateTimeOffset? started=null,bool claimNew=false)
+    internal static void Seed(ParallelProbePlan p,int slot,int? actualPid=null,DateTimeOffset? started=null,bool claimNew=false,bool relinquish=false)
     {
+        var mode=p.Batch?.Mode??"local";var detach=mode=="detach";var audit=p.Batch?.Audit??false;var all=p.Batch?.OpenAllWorksets??false;
         var pid=actualPid??1000+slot;var start=started??FakeProcess.Started;var m=Manifest(p,slot);var prefix=m.SessionName;var identity=new ProcessIdentity(pid,start);
         if(!claimNew)Contract.WriteJson(FileOf(p.RunDirectory,prefix+".pid.json"),identity);
         if(claimNew)SessionClaim.Write(m,pid,start);else Contract.WriteJson(FileOf(p.RunDirectory,prefix+".claim.json"),new SessionClaim(p.RunId,slot,p.BuildId,pid,start));
@@ -235,14 +236,19 @@ internal static class ParallelQueueProbeTests
             var begin=DateTimeOffset.UtcNow;var path=Path.Combine(p.RunDirectory,model.OutputFileName);
             E("sequenceModelStarting","queue",new{modelIndex=model.Index,sourcePath=model.SourcePath,model.OutputFileName});
             if(p.Batch != null) E("batchOutputReserved","output",BatchLocal.ReserveOutput(p,slot,model.Index,"Ewg"));
-            E("options","open",new{modelIndex=model.Index,sourcePath=model.SourcePath,outputPath=path,revitUser="Ewg",mode="local",audit=false,openAllWorksets=false,automaticDialogActions=false});
-            foreach(var api in new[]{"CreateNewLocal","OpenAndActivateDocument","Save"}){E("apiStarting",api,new{modelIndex=model.Index,outputPath=path});E("apiReturned",api,new{modelIndex=model.Index,outputPath=path,elapsedMs=1});}
-            E("documentSnapshot","afterSave",new{modelIndex=model.Index,pathName=path,centralPath=model.SourcePath,isWorkshared=true,isDetached=false,isModified=false,isReadOnly=false,worksets=new[]{new{isOpen=false}}});
+            E("options","open",new{modelIndex=model.Index,sourcePath=model.SourcePath,outputPath=path,revitUser="Ewg",mode,audit,openAllWorksets=all,automaticDialogActions=false,overwrite=false,detachAndPrompt=false});
+            foreach(var api in detach?new[]{"OpenAndActivateDocument","SaveAs"}:new[]{"CreateNewLocal","OpenAndActivateDocument","Save"}){if(api=="SaveAs")E("saveAsOptions","SaveAs",new{modelIndex=model.Index,outputPath=path,saveAsCentral=true,overwriteExistingFile=false,openWorksetsDefault=all?"AllWorksets":"AllEditable",detachFromCentral="DetachAndPreserveWorksets"});E("apiStarting",api,new{modelIndex=model.Index,outputPath=path});E("apiReturned",api,new{modelIndex=model.Index,outputPath=path,elapsedMs=1});}
+            E("documentSnapshot","afterSave",new{modelIndex=model.Index,pathName=path,centralPath=detach?path:model.SourcePath,isWorkshared=true,isDetached=false,isModified=false,isReadOnly=false,worksets=new[]{new{isOpen=all,owner=detach&&relinquish?"Ewg":"",isEditable=detach&&relinquish}}});
+            if(detach&&relinquish)
+            {
+                E("apiStarting","RelinquishOwnership",new{modelIndex=model.Index,outputPath=path});E("apiReturned","RelinquishOwnership",new{modelIndex=model.Index,outputPath=path,elapsedMs=1});
+                E("documentSnapshot","afterRelinquish",new{modelIndex=model.Index,pathName=path,centralPath=path,isWorkshared=true,isDetached=false,isModified=false,isReadOnly=false,worksets=new[]{new{isOpen=all,owner="",isEditable=false}}});
+            }
             E("modelVerified","verification",new{modelIndex=model.Index,outputPath=path,length=1234});
             var result=new ProbeModelResult(model,"savedVerified",path,null,begin,DateTimeOffset.UtcNow);rows.Add(result);E("sequenceModelFinished","queue",new{modelIndex=model.Index,result});
         }
         Contract.WriteJson(FileOf(p.RunDirectory,prefix+".sequence-progress.json"),new ParallelQueueCheckpoint(p.RunId,slot,models,rows.ToArray(),true,true));
-        var docs=models.Select(model=>new ProbeOpenDocument(model.OutputFileName[..^4],Path.Combine(p.RunDirectory,model.OutputFileName),false,false,false,true,model.SourcePath,false)).ToArray();
+        var docs=models.Select(model=>new ProbeOpenDocument(model.OutputFileName[..^4],Path.Combine(p.RunDirectory,model.OutputFileName),false,false,false,true,detach?Path.Combine(p.RunDirectory,model.OutputFileName):model.SourcePath,false)).ToArray();
         E("sequenceDocumentsChecked","verification",new{documents=docs,missingSuccessfulModels=Array.Empty<int>()});E("parallelQueueDocumentsChecked","verification",new{mainDocuments=models.Length,linkedDocuments=0});E("sequenceCompleted","finished",new{results=rows,missingSuccessfulModels=Array.Empty<int>(),outcome="sequenceVerified"});
         Write(p.RunDirectory,slot,events);Contract.WriteJson(FileOf(p.RunDirectory,prefix+".result.json"),new SessionResult(p.RunId,slot,"sequenceVerified",null,null,DateTimeOffset.UtcNow));
     }

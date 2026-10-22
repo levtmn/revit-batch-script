@@ -4,15 +4,15 @@ namespace RevitBatch.Launcher;
 
 internal static class BatchLocalCommand
 {
-    public static Task<int> Run(string? supplied, TextReader input, TextWriter output, DateTimeOffset started) =>
-        PrepareRunCommand.Run(supplied, input, output, startedLocal: started, execute: context => Launch(context, output), additionalGuard: settings =>
+    public static Task<int> Run(string? supplied, TextReader input, TextWriter output, DateTimeOffset started, bool options = false) =>
+        PrepareRunCommand.Run(supplied, input, output, startedLocal: started, execute: context => Launch(context, output, options: options), additionalGuard: settings =>
         {
             Installer.RequireCurrentBuild();
             if (settings.ReadinessWarningSeconds < 1) throw new InvalidDataException("readinessWarningSeconds должен быть положительным числом.");
-        });
+        }, selectExecutionOptions: options);
 
     internal static async Task<int> Launch(PreparationLaunch context, TextWriter output,
-        Func<ParallelProbePlan, SessionManifest[], EventWriter, Task<ParallelProbeReview>>? run = null)
+        Func<ParallelProbePlan, SessionManifest[], EventWriter, Task<ParallelProbeReview>>? run = null, bool options = false)
     {
         var directory = context.Directory;
         var log = new EventWriter(Path.Combine(directory, "_logs"), context.RunId, "batch-launcher");
@@ -25,23 +25,24 @@ internal static class BatchLocalCommand
                 if (!EnvironmentProbe.IsTarget(EnvironmentProbe.FindRevit(context.Settings)))
                     throw new InvalidOperationException("Сборка Revit изменилась после подготовки; запуск отменён.");
             }
+            BatchLocal.Create(context.RunId, context.Plan, options).Validate();
             directory = ParallelRunDirectory.Create(context.Plan.OutputRoot, context.Plan.StartedLocal);
             var logs = Path.Combine(directory, "_logs");
             log = new EventWriter(logs, context.RunId, "batch-launcher");
             Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId = context.RunId, buildId = Contract.BuildId,
-                operation = BatchLocal.Operation, runDirectory = directory, diagnosticOnly = true });
+                operation = options ? BatchLocal.OptionsOperation : BatchLocal.Operation, runDirectory = directory, diagnosticOnly = true });
             Contract.WriteJson(Path.Combine(context.Directory, "_logs", "run-location.json"), new RunLocation(context.RunId, directory));
             foreach (var file in Directory.EnumerateFiles(Path.Combine(context.Directory, "_logs")))
                 if (Path.GetFileName(file) is not ("run-plan.json" or "run-location.json")) File.Copy(file, Path.Combine(logs, Path.GetFileName(file)));
             if (run == null) log.Write("batchInstallationChecked", "environment", new { installedAddin = Installer.Inventory() });
-            var outputPlan = BatchOutputPlanner.Create(context.Document, context.Plan.OutputRoot, context.Plan.StartedLocal, "local", false, false,
+            var outputPlan = BatchOutputPlanner.Create(context.Document, context.Plan.OutputRoot, context.Plan.StartedLocal, context.Plan.Mode, context.Plan.Audit, context.Plan.OpenAllWorksets,
                 context.Plan.WindowsUser, context.Plan.MaxResultPathLength, context.Plan.SessionWarningThreshold, selectedDirectory: directory);
             Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId = context.RunId, buildId = Contract.BuildId,
-                operation = BatchLocal.Operation, runDirectory = directory, diagnosticOnly = true, outputPlan, serverCheck = context.Check });
+                operation = options ? BatchLocal.OptionsOperation : BatchLocal.Operation, runDirectory = directory, diagnosticOnly = true, outputPlan, serverCheck = context.Check });
             log.Write("batchDirectoryReserved", "output", new { proposedDirectory = context.Plan.RunDirectory, actualDirectory = directory, outputPlan });
             if (!outputPlan.Valid) throw new IOException("После выбора свободной папки пути стали слишком длинными. Сеансы не запущены; см. TXT.");
             if (!VerificationTarget.SamePath(context.Plan.RunDirectory, directory)) output.WriteLine("Предварительная папка занята; выбрана свободная папка: " + directory);
-            var plan = BatchLocal.Create(context.RunId, outputPlan); plan.Validate();
+            var plan = BatchLocal.Create(context.RunId, outputPlan, options); plan.Validate();
             var manifests = Enumerable.Range(1, plan.SessionCount).Select(plan.Manifest).ToArray();
             // The full plan and every manifest exist before the first process is started.
             Contract.WriteJson(Path.Combine(logs, "parallel-plan.json"), plan);

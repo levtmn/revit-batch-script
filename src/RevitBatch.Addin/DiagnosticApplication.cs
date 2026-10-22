@@ -196,7 +196,7 @@ public sealed class DiagnosticApplication : IExternalApplication
                 Finish(outcome, comparison.Passed ? null : string.Join("\n", comparison.Issues));
                 return;
             }
-            if (manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation)
+            if (manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation)
             {
                 if (queue == null)
                 {
@@ -204,7 +204,7 @@ public sealed class DiagnosticApplication : IExternalApplication
                     if ((parallelContext ? queueDocumentsBefore : app.Documents.Size) != 0) throw new InvalidOperationException("Последовательный Probe требует пустой новый сеанс Revit.");
                     if (parallelContext) log.Write("parallelQueueStarted", "queue", new { documentsBefore = queueDocumentsBefore, manifest.SequenceSources });
                     var user = string.IsNullOrWhiteSpace(app.Username) ? Environment.UserName : app.Username;
-                    queue = manifest.Operation == BatchLocal.Operation
+                    queue = BatchLocal.IsOperation(manifest.Operation)
                         ? new ProbeQueue(BatchLocal.Models(ParallelProbePlan.Load(manifest.RunDirectory), manifest.SessionIndex, user))
                         : new ProbeQueue(manifest.SequenceSources, user, manifest.Mode);
                     log.Write("sequencePlanned", "queue", new { models = queue.Models, revitUser = user, automaticDialogActions = false, manifest.SaveFailureModelIndex });
@@ -215,7 +215,7 @@ public sealed class DiagnosticApplication : IExternalApplication
                     currentModel = model;
                     outputPath = null;
                     log.Write("sequenceModelStarting", "queue", new { modelIndex = model.Index, model.SourcePath, model.OutputFileName });
-                    if (manifest.Operation == BatchLocal.Operation)
+                    if (BatchLocal.IsOperation(manifest.Operation))
                     {
                         stage = "outputPlanning";
                         log.Write("batchOutputReserved", "output", BatchLocal.ReserveOutput(ParallelProbePlan.Load(manifest.RunDirectory), manifest.SessionIndex, model.Index, app.Username, model.OutputFileName));
@@ -287,7 +287,7 @@ public sealed class DiagnosticApplication : IExternalApplication
         }
         catch (Exception ex)
         {
-            log.Write(manifest.Operation == "verify-detach" ? "verificationFailed" : manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation ? "sequenceFailed" : "probeFailed", stage, new { outputPath, exception = ex.ToString(), note = manifest.Operation == "verify-detach" ? "Закрываются только временные фоновые документы проверки, без сохранения." : "Открытый документ автоматически не закрывается." });
+            log.Write(manifest.Operation == "verify-detach" ? "verificationFailed" : manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation ? "sequenceFailed" : "probeFailed", stage, new { outputPath, exception = ex.ToString(), note = manifest.Operation == "verify-detach" ? "Закрываются только временные фоновые документы проверки, без сохранения." : "Открытый документ автоматически не закрывается." });
             Finish("failed", ex.ToString());
         }
         finally
@@ -303,7 +303,7 @@ public sealed class DiagnosticApplication : IExternalApplication
     private void WriteQueueProgress()
     {
         var manifest = this.manifest!; var queue = this.queue!;
-        if (manifest.Operation is ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation)
+        if (manifest.Operation is ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation)
             Contract.WriteJson(Path.Combine(manifest.LogsDirectory, manifest.SessionName + ".sequence-progress.json"),
                 new ParallelQueueCheckpoint(manifest.RunId, manifest.SessionIndex, queue.Models.ToArray(), queue.Results.ToArray(), queue.IsComplete, queue.Passed));
         else Contract.WriteJson(Path.Combine(manifest.LogsDirectory, "sequence-progress.json"),
@@ -375,6 +375,9 @@ public sealed class DiagnosticApplication : IExternalApplication
                 OpenWorksetsDefault = manifest.OpenAllWorksets ? SimpleWorksetConfiguration.AllWorksets : SimpleWorksetConfiguration.AllEditable
             };
             save.SetWorksharingOptions(sharing);
+            if (manifest.Operation == BatchLocal.OptionsOperation)
+                log.Write("saveAsOptions", "SaveAs", new { modelIndex = currentModel?.Index, outputPath, sharing.SaveAsCentral,
+                    openWorksetsDefault = sharing.OpenWorksetsDefault.ToString(), save.OverwriteExistingFile, detachFromCentral = options.DetachFromCentralOption.ToString() });
             if (manifest.Operation == "probe-saveas-failure" && currentModel is { } faultModel && faultModel.Index == manifest.SaveFailureModelIndex)
             {
                 if (!doc.IsWorkshared || !doc.IsDetached || doc.IsReadOnly || doc.IsModifiable)

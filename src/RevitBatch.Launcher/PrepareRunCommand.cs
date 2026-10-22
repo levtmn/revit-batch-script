@@ -18,7 +18,7 @@ internal static class PrepareRunCommand
         string? defaultFile = null, string? settingsPath = null, string? profileDirectory = null,
         DateTimeOffset? startedLocal = null, Func<Settings, RevitEnvironment>? inspect = null,
         Func<BatchListDocument, Settings, EventWriter, CancellationToken, Task<ListServerCheckResult>>? check = null,
-        CancellationToken cancellationToken = default, Func<PreparationLaunch, Task<int>>? execute = null, Action<Settings>? additionalGuard = null)
+        CancellationToken cancellationToken = default, Func<PreparationLaunch, Task<int>>? execute = null, Action<Settings>? additionalGuard = null, bool selectExecutionOptions = false)
     {
         var started = startedLocal ?? DateTimeOffset.Now;
         var id = Guid.NewGuid().ToString("N");
@@ -27,15 +27,15 @@ internal static class PrepareRunCommand
         Directory.CreateDirectory(logs);
         var log = new EventWriter(logs, id, "run-preparation");
         Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId = id, buildId = Contract.BuildId,
-            operation = execute == null ? "prepare-run" : BatchLocal.Operation, diagnosticOnly = true, revitStarted = false, startedLocal = started });
+            operation = execute == null ? "prepare-run" : selectExecutionOptions ? BatchLocal.OptionsOperation : BatchLocal.Operation, diagnosticOnly = true, revitStarted = false, startedLocal = started });
         var buildInfo = Path.Combine(AppContext.BaseDirectory, "build-info.json");
         if (File.Exists(buildInfo)) File.Copy(buildInfo, Path.Combine(logs, "build-info.json"));
-        log.Write("launcherStarting", "preparation", new { command = execute == null ? "--prepare-run" : "--batch-local", bootLogPath = Environment.GetEnvironmentVariable("REVIT_BATCH_BOOT_LOG") });
+        log.Write("launcherStarting", "preparation", new { command = execute == null ? "--prepare-run" : selectExecutionOptions ? "--batch" : "--batch-local", bootLogPath = Environment.GetEnvironmentVariable("REVIT_BATCH_BOOT_LOG") });
         log.Write("runPreparationStarting", "preparation");
-        output.WriteLine(execute == null ? "Подготовка задания: список, REST, настройки открытия и пути результатов. Revit не запускается." : "Запуск по списку: новые локальные копии; Audit: Нет; рабочие наборы: Редактируемые. Все диалоги ручные. Модели остаются открытыми.");
+        output.WriteLine(execute == null ? "Подготовка задания: список, REST, настройки открытия и пути результатов. Revit не запускается." : selectExecutionOptions ? "Запуск по списку с выбором режима, Audit и рабочих наборов. Все диалоги ручные. Модели остаются открытыми." : "Запуск по списку: новые локальные копии; Audit: Нет; рабочие наборы: Редактируемые. Все диалоги ручные. Модели остаются открытыми.");
         output.WriteLine("Папка диагностического задания: " + directory);
         settingsPath ??= Path.Combine(AppContext.BaseDirectory, "settings.json");
-        var example = defaultFile ?? Path.Combine(AppContext.BaseDirectory, "examples", execute == null ? "Revit_Batch_prepare-run.txt" : "Revit_Batch_run-local.txt");
+        var example = defaultFile ?? Path.Combine(AppContext.BaseDirectory, "examples", execute == null ? "Revit_Batch_prepare-run.txt" : selectExecutionOptions ? "Revit_Batch_run-options.txt" : "Revit_Batch_run-local.txt");
         inspect ??= settings =>
         {
             var exe = EnvironmentProbe.FindRevit(settings);
@@ -139,9 +139,9 @@ internal static class PrepareRunCommand
             }
             File.WriteAllBytes(Path.Combine(logs, "list.txt"), document.OriginalBytes!);
             BatchOutputPlanner.ValidateLimits(settings.MaxResultPathLength, settings.SessionWarningThreshold);
-            var mode = execute != null ? "local" : Choice("Выберите вариант открытия файлов:\n[1] - Создать новый локальный\n[2] - Отсоединить от файла хранилища", "1", "2") == "1" ? "local" : "detach";
-            var audit = execute == null && Choice("Выполнить проверку моделей?\n[1] - Нет\n[2] - Да", "1", "2") == "2";
-            var all = execute == null && Choice("Выберите способ открытия рабочих наборов:\n[1] - Редактируемые\n[2] - Все", "1", "2") == "2";
+            var mode = execute != null && !selectExecutionOptions ? "local" : Choice("Выберите вариант открытия файлов:\n[1] - Создать новый локальный\n[2] - Отсоединить от файла хранилища", "1", "2") == "1" ? "local" : "detach";
+            var audit = (execute == null || selectExecutionOptions) && Choice("Выполнить проверку моделей?\n[1] - Нет\n[2] - Да", "1", "2") == "2";
+            var all = (execute == null || selectExecutionOptions) && Choice("Выберите способ открытия рабочих наборов:\n[1] - Редактируемые\n[2] - Все", "1", "2") == "2";
             log.Write("runPreparationOptions", "preparation", new { mode, audit, openAllWorksets = all });
             OutputFolderPrompt.Read(reader, output, log, profileDirectory, root =>
             {
