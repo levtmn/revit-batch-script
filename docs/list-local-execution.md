@@ -2,6 +2,8 @@
 
 After .18/bf907705 confirms preparation, Run-List-Local.cmd / --batch-local [list path] / menu 18 connects fresh file input and REST to the owned-process runner and sequential add-in. This is a bounded local/no-Audit/closed-user-workset branch with manual dialogs, not the complete ТЗ v1.3 launch UI, warning policy or acceptance. Prepare-Run.cmd remains nonexecuting. No prepared-plan.json is imported/resumed.
 
+Native .19 happy-path gate now passes by e2a19203: exact list/REST/confirmation, three owned sessions with 1/3/2 saved/open locals, actual Cyrillic/space username, six reservations/callbacks, eighteen API pairs, complete journals and post-result liveness. No reinstall/repeat is needed. This does not establish negative branches or all queue lengths. See field-test-2026-10-22-list21.md.
+
 ## Preparation and commitment
 
 The existing preparation pipeline retains exact attempted bytes and handles invalid/Missing/Unverified/retry/skip/cancel input. A separate execution callback uses fixed verified options and the real «Начать обработку?» confirmation. Installed add-in/package hashes and target executable are checked before input/REST and again before allocation; guard failures are terminal, never bypassable as REST failures. Choice 2/EOF/Ctrl+C before confirmation creates no result run folder/process. The output summary retains global ordinals, user placeholder, threshold and path estimates. There is no hard group-count cap.
