@@ -1,6 +1,8 @@
 # Diagnostic .23 two-callback handoff (23 October 2026)
 
-Scope: [parallel-rule-probe.md](parallel-rule-probe.md). Prior .22.1/d911dad0 restoration passed on unchanged .22 binaries. This new increment adds only the bound two-pending-callback diagnostic; native .23 and full П13/П14 remain pending. Requirements stay ТЗ v1.3.
+Native follow-up: [15575a5e](field-test-2026-10-23-parallel-rules26.md) passes the bounded two-pending-callback recipe, with two independent journal API-1002 markers and both saved locals. No new package, reinstall or repeated run is indicated. The release/build claims below describe publication time; full П13/П14 remains open.
+
+Scope: [parallel-rule-probe.md](parallel-rule-probe.md). Prior .22.1/d911dad0 restoration passed on unchanged .22 binaries. This new increment adds only the bound two-pending-callback diagnostic; at publication native .23 and full П13/П14 were pending. The bounded native .23 gate now passes by 15575a5e; full acceptance remains pending. Requirements stay ТЗ v1.3.
 
 - Executable/source commit: **1aefd1c65ff94be819287c7804b2c4390b03f974**.
 - BuildId: **0.1.0+1aefd1c65ff9.1aefd1c65ff94be819287c7804b2c4390b03f974**.

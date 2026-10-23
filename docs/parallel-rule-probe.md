@@ -1,6 +1,6 @@
 # Two owned pending TaskDialog callbacks (.23)
 
-This bounded gate follows the passed .22.1/d911dad0 data-only restoration. That run has two successful processes but nonoverlapping API queues. Probe-Parallel-Rules.cmd / --probe-parallel-rules / menu 22 adds diagnostic coordination before two automatic missing-link responses. Native .23 execution is pending; requirements stay ТЗ v1.3.
+This bounded gate follows the passed .22.1/d911dad0 data-only restoration. That run has two successful processes but nonoverlapping API queues. Probe-Parallel-Rules.cmd / --probe-parallel-rules / menu 22 adds diagnostic coordination before two automatic missing-link responses. The bounded native recipe now passes by [15575a5e](field-test-2026-10-23-parallel-rules26.md): two pending callbacks, two journal-confirmed API responses and both saved locals. No repeat/reinstall is indicated; full П13/П14 remains open and requirements stay ТЗ v1.3.
 
 ## Fixed scope and evidence
 
@@ -34,4 +34,4 @@ The new add-in must be installed once with Revit 2025 closed. Probe-Parallel-Rul
 
 ## API boundary
 
-The official [DialogBoxShowing reference](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API-MainReference/files/html/cb46ea4c-2b80-0ec2-063f-dda6f662948a.htm) describes notification before display, distinguishes typed TaskDialogs and forbids document modification/save/close in that handler. The coordinator performs file/log/identity operations only and keeps OverrideResult on the original callback stack. This current 26.4 reference does not validate a 90-second hold in Revit 25.1; exact 25.1.0.44 compilation and the owner's returned native TXT remain separate gates. No native hold/coordination success is claimed from desk research or synthetic processes.
+The official [DialogBoxShowing reference](https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API-MainReference/files/html/cb46ea4c-2b80-0ec2-063f-dda6f662948a.htm) describes notification before display, distinguishes typed TaskDialogs and forbids document modification/save/close in that handler. The coordinator performs file/log/identity operations only and keeps OverrideResult on the original callback stack. This current 26.4 reference does not validate a 90-second hold in Revit 25.1; exact 25.1.0.44 compilation and native TXT review are separate evidence. The bounded hold/coordination now passes by 15575a5e; this result comes from the native report, not desk research or synthetic processes.
