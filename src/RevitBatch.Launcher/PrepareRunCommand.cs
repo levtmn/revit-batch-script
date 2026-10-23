@@ -5,7 +5,7 @@ namespace RevitBatch.Launcher;
 
 // Integrated preparation only. No process factory, manifest token or result-folder creator belongs here.
 internal sealed record PreparationLaunch(string RunId, string Directory, BatchListDocument Document, BatchOutputPlan Plan,
-    ListServerCheckResult Check, Settings Settings, CancellationToken Stop);
+    ListServerCheckResult Check, Settings Settings, CancellationToken Stop, DialogRulesSnapshot? DialogRules = null);
 
 internal static class PrepareRunCommand
 {
@@ -18,7 +18,7 @@ internal static class PrepareRunCommand
         string? defaultFile = null, string? settingsPath = null, string? profileDirectory = null,
         DateTimeOffset? startedLocal = null, Func<Settings, RevitEnvironment>? inspect = null,
         Func<BatchListDocument, Settings, EventWriter, CancellationToken, Task<ListServerCheckResult>>? check = null,
-        CancellationToken cancellationToken = default, Func<PreparationLaunch, Task<int>>? execute = null, Action<Settings>? additionalGuard = null, bool selectExecutionOptions = false)
+        CancellationToken cancellationToken = default, Func<PreparationLaunch, Task<int>>? execute = null, Action<Settings>? additionalGuard = null, bool selectExecutionOptions = false, bool useDialogRules = false)
     {
         var started = startedLocal ?? DateTimeOffset.Now;
         var id = Guid.NewGuid().ToString("N");
@@ -27,15 +27,15 @@ internal static class PrepareRunCommand
         Directory.CreateDirectory(logs);
         var log = new EventWriter(logs, id, "run-preparation");
         Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId = id, buildId = Contract.BuildId,
-            operation = execute == null ? "prepare-run" : selectExecutionOptions ? BatchLocal.OptionsOperation : BatchLocal.Operation, diagnosticOnly = true, revitStarted = false, startedLocal = started });
+            operation = execute == null ? "prepare-run" : useDialogRules ? BatchLocal.RulesOperation : selectExecutionOptions ? BatchLocal.OptionsOperation : BatchLocal.Operation, diagnosticOnly = true, revitStarted = false, startedLocal = started });
         var buildInfo = Path.Combine(AppContext.BaseDirectory, "build-info.json");
         if (File.Exists(buildInfo)) File.Copy(buildInfo, Path.Combine(logs, "build-info.json"));
-        log.Write("launcherStarting", "preparation", new { command = execute == null ? "--prepare-run" : selectExecutionOptions ? "--batch" : "--batch-local", bootLogPath = Environment.GetEnvironmentVariable("REVIT_BATCH_BOOT_LOG") });
+        log.Write("launcherStarting", "preparation", new { command = execute == null ? "--prepare-run" : useDialogRules ? "--batch-rules" : selectExecutionOptions ? "--batch" : "--batch-local", bootLogPath = Environment.GetEnvironmentVariable("REVIT_BATCH_BOOT_LOG") });
         log.Write("runPreparationStarting", "preparation");
-        output.WriteLine(execute == null ? "Подготовка задания: список, REST, настройки открытия и пути результатов. Revit не запускается." : selectExecutionOptions ? "Запуск по списку с выбором режима, Audit и рабочих наборов. Все диалоги ручные. Модели остаются открытыми." : "Запуск по списку: новые локальные копии; Audit: Нет; рабочие наборы: Редактируемые. Все диалоги ручные. Модели остаются открытыми.");
+        output.WriteLine(execute == null ? "Подготовка задания: список, REST, настройки открытия и пути результатов. Revit не запускается." : useDialogRules ? "Запуск по списку с правилами сообщений. Подтверждённые TaskDialog получают автоответ; остальные сообщения ручные. Модели остаются открытыми." : selectExecutionOptions ? "Запуск по списку с выбором режима, Audit и рабочих наборов. Все диалоги ручные. Модели остаются открытыми." : "Запуск по списку: новые локальные копии; Audit: Нет; рабочие наборы: Редактируемые. Все диалоги ручные. Модели остаются открытыми.");
         output.WriteLine("Папка диагностического задания: " + directory);
         settingsPath ??= Path.Combine(AppContext.BaseDirectory, "settings.json");
-        var example = defaultFile ?? Path.Combine(AppContext.BaseDirectory, "examples", execute == null ? "Revit_Batch_prepare-run.txt" : selectExecutionOptions ? "Revit_Batch_run-options.txt" : "Revit_Batch_run-local.txt");
+        var example = defaultFile ?? Path.Combine(AppContext.BaseDirectory, "examples", execute == null ? "Revit_Batch_prepare-run.txt" : useDialogRules ? "Revit_Batch_run-rules.txt" : selectExecutionOptions ? "Revit_Batch_run-options.txt" : "Revit_Batch_run-local.txt");
         inspect ??= settings =>
         {
             var exe = EnvironmentProbe.FindRevit(settings);
@@ -51,14 +51,17 @@ internal static class PrepareRunCommand
         List<BatchOutputPlan> pathAttempts = [];
         BatchOutputPlan? plan = null;
         ListServerCheckResult? acceptedCheck = null;
+        DialogRulesSnapshot? dialogRules = null;
+        List<DialogRulesSnapshot> ruleAttempts = [];
         string outcome = "incomplete";
         void Persist() => Contract.WriteJson(Path.Combine(logs, "run-preparation.json"), new { runId = id,
             buildId = Contract.BuildId, diagnosticOnly = true, revitStarted = false, resultDirectoryCreated = false,
-            outcome, inputs, serverAttempts, pathAttempts, acceptedCheck, plan });
+            outcome, inputs, serverAttempts, pathAttempts, acceptedCheck, plan, dialogRules, ruleAttempts });
         Persist();
         var exitCode = 1;
         try
         {
+            if (useDialogRules && (execute == null || !selectExecutionOptions)) throw new InvalidDataException("Правила разрешены только запуску списка с выбором параметров.");
             var settings = Contract.ReadJson<Settings>(settingsPath);
             Guard(settings); // Before the first input prompt and before any REST request.
             BatchListDocument document;
@@ -156,6 +159,8 @@ internal static class PrepareRunCommand
                     $"  строка {e.LineNumber}: {e.SourcePath} — {e.Reason}: {e.Length}, допустимо {e.Limit}."));
             }, "Укажите путь для сохранения файлов:");
             var summary = BatchOutputPlanner.Summary(plan!, acceptedCheck.AcceptedSummary(), execute != null);
+            if (dialogRules != null) summary = summary.Replace("Все диалоги обрабатываются вручную.", "Известные TaskDialog получают автоответ; остальные сообщения обрабатываются вручную.");
+            if (dialogRules != null) summary += $"Правила сообщений: {dialogRules.SourcePath}; SHA-256: {dialogRules.Sha256}; включено: {dialogRules.Parse().Rules.Count(r => r.Enabled)}.\n";
             File.WriteAllText(Path.Combine(logs, "plan-summary.txt"), summary);
             outcome = "awaitingConfirmation";
             Persist();
@@ -169,7 +174,7 @@ internal static class PrepareRunCommand
             {
                 outcome = "launchConfirmed"; Persist();
                 log.Write("batchLaunchConfirmed", "preparation", new { document.Sha256 });
-                return await execute(new(id, directory, document, plan!, acceptedCheck, settings, stop.Token));
+                return await execute(new(id, directory, document, plan!, acceptedCheck, settings, stop.Token, dialogRules));
             }
             Contract.WriteJson(Path.Combine(logs, "prepared-plan.json"), new { schemaVersion = 1, runId = id,
                 buildId = Contract.BuildId, diagnosticOnly = true, executable = false, confirmedUtc = DateTimeOffset.UtcNow,
@@ -205,6 +210,17 @@ internal static class PrepareRunCommand
             if (!found.Valid) throw new InvalidOperationException($"Требуется Revit 2025.1 (сборка 25.1.0.44); найдено: {found.Version ?? "не установлен"}." +
                 (found.Windows ? "" : " Подготовка задания выполняется на Windows."));
             additionalGuard?.Invoke(settings);
+            if (useDialogRules)
+            {
+                if (string.IsNullOrWhiteSpace(settings.RulesFile)) throw new InvalidDataException("Не указан rulesFile в настройках.");
+                var rulesPath = Path.GetFullPath(settings.RulesFile, Path.GetDirectoryName(Path.GetFullPath(settingsPath))!);
+                log.Write("dialogRulesReading", "rules", new { sourcePath = rulesPath });
+                dialogRules = DialogRulesSnapshot.Capture(rulesPath);
+                ruleAttempts.Add(dialogRules);
+                Persist(); // Preserve attempted bytes even if the JSON/rules are rejected.
+                log.Write("dialogRulesRead", "rules", new { dialogRules.SourcePath, dialogRules.Sha256, rules = dialogRules.Parse() });
+                Persist();
+            }
         }
         string Choice(string prompt, params string[] choices)
         {

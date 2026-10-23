@@ -9,9 +9,10 @@ public static class BatchLocal
 {
     public const string Operation = "batch-local";
     public const string OptionsOperation = "batch-options";
-    public static bool IsOperation(string operation) => operation is Operation or OptionsOperation;
-    public static ParallelProbePlan Create(string id, BatchOutputPlan output, bool options = false) => new(id, Contract.BuildId, output.RunDirectory, Environment.ProcessId,
-        output.Groups.Select(g => new ParallelSessionPlan(g.SessionIndex, g.Models[0].SourcePath, g.Models.Select(m => m.SourcePath).ToArray())).ToArray(), Queued: true, Batch: output, BatchOptions: options);
+    public const string RulesOperation = "batch-rules";
+    public static bool IsOperation(string operation) => operation is Operation or OptionsOperation or RulesOperation;
+    public static ParallelProbePlan Create(string id, BatchOutputPlan output, bool options = false, DialogRulesSnapshot? rules = null) => new(id, Contract.BuildId, output.RunDirectory, Environment.ProcessId,
+        output.Groups.Select(g => new ParallelSessionPlan(g.SessionIndex, g.Models[0].SourcePath, g.Models.Select(m => m.SourcePath).ToArray())).ToArray(), Queued: true, Batch: output, BatchOptions: options, DialogRules: rules);
 
     public static void Validate(ParallelProbePlan plan)
     {

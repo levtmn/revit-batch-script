@@ -228,16 +228,26 @@ internal static class ParallelQueueProbeTests
         var journal=Path.Combine(p.RunDirectory,"journal-queue-"+slot+".txt");File.WriteAllText(journal,"SYNTHETIC QUEUE JOURNAL "+slot);
         var models=p.Batch != null ? BatchLocal.Models(p,slot,"Ewg") : new ProbeQueue(p.Sources(slot),"Ewg").Models.ToArray();var rows=new List<ProbeModelResult>();var events=new List<DiagnosticEvent>();
         void E(string type,string stage,object data)=>events.Add(new(1,p.BuildId,p.RunId,slot,prefix,pid,events.Count+1,DateTimeOffset.UtcNow,events.Count,type,stage,Data(data)));
-        E("bootstrapValidated","bootstrap",new{pid,fileVersion=Contract.RevitVersion,synthetic=true});E("externalEventRaised","scheduler",new{result="Accepted"});E("ready","ExternalEvent.Execute",new{pid,buildId=p.BuildId,journalPath=journal,username="Ewg"});
-        E("parallelQueueStarted","queue",new{documentsBefore=0,sequenceSources=p.Sources(slot)});E("sequencePlanned","queue",new{models,revitUser="Ewg",automaticDialogActions=false});
+        E("bootstrapValidated","bootstrap",new{pid,fileVersion=Contract.RevitVersion,synthetic=true});
+        if(p.DialogRules != null){var rules=p.DialogRules.Parse().Rules;E("dialogRulesLoaded","rules",new{p.DialogRules.Sha256,ruleCount=rules.Length,enabledRuleIds=rules.Where(r=>r.Enabled).Select(r=>r.Id).ToArray()});}
+        E("externalEventRaised","scheduler",new{result="Accepted"});E("ready","ExternalEvent.Execute",new{pid,buildId=p.BuildId,journalPath=journal,username="Ewg"});
+        E("parallelQueueStarted","queue",new{documentsBefore=0,sequenceSources=p.Sources(slot)});E("sequencePlanned","queue",new{models,revitUser="Ewg",automaticDialogActions=p.DialogRules != null});
         foreach(var model in models)
         {
             if(model.Index>1)E("externalEventRaised","scheduler",new{result="Accepted"});
             var begin=DateTimeOffset.UtcNow;var path=Path.Combine(p.RunDirectory,model.OutputFileName);
             E("sequenceModelStarting","queue",new{modelIndex=model.Index,sourcePath=model.SourcePath,model.OutputFileName});
             if(p.Batch != null) E("batchOutputReserved","output",BatchLocal.ReserveOutput(p,slot,model.Index,"Ewg"));
-            E("options","open",new{modelIndex=model.Index,sourcePath=model.SourcePath,outputPath=path,revitUser="Ewg",mode,audit,openAllWorksets=all,automaticDialogActions=false,overwrite=false,detachAndPrompt=false});
-            foreach(var api in detach?new[]{"OpenAndActivateDocument","SaveAs"}:new[]{"CreateNewLocal","OpenAndActivateDocument","Save"}){if(api=="SaveAs")E("saveAsOptions","SaveAs",new{modelIndex=model.Index,outputPath=path,saveAsCentral=true,overwriteExistingFile=false,openWorksetsDefault=all?"AllWorksets":"AllEditable",detachFromCentral="DetachAndPreserveWorksets"});E("apiStarting",api,new{modelIndex=model.Index,outputPath=path});E("apiReturned",api,new{modelIndex=model.Index,outputPath=path,elapsedMs=1});}
+            E("options","open",new{modelIndex=model.Index,sourcePath=model.SourcePath,outputPath=path,revitUser="Ewg",mode,audit,openAllWorksets=all,automaticDialogActions=p.DialogRules != null,overwrite=false,detachAndPrompt=false});
+            foreach(var api in detach?new[]{"OpenAndActivateDocument","SaveAs"}:new[]{"CreateNewLocal","OpenAndActivateDocument","Save"}){if(api=="SaveAs")E("saveAsOptions","SaveAs",new{modelIndex=model.Index,outputPath=path,saveAsCentral=true,overwriteExistingFile=false,openWorksetsDefault=all?"AllWorksets":"AllEditable",detachFromCentral="DetachAndPreserveWorksets"});E("apiStarting",api,new{modelIndex=model.Index,outputPath=path});
+                var rule=p.DialogRules?.Parse().Rules.SingleOrDefault(r=>r.Enabled&&r.DialogId=="TaskDialog_Unresolved_References");
+                if(api=="OpenAndActivateDocument"&&rule!=null)
+                {
+                    var actionId=Guid.NewGuid().ToString("N");
+                    E("dialogActionRequested",api,new{actionId,ruleId=rule.Id,rulesSha256=p.DialogRules!.Sha256,dialogId=rule.DialogId,resultCode=rule.Result,action=rule.Action,argsType="TaskDialogShowingEventArgs",modelIndex=model.Index,sourcePath=model.SourcePath,outputPath=path,message="synthetic missing links"});
+                    E("dialogActionResult",api,new{actionId,ruleId=rule.Id,rulesSha256=p.DialogRules!.Sha256,dialogId=rule.DialogId,resultCode=rule.Result,modelIndex=model.Index,sourcePath=model.SourcePath,outputPath=path,accepted=true,exception=(string?)null});
+                }
+                E("apiReturned",api,new{modelIndex=model.Index,outputPath=path,elapsedMs=1});}
             E("documentSnapshot","afterSave",new{modelIndex=model.Index,pathName=path,centralPath=detach?path:model.SourcePath,isWorkshared=true,isDetached=false,isModified=false,isReadOnly=false,worksets=new[]{new{isOpen=all,owner=detach&&relinquish?"Ewg":"",isEditable=detach&&relinquish}}});
             if(detach&&relinquish)
             {

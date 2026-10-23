@@ -35,7 +35,7 @@ public static class ParallelQueueProbe
         var started = events.Single(e => e.Type == "parallelQueueStarted");
         if (started.Data.GetProperty("documentsBefore").GetInt32() != 0 ||
             !started.Data.GetProperty("sequenceSources").Deserialize<string[]>(Contract.Json)!.SequenceEqual(sources) || started.Sequence <= ready.Sequence || planned.Sequence <= started.Sequence ||
-            planned.Data.GetProperty("revitUser").GetString() != user || planned.Data.GetProperty("automaticDialogActions").GetBoolean() ||
+            planned.Data.GetProperty("revitUser").GetString() != user || planned.Data.GetProperty("automaticDialogActions").GetBoolean() != (plan.DialogRules != null) ||
             !planned.Data.GetProperty("models").Deserialize<ProbeQueueModel[]>(Contract.Json)!.SequenceEqual(models))
             throw new InvalidDataException("План очереди или начальное состояние сеанса не подтверждены.");
         if (progress.RunId != plan.RunId || progress.SessionIndex != index || !progress.IsComplete || !progress.AllSavesVerified ||
@@ -59,6 +59,7 @@ public static class ParallelQueueProbe
                 e.Data.GetProperty("revitUser").GetString() == user && VerificationTarget.SamePath(e.Data.GetProperty("outputPath").GetString()!, Path.Combine(plan.RunDirectory, m.OutputFileName))) != 1))
                 throw new InvalidDataException("Не подтверждено резервирование выходных имён своего сеанса.");
         }
+        DialogRulesProof.Verify(plan, events, models);
         var previous = planned.Sequence;
         for (var i = 0; i < count; i++)
         {
@@ -80,7 +81,7 @@ public static class ParallelQueueProbe
                 row.Model != model || row.Outcome != "savedVerified" || row.Error != null || row.OutputPath == null || !VerificationTarget.SamePath(row.OutputPath, path) ||
                 row.StartedUtc > row.FinishedUtc || (i > 0 && row.StartedUtc < progress.Results[i - 1].FinishedUtc) ||
                 o.GetProperty("sourcePath").GetString() != model.SourcePath || o.GetProperty("revitUser").GetString() != user || o.GetProperty("mode").GetString() != mode ||
-                o.GetProperty("audit").GetBoolean() != audit || o.GetProperty("openAllWorksets").GetBoolean() != all || o.GetProperty("automaticDialogActions").GetBoolean() ||
+                o.GetProperty("audit").GetBoolean() != audit || o.GetProperty("openAllWorksets").GetBoolean() != all || o.GetProperty("automaticDialogActions").GetBoolean() != (plan.DialogRules != null) ||
                 !VerificationTarget.SamePath(o.GetProperty("outputPath").GetString()!, path))
                 throw new InvalidDataException("Неверные порядок, источник, параметры или результат модели очереди.");
             previous = options.Sequence;

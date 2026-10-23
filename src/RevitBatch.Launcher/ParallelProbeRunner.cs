@@ -174,6 +174,7 @@ internal static class ParallelProbeRunner
                         "sequenceModelStarting" => "Открывается",
                         "apiStarting" when e.Stage == "Save" => "Сохраняется",
                         "sequenceModelFinished" => e.Data.GetProperty("result").GetProperty("outcome").GetString() == "savedVerified" ? "Готово" : "Пропускается: " + e.Data.GetProperty("result").GetProperty("error").GetString(),
+                        "dialogActionResult" => e.Data.GetProperty("accepted").GetBoolean() ? "Автоответ принят: " + e.Data.GetProperty("dialogId").GetString() + " → " + e.Data.GetProperty("resultCode").GetInt32() : "Автоответ не принят; требуется ручной ответ",
                         "awaitingUser" => "Ожидает ответа пользователя",
                         "ready" => "Готов к работе",
                         "sequenceCompleted" => "Завершён",

@@ -15,14 +15,15 @@ public sealed class EventWriter(string logsDirectory, string runId, string sourc
     private long sequence;
     public string PrimaryPath => Path.Combine(logsDirectory, source + ".events.jsonl");
     public string FallbackPath => Path.Combine(fallbackRoot ?? Contract.LocalLogs, runId, source + ".events.jsonl");
-    public void Write(string type, string stage, object? data = null)
+    public void Write(string type, string stage, object? data = null) { WriteConfirmed(type, stage, data); }
+    public bool WriteConfirmed(string type, string stage, object? data = null)
     {
         lock (gate)
         {
             var record = new DiagnosticEvent(Contract.SchemaVersion, Contract.BuildId, runId, sessionIndex,
                 source, Environment.ProcessId, ++sequence, DateTimeOffset.UtcNow, elapsed.ElapsedMilliseconds,
                 type, stage, JsonSerializer.SerializeToElement(data ?? new { }, Contract.Json));
-            try { Append(PrimaryPath, record); }
+            try { Append(PrimaryPath, record); return true; }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 record = record with { LogWriteError = ex.ToString() };
@@ -34,6 +35,7 @@ public sealed class EventWriter(string logsDirectory, string runId, string sourc
                     catch (Exception finalError) when (finalError is IOException or UnauthorizedAccessException) { Console.Error.WriteLine(finalError); }
                     Console.Error.WriteLine($"Отказ записи журнала: {fallbackError.Message}. Аварийный путь: {emergency}");
                 }
+                return false;
             }
         }
     }

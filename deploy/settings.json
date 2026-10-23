@@ -9,5 +9,6 @@
   "restUseProxy": false,
   "readinessWarningSeconds": 180,
   "maxResultPathLength": 250,
-  "sessionWarningThreshold": 4
+  "sessionWarningThreshold": 4,
+  "rulesFile": "dialog-rules.json"
 }
