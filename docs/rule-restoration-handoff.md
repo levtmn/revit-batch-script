@@ -1,6 +1,8 @@
 # Data-only restoration handoff (.22.1)
 
-The native .22/d5ca7801 review passed the missing-rule/manual-wait/active-peer branch. The next bounded gate adds the confirmed missing-link rule back to job data while preserving every application binary from .22. Requirements remain ТЗ v1.3; native restoration is pending. This handoff is not a new engine, a repeated .21 baseline, or full П13/П14 acceptance.
+Native update, d911dad0: the bounded restoration recipe passes on unchanged .22 binaries. Both sessions load the new rule hash/ID, Test_S2 receives one accepted action and native API result 1002 without manual waiting, and both locals save. All 81 events and 802,302 full journal bytes/hashes agree. See [the field review](field-test-2026-10-23-rule-restoration25.md). No executable fix/rebuild/reinstall/repeat is indicated; the original handoff below is complete. Same-file operator editing, simultaneous automatic sibling handling and full П13/П14 remain open.
+
+The native .22/d5ca7801 review passed the missing-rule/manual-wait/active-peer branch. The next bounded gate adds the confirmed missing-link rule back to job data while preserving every application binary from .22. Requirements remain ТЗ v1.3; the selected native restoration now passes by d911dad0. This handoff is not a new engine, a repeated .21 baseline, or full П13/П14 acceptance.
 
 The published artifact and exact validation are recorded in [release-diagnostic22-1.md](release-diagnostic22-1.md).
 
@@ -43,7 +45,7 @@ Local data validation uses an ignored helper referencing the exact released .22 
 
 Package review independently compares every original file: only dialog-rules.json and package-sha256.json may differ. All executable/runtime/installed-module/build-info/settings/bootstrap bytes must equal .22; inventory, all CMD CRLF bytes, new source payload, no private API/RVT/DOCX/helpers and archive reproduction are checked. Wrong-base rejection is required. The existing 259-group suite and exact API compile remain the earlier .22 validation, not a freshly run test count for .22.1. Windows CMD dispatch and native Revit execution are not claimed from Linux checks.
 
-## One owner run and independent review
+## Original owner run and independent review (completed by d911dad0; do not repeat)
 
 Use ПРОВЕРКА возврата правила.txt from the new ZIP. On the same workstation/profile with installed .22, run Run-Rule-Restoration.cmd once. There is no file selection prompt; answer 1/1/1, select the existing output root and confirm 1 after checking the two groups and one enabled rule. The owner waits for completion, without holding a missing-link dialog for the old peer notice. If a dialog remains/unexpected message/failure occurs, Ctrl+C preserves running children and a partial TXT is returned without retry. Ordinary export remains available. No expert model/3D comparison or manual JSON editing is requested.
 
