@@ -1,6 +1,6 @@
 # Diagnostic .21 scoped missing-link rule handoff (23 October 2026)
 
-Scope: docs/dialog-rules.md; requirements remain ТЗ v1.3. Native .19 local list execution and the selected .20 detach/Audit/all-open branch already pass. This increment adds Run-List-Rules.cmd / --batch-rules / menu 20 and one enabled data-file TaskDialog_Unresolved_References → 1002 rule. This rule's identifier/manual action is repeatedly observed; the automatic API response still needs the new native field run. Existing commands remain manual.
+Scope: docs/dialog-rules.md; requirements remain ТЗ v1.3. Native .19 local list execution and the selected .20 detach/Audit/all-open branch already pass. This increment adds Run-List-Rules.cmd / --batch-rules / menu 20 and one enabled data-file TaskDialog_Unresolved_References → 1002 rule. This rule's identifier/manual action is repeatedly observed; the first automatic API response and queue continuation now pass by a6106064; see field-test-2026-10-23-rules23.md. Published binaries/ZIP remain unchanged. Existing commands remain manual.
 
 - Executable commit: `bdf821479b9d57d464408d1ea00d14a3ef1a4f0f`.
 - BuildId: `0.1.0+bdf821479b9d.bdf821479b9d57d464408d1ea00d14a3ef1a4f0f`.
@@ -16,6 +16,8 @@ Release: https://github.com/levtmn/revit-batch-script/releases/tag/v0.1.0-diagno
 
 Owner handoff: ПРОВЕРКА автоответа.txt. With Revit 2025 closed, install the new add-in once; run Run-List-Rules.cmd once; Enter selects Test_S2 then Test_S1 in one group. Choose **1/1/1** (local/no-Audit/closed worksets), accept an existing output root, then confirm 1. Return one TXT, also on failure; no retry before review. If the missing-links dialog remains, manually choose ignore/open and return the evidence. Unexpected messages stay manual. Models and Revit remain open; no minimization, ten-minute wait, geometry review or manual reopen is needed. ПРАВИЛА сообщений.txt documents supported file changes for later runs; no rule-removal rerun is requested now.
 
-Native .21 automatic response, removal/re-addition, sibling/post-queue checks, other warning/failure mechanisms and full П14 remain open. No global input/window matching, source synchronization, process kill/restart or new full acceptance claim is added. Remaining choice/content/default/path/closure/fault/load/acceptance gates and .17 slot-1 minimized observation stay open.
+The first native .21 automatic response now passes; removal/re-addition, sibling/post-queue checks, other warning/failure mechanisms and full П13/П14 remain open. No global input/window matching, source synchronization, process kill/restart or new full acceptance claim is added. Remaining choice/content/default/path/closure/fault/load/acceptance gates and .17 slot-1 minimized observation stay open.
 
 Ignored evidence: artifacts/diagnostic21-build.log, diagnostic21-tests.log, diagnostic21-api-build.log, diagnostic21-handoff/package-validation.json and diagnostic21-cli-smoke/validation.json. The clean managed build worktree is archived after package validation and copying out the CLI artifacts.
+
+Field update, a6106064: native TaskDialog API event result 1002 and the bound accepted action pair confirm automatic response, followed by two saved/open locals. All 69 events, exact installed hashes and all 462,717 raw journal bytes/hash agree. Keep the current package/installation and do not repeat the successful recipe. This evidence-only update does not rerun tests/API compilation or change executable files.
