@@ -1,5 +1,7 @@
 # Data-file TaskDialog rules (.21)
 
+Candidate .23 adds only the separately bound [two-callback diagnostic](parallel-rule-probe.md), holding two owned known callbacks before their ordinary responses. Production rules never wait. Native coordination remains unverified and requires one new TXT.
+
 The [data-only .22.1 restoration handoff](rule-restoration-handoff.md) now passes natively by d911dad0 on unchanged .22 binaries: the new rule receives accepted API 1002, with no manual wait, and both locals save. See [the restoration review](field-test-2026-10-23-rule-restoration25.md). No repeat/rebuild/reinstall is indicated; same-file operator editing, simultaneous automatic sibling handling and other acceptance gates remain open.
 
 Native removal update, d5ca7801 (.22): private empty rules restore manual waiting, and a sibling completes its local model before the native manual answer; both save. See [the removal/peer review](field-test-2026-10-23-rule-removal24.md). No repeat is needed. Restoration without rebuilding, other rules and full П13/П14 remain separate.

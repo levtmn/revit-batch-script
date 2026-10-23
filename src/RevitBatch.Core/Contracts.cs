@@ -64,6 +64,7 @@ public sealed record SessionManifest
     public VerificationTarget? Verification { get; init; }
     public DialogRulesSnapshot? DialogRules { get; init; }
     public DialogRulesSnapshot? RuleRemovalSource { get; init; }
+    public bool ParallelRules { get; init; }
     public string LogsDirectory => Path.Combine(RunDirectory, "_logs");
     [System.Text.Json.Serialization.JsonIgnore] public string SessionName => "session-" + SessionIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
     public void Validate(string token, string actualBuildId, string? manifestPath = null)
@@ -75,6 +76,8 @@ public sealed record SessionManifest
         if (Operation is not ("probe" or "verify-detach" or "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or "probe-parallel" or "probe-parallel-queue" or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation or BatchLocal.RulesOperation)) throw new InvalidDataException("Неизвестная операция задания.");
         if ((DialogRules != null) != (Operation == BatchLocal.RulesOperation)) throw new InvalidDataException("Правила сообщений переданы другой операции задания.");
         DialogRules?.Parse();
+        if (ParallelRules && (Operation != BatchLocal.RulesOperation || DialogRules == null || RuleRemovalSource != null))
+            throw new InvalidDataException("Опыт двух автоответов передан другой операции.");
         if (RuleRemovalSource != null)
         {
             RuleRemovalProbe.ValidateSource(RuleRemovalSource);

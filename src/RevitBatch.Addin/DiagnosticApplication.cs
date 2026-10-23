@@ -468,7 +468,8 @@ public sealed class DiagnosticApplication : IExternalApplication
         {
             var message = e is TaskDialogShowingEventArgs task ? task.Message : e is MessageBoxShowingEventArgs box ? box.Message : null;
             var context = new DialogActionContext(manifest!.Operation, stage, ownsSessionClaim, active, executing, apiInProgress, finished, currentModel?.Index, currentModel?.SourcePath, outputPath);
-            if (dialogDispatcher?.TryApply(context, e.DialogId, e is TaskDialogShowingEventArgs, message, log!, code => e.OverrideResult(code)) == true) return;
+            var released = !manifest.ParallelRules || ParallelRuleProbe.Wait(manifest, context, e.DialogId, e is TaskDialogShowingEventArgs, log!);
+            if (released && dialogDispatcher?.TryApply(context, e.DialogId, e is TaskDialogShowingEventArgs, message, log!, code => e.OverrideResult(code)) == true) return;
             log!.Write("awaitingUser", stage, new { modelIndex = currentModel?.Index, sourcePath = currentModel?.SourcePath, e.DialogId, message, argsType = e.GetType().FullName, action = "manual", outputPath });
         }
         catch (Exception ex) { log!.Write("observerFailed", "dialog", new { exception = ex.ToString() }); }

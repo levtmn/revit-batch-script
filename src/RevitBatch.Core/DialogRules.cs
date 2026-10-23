@@ -97,6 +97,8 @@ public static class DialogRulesProof
 {
     public static void Verify(ParallelProbePlan plan, IReadOnlyList<DiagnosticEvent> events, ProbeQueueModel[] models)
     {
+        if (!plan.ParallelRules && events.Any(e => e.Type.StartsWith("ruleParallel", StringComparison.Ordinal)))
+            throw new InvalidDataException("События диагностической паузы переданы обычному заданию.");
         var loaded = events.Where(e => e.Type == "dialogRulesLoaded").ToArray();
         var requests = events.Where(e => e.Type == "dialogActionRequested").ToArray();
         var results = events.Where(e => e.Type == "dialogActionResult").ToArray();

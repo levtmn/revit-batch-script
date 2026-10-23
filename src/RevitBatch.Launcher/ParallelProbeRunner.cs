@@ -71,6 +71,8 @@ internal static class ParallelProbeRunner
         bool[] attempted = new bool[count], terminal = new bool[count], ready = new bool[count];
         bool[] pauseStarted = new bool[count], pauseActive = new bool[count];
         var pausePromptShown = false;
+        var parallelRulesReleased = false;
+        var parallelRulesFailed = false;
         var removalPromptShown = false;
         var removalIssueShown = false;
         var removalWaiting = false;
@@ -95,6 +97,23 @@ internal static class ParallelProbeRunner
                     break;
                 }
                 for (var i = 0; i < count; i++) Poll(i);
+                if (plan.ParallelRules && !parallelRulesReleased && !parallelRulesFailed && processes.All(p => p is { HasExited: false }))
+                {
+                    try
+                    {
+                        if (ParallelRuleProbe.TryRelease(plan, log))
+                        {
+                            parallelRulesReleased = true;
+                            output.WriteLine("Сообщения о связях обоих сеансов получены. Разрешены два собственных автоответа; далее ожидается сохранение обеих моделей.");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        parallelRulesFailed = true;
+                        log.Write("ruleParallelReleaseFailed", "rules", new { exception = ex.ToString() });
+                        output.WriteLine("Разрешение двух автоответов не подтверждено. Нажмите Ctrl+C и верните частичный TXT; диагностический лимит ожидания — 90 секунд.");
+                    }
+                }
                 if (plan.RuleRemovalSource != null && !removalPromptShown && !terminal[0] && terminal[1] && processes[0] is { HasExited: false } && processes[1] != null)
                 {
                     try
@@ -223,6 +242,8 @@ internal static class ParallelProbeRunner
                         "sequenceModelStarting" => "Открывается",
                         "apiStarting" when e.Stage == "Save" => "Сохраняется",
                         "sequenceModelFinished" => e.Data.GetProperty("result").GetProperty("outcome").GetString() == "savedVerified" ? "Готово" : "Пропускается: " + e.Data.GetProperty("result").GetProperty("error").GetString(),
+                        "ruleParallelDialogReady" => "Сообщение о связях получено; ожидается второй сеанс (пауза опыта, до 90 с)",
+                        "ruleParallelWaitFailed" => "Диагностическая пауза не подтверждена; требуется ручное решение, верните TXT",
                         "dialogActionResult" => e.Data.GetProperty("accepted").GetBoolean() ? "Автоответ принят: " + e.Data.GetProperty("dialogId").GetString() + " → " + e.Data.GetProperty("resultCode").GetInt32() : "Автоответ не принят; требуется ручной ответ",
                         "awaitingUser" => $"Ожидает ответа пользователя, PID {process.Id}",
                         "ready" => "Готов к работе",
