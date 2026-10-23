@@ -74,6 +74,8 @@ public static class ReportExporter
             if (sequences.Length > 0 && (sequences[0] != 1 || sequences.Zip(sequences.Skip(1)).Any(p => p.Second != p.First + 1))) issues.Add($"Пробел в последовательности: {stream.Key}.");
         }
         var parallel = File.Exists(Path.Combine(logs, "parallel-plan.json")) ? ParallelProbeReview.Evaluate(runDirectory) : null;
+        var inspection = events.Any(e => e.Type == "launcherStarting" && e.Data.TryGetProperty("command", out var c) && c.GetString() == "--inspect-messages")
+            ? MessageInspection.Review(runDirectory) : null;
         var b = new StringBuilder();
         b.AppendLine("Revit Batch — диагностический отчёт прототипа 0.1.0");
         b.AppendLine($"Формат: {Contract.SchemaVersion}; экспортёр: {Contract.BuildId}; время UTC: {DateTimeOffset.UtcNow:O}");
@@ -81,10 +83,12 @@ public static class ReportExporter
         if (requestedDirectory != runDirectory) b.AppendLine($"Исходная папка диагностики: {requestedDirectory}; конечная папка найдена по run-location.json с проверкой RunId.");
         b.AppendLine("Это диагностический снимок, а не протокол приёмки П01–П19.");
         b.AppendLine("\n=== ИТОГ ===");
-        b.AppendLine(parallel == null ? Describe(events) : parallel.Passed
+        b.AppendLine(inspection != null ? inspection.Passed ? $"Исследование без сохранения подтверждено. Сообщений FailuresProcessing: {inspection.FailureMessages}; кандидатов из ТЗ: {inspection.ObservedCandidates.Length}. Автоматическое исправление не проверялось." : "Исследование сообщений не подтверждено полностью; см. отдельную проверку и события."
+            : parallel == null ? Describe(events) : parallel.Passed
             ? parallel.ParallelRules?.Passed == true ? "Два сообщения о недоступных связях обработаны в собственных сеансах после общей диагностической паузы. Оба результата сохранены; это не полная приёмка." : parallel.RuleRemoval?.Passed == true ? "Опыт удаления правила подтверждён: ручное ожидание первого сеанса, работа второго и оба сохранения. Это не полная приёмка." : parallel.Batch ? "Обработка списка подтверждена: результаты всех сеансов сохранены, модели остаются открытыми. Это не полная приёмка." : parallel.Background ? "Фоновый опыт подтверждён: паузы не менее десяти минут, отклики API и продолжение трёх очередей. Все шесть моделей открыты. Это не полная приёмка." : parallel.SessionCount == 3 ? "Три параллельные очереди по две модели подтверждены. Все шесть документов остаются открытыми. Это не полная приёмка." : parallel.Queued ? "Две параллельные очереди по две модели подтверждены. Все четыре документа остаются открытыми. Это не полная приёмка." : "Двухпроцессный Probe подтверждён по двум привязкам, моделям и наблюдениям Launcher. Это не полная пакетная приёмка."
             : parallel.Batch ? "Обработка списка подтверждена не полностью. Смотрите результаты каждого сеанса; запущенные Revit не закрываются." : "Параллельный Probe подтверждён не полностью. Смотрите отдельную проверку каждого сеанса; запущенные Revit не закрываются.");
         if (parallel != null) b.AppendLine($"\n=== ПРОВЕРКА СЕАНСОВ ({parallel.SessionCount}) ===\n" + Redact(JsonSerializer.Serialize(parallel, Contract.Json)));
+        if (inspection != null) b.AppendLine("\n=== ПРОВЕРКА ИССЛЕДОВАНИЯ СООБЩЕНИЙ ===\n" + Redact(JsonSerializer.Serialize(inspection, Contract.Json)));
         var lastCall = events.LastOrDefault(e => e.Type == "apiStarting");
         if (lastCall != null) b.AppendLine($"Последний начатый API-вызов: {lastCall.Stage}, {lastCall.TimestampUtc:O}");
         var ready = events.LastOrDefault(e => e.Type == "ready");
@@ -110,7 +114,8 @@ public static class ReportExporter
         foreach (var name in new[] { "run-plan.json", "run-location.json", "environment.json", "settings.snapshot.json", "build-info.json", "list-validation.json", "list-server-check.json", "preview-plan.json", "run-preparation.json", "dialog-rules.snapshot.json", "rule-removal-source.json", ParallelRuleProbe.MarkerFile, ParallelRuleProbe.ReleaseFile, "prepared-plan.json", "plan-summary.txt", "session-1.pid.json", "session-1.result.json", "sequence-progress.json", "save-failure-evidence.json", "save-failure-check.json", "saveas-failure-evidence.json", "saveas-failure-check.json", "verification-summary.json", "verification-controlled.json", "verification-source.json", "verification-output.json" }.Concat(parallel == null ? Array.Empty<string>() :
             new[] { "parallel-plan.json", "parallel-check.json" }
                 .Concat(Enumerable.Range(1, parallel.SessionCount).SelectMany(i => new[] { "manifest", "pid", "claim", "result", "launch-failure", "sequence-progress" }.Select(suffix => $"session-{i}.{suffix}.json")))
-                .Concat(parallel.Sessions.Where(s => s.Pid != null).Select(s => "bootstrap-rejection-" + s.Pid + ".json"))).Distinct())
+                .Concat(parallel.Sessions.Where(s => s.Pid != null).Select(s => "bootstrap-rejection-" + s.Pid + ".json")))
+                .Concat(inspection == null ? Array.Empty<string>() : new[] { "session-1.manifest.json", "session-1.claim.json" }).Distinct())
         {
             var path = Path.Combine(logs, name);
             b.AppendLine($"\n=== {name} ===");

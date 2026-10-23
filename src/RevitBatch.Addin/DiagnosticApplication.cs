@@ -41,6 +41,7 @@ public sealed class DiagnosticApplication : IExternalApplication
     private bool saveAsFaultDialogObserved;
     private Document? retainedSaveAsDocument;
     private DialogRuleDispatcher? dialogDispatcher;
+    private MessageInspectionProbe? messageInspection;
     private string stage = "bootstrap";
     private string? outputPath;
 
@@ -195,6 +196,15 @@ public sealed class DiagnosticApplication : IExternalApplication
             ui.DialogBoxShowing += Dialog;
             app.FailuresProcessing += Failures;
             active = true;
+            if (manifest.Operation == MessageInspection.Operation)
+            {
+                currentModel = new ProbeQueueModel(1, manifest.SourcePath, "");
+                outputPath = null;
+                messageInspection = new MessageInspectionProbe(ui, manifest, log);
+                messageInspection.Run(ui, Call);
+                Finish("messagesInspected", null);
+                return;
+            }
             if (manifest.Operation == "verify-detach")
             {
                 outputPath = manifest.Verification!.OutputPath;
@@ -295,7 +305,7 @@ public sealed class DiagnosticApplication : IExternalApplication
         }
         catch (Exception ex)
         {
-            log.Write(manifest.Operation == "verify-detach" ? "verificationFailed" : manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation or BatchLocal.RulesOperation ? "sequenceFailed" : "probeFailed", stage, new { outputPath, exception = ex.ToString(), note = manifest.Operation == "verify-detach" ? "Закрываются только временные фоновые документы проверки, без сохранения." : "Открытый документ автоматически не закрывается." });
+            log.Write(manifest.Operation == MessageInspection.Operation ? "messageInspectionFailed" : manifest.Operation == "verify-detach" ? "verificationFailed" : manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation or BatchLocal.RulesOperation ? "sequenceFailed" : "probeFailed", stage, new { outputPath, exception = ex.ToString(), note = manifest.Operation == "verify-detach" ? "Закрываются только временные фоновые документы проверки, без сохранения." : "Открытый документ автоматически не закрывается." });
             Finish("failed", ex.ToString());
         }
         finally
@@ -480,6 +490,12 @@ public sealed class DiagnosticApplication : IExternalApplication
         try
         {
             var accessor = e.GetFailuresAccessor();
+            if (manifest!.Operation == MessageInspection.Operation)
+            {
+                messageInspection?.Observe(accessor, new FailureObservationContext(manifest.Operation, stage, ownsSessionClaim,
+                    active, executing, apiInProgress, finished, false));
+                return;
+            }
             foreach (var failure in accessor.GetFailureMessages())
             {
                 var id = failure.GetFailureDefinitionId();
@@ -498,7 +514,7 @@ public sealed class DiagnosticApplication : IExternalApplication
                 catch (Exception ex) { log.Write("observerFailed", "resolutions", new { failureDefinitionId = id.Guid, exception = ex.ToString() }); }
             }
         }
-        catch (Exception ex) { log!.Write("observerFailed", "failures", new { exception = ex.ToString() }); }
+        catch (Exception ex) { log!.Write(manifest?.Operation == MessageInspection.Operation ? "messageInspectionObserverFailed" : "observerFailed", "failures", new { exception = ex.ToString() }); }
     }
 
     private void Finish(string outcome, string? error)
