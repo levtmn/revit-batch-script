@@ -63,6 +63,7 @@ public sealed record SessionManifest
     public int? SaveFailureModelIndex { get; init; }
     public VerificationTarget? Verification { get; init; }
     public DialogRulesSnapshot? DialogRules { get; init; }
+    public DialogRulesSnapshot? RuleRemovalSource { get; init; }
     public string LogsDirectory => Path.Combine(RunDirectory, "_logs");
     [System.Text.Json.Serialization.JsonIgnore] public string SessionName => "session-" + SessionIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
     public void Validate(string token, string actualBuildId, string? manifestPath = null)
@@ -74,6 +75,11 @@ public sealed record SessionManifest
         if (Operation is not ("probe" or "verify-detach" or "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or "probe-parallel" or "probe-parallel-queue" or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation or BatchLocal.RulesOperation)) throw new InvalidDataException("Неизвестная операция задания.");
         if ((DialogRules != null) != (Operation == BatchLocal.RulesOperation)) throw new InvalidDataException("Правила сообщений переданы другой операции задания.");
         DialogRules?.Parse();
+        if (RuleRemovalSource != null)
+        {
+            RuleRemovalProbe.ValidateSource(RuleRemovalSource);
+            if (Operation != BatchLocal.RulesOperation || DialogRules == null) throw new InvalidDataException("Исходные правила опыта переданы другой операции.");
+        }
         if (Operation is "probe-save-failure" or "probe-saveas-failure" ? SaveFailureModelIndex != 1 : SaveFailureModelIndex != null)
             throw new InvalidDataException("Тестовый отказ сохранения первой модели разрешён только отдельной командой.");
         if (Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation)

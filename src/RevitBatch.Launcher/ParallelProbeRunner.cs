@@ -71,6 +71,9 @@ internal static class ParallelProbeRunner
         bool[] attempted = new bool[count], terminal = new bool[count], ready = new bool[count];
         bool[] pauseStarted = new bool[count], pauseActive = new bool[count];
         var pausePromptShown = false;
+        var removalPromptShown = false;
+        var removalIssueShown = false;
+        var removalWaiting = false;
         long[] printed = new long[count], startedAt = new long[count];
         string?[] readErrors = new string?[count];
         ProcessIdentity?[] identities = new ProcessIdentity?[count];
@@ -92,6 +95,45 @@ internal static class ParallelProbeRunner
                     break;
                 }
                 for (var i = 0; i < count; i++) Poll(i);
+                if (plan.RuleRemovalSource != null && !removalPromptShown && !terminal[0] && terminal[1] && processes[0] is { HasExited: false } && processes[1] != null)
+                {
+                    try
+                    {
+                        var own = ParallelProbeReview.Events(plan.RunDirectory, plan.RunId, "session-1");
+                        if (own.Any(e => e.Pid != processes[0]!.Id || e.SessionIndex != 1)) throw new InvalidDataException("Событие другого процесса/сеанса.");
+                        if (RuleRemovalProbe.IsWaiting(own))
+                        {
+                            var peerReview = ParallelProbeReview.Evaluate(plan.RunDirectory).Sessions.Single(s => s.SessionIndex == 2);
+                            if (peerReview.Passed)
+                            {
+                                var wait = own.Single(e => e.Type == "awaitingUser");
+                                var peerEvents = ParallelProbeReview.Events(plan.RunDirectory, plan.RunId, "session-2");
+                                var peer = peerEvents.Single(e => e.Type == "sequenceCompleted");
+                                if (peerReview.Pid != processes[1]!.Id || peerEvents.Any(e => e.Pid != processes[1]!.Id || e.SessionIndex != 2) ||
+                                    peerEvents.Single(e => e.Type == "apiStarting" && e.Stage == "CreateNewLocal").TimestampUtc <= wait.TimestampUtc || peer.TimestampUtc > DateTimeOffset.UtcNow)
+                                    throw new InvalidDataException("Не подтверждён порядок работы соседнего сеанса во время ожидания.");
+                                log.Write("ruleRemovalPeerCompleted", "rules", new { waitingPid = processes[0]!.Id, peerPid = processes[1]!.Id,
+                                    waitingSequence = wait.Sequence, peerSequence = peer.Sequence });
+                                output.WriteLine($"[Сеанс 2, PID {processes[1]!.Id}] Сохранение подтверждено, пока сеанс 1 ждёт ответа. Теперь в окне о недоступных связях сеанса 1 (PID {processes[0]!.Id}) выберите «Игнорировать и продолжить открытие проекта».");
+                                removalPromptShown = true;
+                            }
+                            else if (!removalIssueShown)
+                            {
+                                output.WriteLine("Сеанс 2 не подтвердил сохранение. Нажмите Ctrl+C в Launcher и верните частичный TXT без повторного запуска.");
+                                removalIssueShown = true;
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        if (!removalIssueShown)
+                        {
+                            log.Write("ruleRemovalPromptFailed", "rules", new { exception = ex.ToString() });
+                            output.WriteLine("Не удалось проверить подсказку опыта. Нажмите Ctrl+C в Launcher и верните частичный TXT без повторного запуска.");
+                        }
+                        removalIssueShown = true;
+                    }
+                }
                 if (plan.Background && !pausePromptShown && pauseStarted.All(x => x) && pauseActive.Any(x => x))
                 {
                     var waiting = Enumerable.Range(0, count).Where(i => pauseActive[i] && !terminal[i]).Select(i => i + 1).ToArray();
@@ -105,6 +147,13 @@ internal static class ParallelProbeRunner
                 var next = Array.FindIndex(attempted, a => !a);
                 if (next > 0 && (processes[next - 1] == null || ParallelProbePlan.MayStartSecond(ticks() - startedAt[next - 1], ready[next - 1], terminal[next - 1] || processes[next - 1]!.HasExited, readinessSeconds)))
                 {
+                    var removalMayStart = plan.RuleRemovalSource == null || removalWaiting || terminal[0] || processes[0] == null || processes[0]!.HasExited || ticks() - startedAt[0] >= (long)readinessSeconds * 1000;
+                    if (!removalMayStart) { await pause(); continue; }
+                    if (plan.RuleRemovalSource != null && !removalWaiting)
+                    {
+                        log.Write("ruleRemovalWaitNotObserved", "rules", new { readinessSeconds, firstTerminal = terminal[0] });
+                        output.WriteLine("Нужное ожидание связей пока не подтверждено; второй сеанс запускается по завершению первого или таймауту. Опыт может остаться неполным; верните TXT без повторного запуска.");
+                    }
                     if (!ready[next - 1] && processes[next - 1] != null)
                     {
                         log.Write("parallelReadinessReleased", "startup", new { sessionIndex = next, nextSessionIndex = next + 1, readinessSeconds, firstExited = processes[next - 1]!.HasExited });
@@ -175,13 +224,13 @@ internal static class ParallelProbeRunner
                         "apiStarting" when e.Stage == "Save" => "Сохраняется",
                         "sequenceModelFinished" => e.Data.GetProperty("result").GetProperty("outcome").GetString() == "savedVerified" ? "Готово" : "Пропускается: " + e.Data.GetProperty("result").GetProperty("error").GetString(),
                         "dialogActionResult" => e.Data.GetProperty("accepted").GetBoolean() ? "Автоответ принят: " + e.Data.GetProperty("dialogId").GetString() + " → " + e.Data.GetProperty("resultCode").GetInt32() : "Автоответ не принят; требуется ручной ответ",
-                        "awaitingUser" => "Ожидает ответа пользователя",
+                        "awaitingUser" => $"Ожидает ответа пользователя, PID {process.Id}",
                         "ready" => "Готов к работе",
                         "sequenceCompleted" => "Завершён",
                         _ => null
                     } : e.Type switch
                     {
-                        "awaitingUser" => "Ожидает ответа пользователя",
+                        "awaitingUser" => $"Ожидает ответа пользователя, PID {process.Id}",
                         "backgroundWaitStarted" => "Первая модель сохранена. Фоновая пауза десять минут.",
                         "backgroundHeartbeat" => $"Фоновый отклик: {e.Data.GetProperty("elapsedMs").GetInt64() / 1000} из {BackgroundProbe.WaitSeconds} с.",
                         "backgroundWaitCompleted" => "Фоновая пауза завершена; далее вторая модель.",
@@ -196,10 +245,12 @@ internal static class ParallelProbeRunner
                     if (e.Type == "backgroundWaitCompleted") pauseActive[i] = false;
                     printed[i] = e.Sequence;
                 }
+                if (plan.RuleRemovalSource != null && i == 0) removalWaiting = RuleRemovalProbe.IsWaiting(events);
                 readErrors[i] = null;
             }
             catch (Exception ex)
             {
+                if (plan.RuleRemovalSource != null && i == 0) removalWaiting = false;
                 if (readErrors[i] != ex.Message) log.Write("parallelEvidenceReadIssue", "monitor", new { m.SessionIndex, exception = ex.ToString() });
                 readErrors[i] = ex.Message;
             }

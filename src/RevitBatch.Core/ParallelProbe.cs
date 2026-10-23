@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace RevitBatch.Core;
 
 public sealed record ParallelSessionPlan(int SessionIndex, string SourcePath, string[]? SequenceSources = null);
-public sealed record ParallelProbePlan(string RunId, string BuildId, string RunDirectory, int LauncherPid, ParallelSessionPlan[] Sessions, bool Queued = false, bool ThreeProcesses = false, bool Background = false, BatchOutputPlan? Batch = null, bool BatchOptions = false, DialogRulesSnapshot? DialogRules = null)
+public sealed record ParallelProbePlan(string RunId, string BuildId, string RunDirectory, int LauncherPid, ParallelSessionPlan[] Sessions, bool Queued = false, bool ThreeProcesses = false, bool Background = false, BatchOutputPlan? Batch = null, bool BatchOptions = false, DialogRulesSnapshot? DialogRules = null, DialogRulesSnapshot? RuleRemovalSource = null)
 {
     public const string Operation = "probe-parallel";
     public static string Source(int index) => index switch
@@ -29,6 +29,7 @@ public sealed record ParallelProbePlan(string RunId, string BuildId, string RunD
     {
         if (Batch != null) BatchLocal.Validate(this);
         DialogRules?.Parse();
+        RuleRemovalProbe.Validate(this);
         if (!Guid.TryParseExact(RunId, "N", out _) || BuildId != Contract.BuildId || LauncherPid <= 0 ||
             !Path.IsPathFullyQualified(RunDirectory) || (DialogRules != null && (Batch == null || !BatchOptions)) || (BatchOptions && Batch == null) || (ThreeProcesses && !Queued) || (Background && !ThreeProcesses) || (Batch != null && (!Queued || ThreeProcesses || Background)) || Sessions == null || Sessions.Length != SessionCount ||
             Sessions.Where((s, i) => s == null || s.SessionIndex != i + 1 || s.SourcePath != Sources(i + 1)[0] || (Queued ? s.SequenceSources == null || !s.SequenceSources.SequenceEqual(Sources(i + 1)) : s.SequenceSources is { Length: > 0 })).Any())
@@ -39,13 +40,13 @@ public sealed record ParallelProbePlan(string RunId, string BuildId, string RunD
         Validate();
         if (manifest.RunId != RunId || manifest.BuildId != BuildId || !VerificationTarget.SamePath(manifest.RunDirectory, RunDirectory) ||
             manifestPath == null || !VerificationTarget.SamePath(manifestPath, Path.Combine(RunDirectory, "_logs", manifest.SessionName + ".manifest.json")) ||
-            manifest.Operation != JobOperation || manifest.DialogRules != DialogRules || manifest.SourcePath != Sources(manifest.SessionIndex)[0] ||
+            manifest.Operation != JobOperation || manifest.DialogRules != DialogRules || manifest.RuleRemovalSource != RuleRemovalSource || manifest.SourcePath != Sources(manifest.SessionIndex)[0] ||
             !manifest.SequenceSources.SequenceEqual(Queued ? Sources(manifest.SessionIndex) : []) || manifest.Mode != (Batch?.Mode ?? "local") || manifest.Audit != (Batch?.Audit ?? false) || manifest.OpenAllWorksets != (Batch?.OpenAllWorksets ?? false))
             throw new InvalidDataException("Задание не соответствует своему сеансу параллельного Probe.");
     }
     public SessionManifest Manifest(int index) => new() { RunId = RunId, RunDirectory = RunDirectory,
         SourcePath = Sources(index)[0], SessionIndex = index, Operation = JobOperation, SequenceSources = Queued ? Sources(index) : [],
-        Mode = Batch?.Mode ?? "local", Audit = Batch?.Audit ?? false, OpenAllWorksets = Batch?.OpenAllWorksets ?? false, DialogRules = DialogRules };
+        Mode = Batch?.Mode ?? "local", Audit = Batch?.Audit ?? false, OpenAllWorksets = Batch?.OpenAllWorksets ?? false, DialogRules = DialogRules, RuleRemovalSource = RuleRemovalSource };
     public static ParallelProbePlan Load(string directory)
     {
         var logs = Path.Combine(directory, "_logs");
@@ -57,6 +58,10 @@ public sealed record ParallelProbePlan(string RunId, string BuildId, string RunD
             throw new InvalidDataException("Параллельный план не соответствует корневому заданию.");
         if (plan.DialogRules != null && !File.ReadAllBytes(Path.Combine(logs, "dialog-rules.snapshot.json")).SequenceEqual(plan.DialogRules.Bytes()))
             throw new InvalidDataException("Файл правил задания изменён после подтверждения.");
+        var removalSource = root.TryGetProperty("ruleRemovalSource", out var removal) ? removal.Deserialize<DialogRulesSnapshot>(Contract.Json) : null;
+        if (removalSource != plan.RuleRemovalSource || File.Exists(Path.Combine(logs, "rule-removal-source.json")) != (plan.RuleRemovalSource != null) ||
+            plan.RuleRemovalSource != null && Contract.ReadJson<DialogRulesSnapshot>(Path.Combine(logs, "rule-removal-source.json")) != plan.RuleRemovalSource)
+            throw new InvalidDataException("Исходные правила опыта не соответствуют подтверждённому плану.");
         return plan;
     }
     public static bool MayStartSecond(long elapsedMs, bool ready, bool exited, int timeoutSeconds) =>
@@ -89,6 +94,7 @@ public sealed record ParallelProbeReview(bool Passed, bool ProcessOverlapObserve
     public int SessionCount { get; init; } = 2;
     public bool Background { get; init; }
     public bool Batch { get; init; }
+    public RuleRemovalCheck? RuleRemoval { get; init; }
     public BackgroundResourceSummary[] Resources { get; init; } = [];
     public static IReadOnlyList<DiagnosticEvent> Events(string directory, string runId, string source, bool forensicPrefix = false)
     {
@@ -127,7 +133,7 @@ public sealed record ParallelProbeReview(bool Passed, bool ProcessOverlapObserve
     public static ParallelProbeReview Evaluate(string directory)
     {
         List<string> issues = []; List<ParallelSessionReview> reviews = [];
-        bool overlap = false, completion = false, queued = false, background = false; var count = 2; var batch = false; BackgroundResourceSummary[] resources = [];
+        bool overlap = false, completion = false, queued = false, background = false; var count = 2; var batch = false; BackgroundResourceSummary[] resources = []; RuleRemovalCheck? removal = null;
         try
         {
             var logs = Path.Combine(directory, "_logs");
@@ -224,11 +230,16 @@ public sealed record ParallelProbeReview(bool Passed, bool ProcessOverlapObserve
                 (!batch && count != 3 || e.Data.GetProperty("sessionCount").GetInt32() == count) &&
                 e.Data.GetProperty("pids").EnumerateArray().Select(p => (int?)p.GetInt32()).SequenceEqual(reviews.Select(s => s.Pid)));
             overlap = Observed(batch ? "allStarted" : count == 3 ? "thirdStarted" : "secondStarted"); completion = Observed("completed");
+            if (plan.RuleRemovalSource != null)
+            {
+                removal = RuleRemovalProbe.Check(plan, reviews.ToArray(), monitor);
+                issues.AddRange(removal.Issues);
+            }
             if (plan.Background) resources = BackgroundProbe.VerifyResources(plan, monitor, reviews.ToArray());
             if (!overlap) issues.Add("Одновременное существование всех процессов не подтверждено.");
             if (!completion) issues.Add("Все процессы не подтверждены работающими после результатов всех сеансов; Launcher мог быть закрыт раньше.");
         }
         catch (Exception ex) { issues.Add(ex.Message); }
-        return new(issues.Count == 0 && reviews.Count == count && reviews.All(s => s.Passed), overlap, completion, reviews.ToArray(), issues.ToArray()) { Queued = queued, SessionCount = count, Background = background, Batch = batch, Resources = resources };
+        return new(issues.Count == 0 && reviews.Count == count && reviews.All(s => s.Passed), overlap, completion, reviews.ToArray(), issues.ToArray()) { Queued = queued, SessionCount = count, Background = background, Batch = batch, Resources = resources, RuleRemoval = removal };
     }
 }

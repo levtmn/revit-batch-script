@@ -5,7 +5,7 @@ namespace RevitBatch.Launcher;
 
 // Integrated preparation only. No process factory, manifest token or result-folder creator belongs here.
 internal sealed record PreparationLaunch(string RunId, string Directory, BatchListDocument Document, BatchOutputPlan Plan,
-    ListServerCheckResult Check, Settings Settings, CancellationToken Stop, DialogRulesSnapshot? DialogRules = null);
+    ListServerCheckResult Check, Settings Settings, CancellationToken Stop, DialogRulesSnapshot? DialogRules = null, DialogRulesSnapshot? RuleRemovalSource = null);
 
 internal static class PrepareRunCommand
 {
@@ -18,7 +18,7 @@ internal static class PrepareRunCommand
         string? defaultFile = null, string? settingsPath = null, string? profileDirectory = null,
         DateTimeOffset? startedLocal = null, Func<Settings, RevitEnvironment>? inspect = null,
         Func<BatchListDocument, Settings, EventWriter, CancellationToken, Task<ListServerCheckResult>>? check = null,
-        CancellationToken cancellationToken = default, Func<PreparationLaunch, Task<int>>? execute = null, Action<Settings>? additionalGuard = null, bool selectExecutionOptions = false, bool useDialogRules = false)
+        CancellationToken cancellationToken = default, Func<PreparationLaunch, Task<int>>? execute = null, Action<Settings>? additionalGuard = null, bool selectExecutionOptions = false, bool useDialogRules = false, bool ruleRemoval = false)
     {
         var started = startedLocal ?? DateTimeOffset.Now;
         var id = Guid.NewGuid().ToString("N");
@@ -30,12 +30,13 @@ internal static class PrepareRunCommand
             operation = execute == null ? "prepare-run" : useDialogRules ? BatchLocal.RulesOperation : selectExecutionOptions ? BatchLocal.OptionsOperation : BatchLocal.Operation, diagnosticOnly = true, revitStarted = false, startedLocal = started });
         var buildInfo = Path.Combine(AppContext.BaseDirectory, "build-info.json");
         if (File.Exists(buildInfo)) File.Copy(buildInfo, Path.Combine(logs, "build-info.json"));
-        log.Write("launcherStarting", "preparation", new { command = execute == null ? "--prepare-run" : useDialogRules ? "--batch-rules" : selectExecutionOptions ? "--batch" : "--batch-local", bootLogPath = Environment.GetEnvironmentVariable("REVIT_BATCH_BOOT_LOG") });
+        log.Write("launcherStarting", "preparation", new { command = ruleRemoval ? "--probe-rule-removal" : execute == null ? "--prepare-run" : useDialogRules ? "--batch-rules" : selectExecutionOptions ? "--batch" : "--batch-local", bootLogPath = Environment.GetEnvironmentVariable("REVIT_BATCH_BOOT_LOG") });
         log.Write("runPreparationStarting", "preparation");
-        output.WriteLine(execute == null ? "Подготовка задания: список, REST, настройки открытия и пути результатов. Revit не запускается." : useDialogRules ? "Запуск по списку с правилами сообщений. Подтверждённые TaskDialog получают автоответ; остальные сообщения ручные. Модели остаются открытыми." : selectExecutionOptions ? "Запуск по списку с выбором режима, Audit и рабочих наборов. Все диалоги ручные. Модели остаются открытыми." : "Запуск по списку: новые локальные копии; Audit: Нет; рабочие наборы: Редактируемые. Все диалоги ручные. Модели остаются открытыми.");
+        output.WriteLine(execute == null ? "Подготовка задания: список, REST, настройки открытия и пути результатов. Revit не запускается." : ruleRemoval ? "Опыт удаления правила: два новых Revit, все сообщения ручные. Модели остаются открытыми." : useDialogRules ? "Запуск по списку с правилами сообщений. Подтверждённые TaskDialog получают автоответ; остальные сообщения ручные. Модели остаются открытыми." : selectExecutionOptions ? "Запуск по списку с выбором режима, Audit и рабочих наборов. Все диалоги ручные. Модели остаются открытыми." : "Запуск по списку: новые локальные копии; Audit: Нет; рабочие наборы: Редактируемые. Все диалоги ручные. Модели остаются открытыми.");
         output.WriteLine("Папка диагностического задания: " + directory);
+        if (ruleRemoval) output.WriteLine("ОПЫТ УДАЛЕНИЯ ПРАВИЛА: два новых Revit. Test_S2 ждёт ручного ответа, Test_S1 во втором сеансе должен сохраниться. Исходный JSON не изменяется. Не отвечайте на сообщение о связях до подсказки Launcher.");
         settingsPath ??= Path.Combine(AppContext.BaseDirectory, "settings.json");
-        var example = defaultFile ?? Path.Combine(AppContext.BaseDirectory, "examples", execute == null ? "Revit_Batch_prepare-run.txt" : useDialogRules ? "Revit_Batch_run-rules.txt" : selectExecutionOptions ? "Revit_Batch_run-options.txt" : "Revit_Batch_run-local.txt");
+        var example = defaultFile ?? Path.Combine(AppContext.BaseDirectory, "examples", ruleRemoval ? "Revit_Batch_rule-removal.txt" : execute == null ? "Revit_Batch_prepare-run.txt" : useDialogRules ? "Revit_Batch_run-rules.txt" : selectExecutionOptions ? "Revit_Batch_run-options.txt" : "Revit_Batch_run-local.txt");
         inspect ??= settings =>
         {
             var exe = EnvironmentProbe.FindRevit(settings);
@@ -52,15 +53,17 @@ internal static class PrepareRunCommand
         BatchOutputPlan? plan = null;
         ListServerCheckResult? acceptedCheck = null;
         DialogRulesSnapshot? dialogRules = null;
+        DialogRulesSnapshot? ruleRemovalSource = null;
         List<DialogRulesSnapshot> ruleAttempts = [];
         string outcome = "incomplete";
         void Persist() => Contract.WriteJson(Path.Combine(logs, "run-preparation.json"), new { runId = id,
             buildId = Contract.BuildId, diagnosticOnly = true, revitStarted = false, resultDirectoryCreated = false,
-            outcome, inputs, serverAttempts, pathAttempts, acceptedCheck, plan, dialogRules, ruleAttempts });
+            outcome, inputs, serverAttempts, pathAttempts, acceptedCheck, plan, dialogRules, ruleAttempts, ruleRemovalSource });
         Persist();
         var exitCode = 1;
         try
         {
+            if (ruleRemoval && !useDialogRules) throw new InvalidDataException("Опыт удаления требует режима правил.");
             if (useDialogRules && (execute == null || !selectExecutionOptions)) throw new InvalidDataException("Правила разрешены только запуску списка с выбором параметров.");
             var settings = Contract.ReadJson<Settings>(settingsPath);
             Guard(settings); // Before the first input prompt and before any REST request.
@@ -90,6 +93,11 @@ internal static class PrepareRunCommand
                     foreach (var issue in document.Issues) output.WriteLine(issue.LineNumber is { } line ? $"  строка {line}: {issue.Message}" : issue.Message);
                     output.WriteLine("Исправьте файл или выберите другой; путь запрашивается повторно.");
                     continue;
+                }
+                if (ruleRemoval)
+                {
+                    try { RuleRemovalProbe.ValidateDocument(document); }
+                    catch (InvalidDataException ex) { output.WriteLine(ex.Message + " Повторите выбор файла."); continue; }
                 }
                 while (true)
                 {
@@ -142,9 +150,10 @@ internal static class PrepareRunCommand
             }
             File.WriteAllBytes(Path.Combine(logs, "list.txt"), document.OriginalBytes!);
             BatchOutputPlanner.ValidateLimits(settings.MaxResultPathLength, settings.SessionWarningThreshold);
-            var mode = execute != null && !selectExecutionOptions ? "local" : Choice("Выберите вариант открытия файлов:\n[1] - Создать новый локальный\n[2] - Отсоединить от файла хранилища", "1", "2") == "1" ? "local" : "detach";
-            var audit = (execute == null || selectExecutionOptions) && Choice("Выполнить проверку моделей?\n[1] - Нет\n[2] - Да", "1", "2") == "2";
-            var all = (execute == null || selectExecutionOptions) && Choice("Выберите способ открытия рабочих наборов:\n[1] - Редактируемые\n[2] - Все", "1", "2") == "2";
+            var mode = ruleRemoval || execute != null && !selectExecutionOptions ? "local" : Choice("Выберите вариант открытия файлов:\n[1] - Создать новый локальный\n[2] - Отсоединить от файла хранилища", "1", "2") == "1" ? "local" : "detach";
+            var audit = !ruleRemoval && (execute == null || selectExecutionOptions) && Choice("Выполнить проверку моделей?\n[1] - Нет\n[2] - Да", "1", "2") == "2";
+            var all = !ruleRemoval && (execute == null || selectExecutionOptions) && Choice("Выберите способ открытия рабочих наборов:\n[1] - Редактируемые\n[2] - Все", "1", "2") == "2";
+            if (ruleRemoval) output.WriteLine("Параметры опыта: новый локальный; Audit: Нет; рабочие наборы: Редактируемые (закрыты).");
             log.Write("runPreparationOptions", "preparation", new { mode, audit, openAllWorksets = all });
             OutputFolderPrompt.Read(reader, output, log, profileDirectory, root =>
             {
@@ -159,8 +168,9 @@ internal static class PrepareRunCommand
                     $"  строка {e.LineNumber}: {e.SourcePath} — {e.Reason}: {e.Length}, допустимо {e.Limit}."));
             }, "Укажите путь для сохранения файлов:");
             var summary = BatchOutputPlanner.Summary(plan!, acceptedCheck.AcceptedSummary(), execute != null);
-            if (dialogRules != null) summary = summary.Replace("Все диалоги обрабатываются вручную.", "Известные TaskDialog получают автоответ; остальные сообщения обрабатываются вручную.");
+            if (dialogRules != null) summary = summary.Replace("Все диалоги обрабатываются вручную.", ruleRemoval ? "Все сообщения этого опыта обрабатываются вручную; правило недоступных связей удалено из копии." : "Известные TaskDialog получают автоответ; остальные сообщения обрабатываются вручную.");
             if (dialogRules != null) summary += $"Правила сообщений: {dialogRules.SourcePath}; SHA-256: {dialogRules.Sha256}; включено: {dialogRules.Parse().Rules.Count(r => r.Enabled)}.\n";
+            if (ruleRemoval) summary += "Опыт удаления правила: включённых правил 0. Не отвечайте на сообщение о связях, пока Launcher не подтвердит сохранение сеанса 2.\n";
             File.WriteAllText(Path.Combine(logs, "plan-summary.txt"), summary);
             outcome = "awaitingConfirmation";
             Persist();
@@ -174,7 +184,7 @@ internal static class PrepareRunCommand
             {
                 outcome = "launchConfirmed"; Persist();
                 log.Write("batchLaunchConfirmed", "preparation", new { document.Sha256 });
-                return await execute(new(id, directory, document, plan!, acceptedCheck, settings, stop.Token, dialogRules));
+                return await execute(new(id, directory, document, plan!, acceptedCheck, settings, stop.Token, dialogRules, ruleRemovalSource));
             }
             Contract.WriteJson(Path.Combine(logs, "prepared-plan.json"), new { schemaVersion = 1, runId = id,
                 buildId = Contract.BuildId, diagnosticOnly = true, executable = false, confirmedUtc = DateTimeOffset.UtcNow,
@@ -218,6 +228,14 @@ internal static class PrepareRunCommand
                 dialogRules = DialogRulesSnapshot.Capture(rulesPath);
                 ruleAttempts.Add(dialogRules);
                 Persist(); // Preserve attempted bytes even if the JSON/rules are rejected.
+                if (ruleRemoval)
+                {
+                    ruleRemovalSource = dialogRules;
+                    Contract.WriteJson(Path.Combine(logs, "rule-removal-source.json"), ruleRemovalSource);
+                    dialogRules = RuleRemovalProbe.RemoveFromCopy(ruleRemovalSource, Path.Combine(logs, "rule-removal.rules.json"));
+                    ruleAttempts.Add(dialogRules);
+                    log.Write("ruleRemovalPrepared", "rules", new { original = ruleRemovalSource, removed = dialogRules });
+                }
                 log.Write("dialogRulesRead", "rules", new { dialogRules.SourcePath, dialogRules.Sha256, rules = dialogRules.Parse() });
                 Persist();
             }
