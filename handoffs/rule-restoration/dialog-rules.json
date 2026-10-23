@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "rules": [
+    {
+      "id": "ignore-unresolved-links-restored-d5ca7801",
+      "mechanism": "dialog",
+      "dialogId": "TaskDialog_Unresolved_References",
+      "action": "overrideResult",
+      "result": 1002,
+      "enabled": true,
+      "description": "Правило возвращено по ручному сообщению из отчёта d5ca7801365a4341a0dc521da1da0e9b: игнорировать недоступные связи и продолжить открытие проекта. ID и код 1002 подтверждены журналом Revit 25.1.0.44."
+    }
+  ]
+}

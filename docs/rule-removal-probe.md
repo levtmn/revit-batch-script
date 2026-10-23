@@ -1,5 +1,7 @@
 # Bounded missing-rule and active-peer probe (.22)
 
+The next restoration gate is prepared as the [data-only .22.1 handoff](rule-restoration-handoff.md), reusing all .22 application binaries. Native restoration remains pending; the passed removal recipe is not repeated.
+
 Native update, d5ca7801: this removal/active-peer recipe passes. Both sessions load empty rules, with zero automatic actions; the entire peer CreateNewLocal/Open/Save and result precede the manual journal Ignore/1002 answer in slot 1. Both locals save and remain open; all 83 events and 803,283 full journal bytes/hashes agree. See [the field review](field-test-2026-10-23-rule-removal24.md). No rebuild/reinstall/repeat is indicated. Restoration is the next separate gate; full П13/П14 remains open. The original handoff below is historical and complete.
 
 This increment follows the passed .21/a6106064 native automatic response. Probe-Rule-Removal.cmd / --probe-rule-removal / menu 21 prepares the removal half of П14. It is one new two-process run and one TXT, not a repetition of the one-process automatic response. Rule restoration is a subsequent separate gate after reviewing this run; full П13/П14, unknown/foreign/post-queue handling and other rules remain open. Requirements remain ТЗ v1.3.

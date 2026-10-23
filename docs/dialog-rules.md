@@ -1,5 +1,7 @@
 # Data-file TaskDialog rules (.21)
 
+The next restoration gate is prepared as the [data-only .22.1 handoff](rule-restoration-handoff.md), reusing all .22 application binaries. Native restoration remains pending; the passed removal recipe is not repeated.
+
 Native removal update, d5ca7801 (.22): private empty rules restore manual waiting, and a sibling completes its local model before the native manual answer; both save. See [the removal/peer review](field-test-2026-10-23-rule-removal24.md). No repeat is needed. Restoration without rebuilding, other rules and full П13/П14 remain separate.
 
 Native update, a6106064: the first Test_S2 → Test_S1 local/no-Audit/closed recipe now passes. One bound accepted request/result and the full native journal API event result 1002 confirm automatic handling; both saves and continuation pass. See [the field review](field-test-2026-10-23-rules23.md). No rebuild/reinstall/repeat is indicated; restoration, simultaneous automatic sibling/foreign/post-queue handling and full П13/П14 remain open.
