@@ -1,6 +1,6 @@
 # Diagnostic .22 missing-rule/peer handoff (23 October 2026)
 
-Scope: docs/rule-removal-probe.md; requirements remain ТЗ v1.3. Native .21/a6106064 already verifies the first automatic missing-link answer and queue continuation. This increment implements only the removal/active-peer half of the next gate. Restoration and full П13/П14 remain separate; native .22 execution is pending.
+Scope: docs/rule-removal-probe.md; requirements remain ТЗ v1.3. Native .21/a6106064 already verifies the first automatic missing-link answer and queue continuation. This increment implements only the removal/active-peer half of the next gate. Restoration and full П13/П14 remain separate; native .22 removal/active-peer execution now passes by d5ca7801. See [the field review](field-test-2026-10-23-rule-removal24.md). No executable change, rebuild, reinstall or repetition is indicated.
 
 - Executable commit: `c7f9b6b1c2f5d05b2222765ffca180d302ff93b5`.
 - BuildId: `0.1.0+c7f9b6b1c2f5.c7f9b6b1c2f5d05b2222765ffca180d302ff93b5`.
@@ -14,8 +14,8 @@ Probe-Rule-Removal.cmd creates a private empty rules file and preserves the exac
 
 Release: https://github.com/levtmn/revit-batch-script/releases/tag/v0.1.0-diagnostic.22
 
-Owner handoff: ПРОВЕРКА удаления правила.txt. With Revit 2025 closed, install the .22 add-in once. Run Probe-Rule-Removal.cmd once, Enter for its two-group fixture, an existing output root and confirmation 1. There are no 1/1/1 option questions. Leave the first missing-links dialog unanswered, return to Launcher with Alt+Tab, wait for its peer-save-confirmed notice, then choose Ignore in that dialog. Return one TXT, also on failure; no retry, manual JSON edit, minimization, ten-minute pause, geometry comparison or reopen. Unknown/second-slot messages or failure -> partial TXT. Models and processes remain open. Restoration is a later separate run after reviewing this evidence, without repeating the successful .21 automatic-response gate now.
+Original owner handoff (now complete by d5ca7801; do not repeat): ПРОВЕРКА удаления правила.txt. With Revit 2025 closed, install the .22 add-in once. Run Probe-Rule-Removal.cmd once, Enter for its two-group fixture, an existing output root and confirmation 1. There are no 1/1/1 option questions. Leave the first missing-links dialog unanswered, return to Launcher with Alt+Tab, wait for its peer-save-confirmed notice, then choose Ignore in that dialog. Return one TXT, also on failure; no retry, manual JSON edit, minimization, ten-minute pause, geometry comparison or reopen. Unknown/second-slot messages or failure -> partial TXT. Models and processes remain open. Restoration is a later separate run after reviewing this evidence, without repeating the successful .21 automatic-response gate now.
 
-No source synchronization, automatic dialog response, process kill/restart or foreign-window control is added by this probe. Other rules, native removal/restoration/sibling/post-queue/foreign/manual/logging-rejection/variant/content/default/path/closure/fault/load acceptance and the prior .17 slot-1 minimized observation remain open.
+No source synchronization, automatic dialog response, process kill/restart or foreign-window control is added by this probe. Restoration, other rules, simultaneous automatic sibling/post-queue/foreign/logging-rejection/variant/content/default/path/closure/fault/load acceptance and the prior .17 slot-1 minimized observation remain open.
 
 Ignored evidence: artifacts/diagnostic22-tests.log, diagnostic22-tests-build.log, diagnostic22-api-build.log, diagnostic22-build.log, diagnostic22-handoff/package-validation.json and diagnostic22-cli-smoke/validation.json. The clean managed build worktree is archived after copying out and validating package/CLI artifacts.

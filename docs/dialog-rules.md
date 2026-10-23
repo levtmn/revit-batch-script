@@ -1,6 +1,8 @@
 # Data-file TaskDialog rules (.21)
 
-Native update, a6106064: the first Test_S2 → Test_S1 local/no-Audit/closed recipe now passes. One bound accepted request/result and the full native journal API event result 1002 confirm automatic handling; both saves and continuation pass. See [the field review](field-test-2026-10-23-rules23.md). No rebuild/reinstall/repeat is indicated; removal/re-addition, sibling/foreign/post-queue and full П13/П14 remain open.
+Native removal update, d5ca7801 (.22): private empty rules restore manual waiting, and a sibling completes its local model before the native manual answer; both save. See [the removal/peer review](field-test-2026-10-23-rule-removal24.md). No repeat is needed. Restoration without rebuilding, other rules and full П13/П14 remain separate.
+
+Native update, a6106064: the first Test_S2 → Test_S1 local/no-Audit/closed recipe now passes. One bound accepted request/result and the full native journal API event result 1002 confirm automatic handling; both saves and continuation pass. See [the field review](field-test-2026-10-23-rules23.md). No rebuild/reinstall/repeat is indicated; restoration, simultaneous automatic sibling/foreign/post-queue handling and full П13/П14 remain open.
 
 This is the first bounded Stage 5 rule increment after .20/8844ae7c passes. Run-List-Rules.cmd / --batch-rules / menu 20 enables rules in the selectable list pipeline. Run-List.cmd, Run-List-Local.cmd and old probes remain manual. The shipped file enables only the repeatedly field-observed TaskDialog_Unresolved_References → 1002. No failure-resolution/delete-warning engine or other automatic response is shipped; requirements remain ТЗ v1.3 and full П14 is pending.
 
@@ -26,7 +28,7 @@ Local checks cover malformed/ambiguous data, exact BOM bytes/frozen changes, rep
 
 The first new field recipe is one local/no-Audit/closed-workset queue, Test_S2 then Test_S1. It adds a new automatic-dialog gate to already confirmed model operations; it does not repeat their acceptance. One add-in update, one Run-List-Rules.cmd run, choices 1/1/1 and one TXT. No ten-minute wait/minimization/manual reopen. The missing-link message should receive 1002 automatically and the next model should finish. If it remains visible, the owner uses the already agreed manual Ignore response and returns TXT without retry. Other unexpected dialogs stay open for partial export. Guides: ПРОВЕРКА автоответа.txt and ПРАВИЛА сообщений.txt.
 
-Other rules, removal/re-addition with native sibling progress, strict post-queue/foreign-session field observation, native logging/override rejection, all prior open mode/content/default/link/closure/path/load/П01–П19 boundaries remain separate. No full warning automation or acceptance is claimed.
+Other rules, restoration and simultaneous automatic sibling handling, strict post-queue/foreign-session field observation, native logging/override rejection, all prior open mode/content/default/link/closure/path/load/П01–П19 boundaries remain separate. No full warning automation or acceptance is claimed.
 
 ## API sources and target boundary
 
