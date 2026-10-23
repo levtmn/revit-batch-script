@@ -2,6 +2,8 @@
 
 The native .22/d5ca7801 review passed the missing-rule/manual-wait/active-peer branch. The next bounded gate adds the confirmed missing-link rule back to job data while preserving every application binary from .22. Requirements remain ТЗ v1.3; native restoration is pending. This handoff is not a new engine, a repeated .21 baseline, or full П13/П14 acceptance.
 
+The published artifact and exact validation are recorded in [release-diagnostic22-1.md](release-diagnostic22-1.md).
+
 ## Reused application and changed data
 
 Run-Rule-Restoration.cmd is a two-line wrapper around the existing Start.cmd --batch-rules route, supplying examples/Revit_Batch_rule-restoration.txt as the list argument. There is no new CLI flag/menu item/manifest operation/API call. This route consumes the supplied file without a file prompt. It still asks the existing mode/Audit/workset choices, output root and final confirmation. The owner chooses **1/1/1**, the remembered existing root and confirmation **1**. Sessions are Test_S2_R25 and Test_S1_R25, one model each. Normal ready-based staggering applies; the .22 removal wait/notice is not used.
