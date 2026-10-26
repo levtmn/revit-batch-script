@@ -4,6 +4,8 @@ Updated 16 October 2026 after reviewing the owner's RevitBatch.zip and revittest
 
 ## Owner-reported target
 
+Fixture update, 26 October 2026: the owner relayed the BIM manager's mapping of missing links to RSN://revit/Test/Test_S2_R25.rvt, the dimension warning («Удалить размер») to RSN://revit/Test/Test_ALL_R25.rvt, and coordination review to RSN://revit/Test/AR/Test_S2_AR_R25.rvt. These are reported test inputs, not new native warning/action proof. The remaining fixture paths are now known; use the existing .24 inspection on Test_ALL first, one TXT before the separate coordination run. See [mapping and evidence boundaries](warning-fixtures-2026-10-26.md) and ПРОВЕРКА размеров.txt. No executable/package change is needed.
+
 - Windows build 19045.6456; clients have 32 GB RAM.
 - Russian Revit 2021, 21.1.21.45, and Revit 2025, reported as 25.1.044. Only 2025.1/25.1.0.44 is supported by this pilot.
 - `revit`, `revit.vertikal.local`, `192.168.0.99`; the owner also supplied UNC `\\revit`. It is not an RSN model path. Host/Accelerator role assignment is unconfirmed.
