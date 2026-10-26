@@ -1,6 +1,6 @@
 # Diagnostic .25 publication and verification
 
-Date: 26 October 2026. Owner-approved dimension fallback, requirements v1.4. This is the first bounded native failure-resolution test; automatic Revit resolution is still pending the owner TXT.
+Date: 26 October 2026. Owner-approved dimension fallback, requirements v1.4. At publication this was the first bounded native failure-resolution test with native behavior pending. Field cee8e7fa now verifies the automatic DeleteElements fallback in the unsaved detached document; no repeat is required. See [native review](field-test-2026-10-26-dimension28.md).
 
 - Executable/source commit: `4932c29cd3a95fcf03f5d897ced5822af4ce6baa`.
 - BuildId: `0.1.0+4932c29cd3a9.4932c29cd3a95fcf03f5d897ced5822af4ce6baa`.
@@ -29,6 +29,6 @@ Evidence retained locally under `artifacts/diagnostic25-handoff/`, `artifacts/di
 
 Published GitHub prerelease assets report exactly the validated local ZIP/sidecar sizes and SHA-256 digests. The published lightweight tag resolves to the executable/source commit above, the release targets that same commit and its notes match the reviewed local body. Publication checks are retained in `artifacts/diagnostic25-handoff/publication-validation.json`. Subsequent documentation commits do not alter this source tag or executable package.
 
-## Owner handoff and pending proof
+## Original owner handoff and remaining boundaries
 
-Use only [ПРОВЕРКА автоисправления размеров.txt](../ПРОВЕРКА%20автоисправления%20размеров.txt): new extraction/install, one fixed command, root Enter/confirmation 1, manual ignore for links, OK only if the coordination warning remains, one TXT. Leave a manual dimension/unknown window and export partial evidence; no retries, saving, reopening or geometry inspection. Native review must corroborate the accepted scoped action, absence of manual DeleteDimensions, bound full journal and post-open element state. Native automatic dimension resolution, batch integration of this handler, coordination automation and full acceptance remain open. No old successful fixture run or .24 identifier capture is requested.
+Use only [ПРОВЕРКА автоисправления размеров.txt](../ПРОВЕРКА%20автоисправления%20размеров.txt): new extraction/install, one fixed command, root Enter/confirmation 1, manual ignore for links, OK only if the coordination warning remains, one TXT. Leave a manual dimension/unknown window and export partial evidence; no retries, saving, reopening or geometry inspection. Native review must corroborate the accepted scoped action, absence of manual DeleteDimensions, bound full journal and post-open element state. The selected native automatic fallback now passes by cee8e7fa. The original one-install/run/TXT handoff is complete and must not be repeated. Available-preferred DetachElements, batch integration of this handler, coordination automation, persistence and full acceptance remain open. This field review changes documentation only; published executable/tag/assets and build-test results are unchanged. No old successful fixture run or .24 identifier capture is requested.
