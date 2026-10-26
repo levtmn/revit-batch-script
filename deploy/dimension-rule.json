@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "dimension-detach-or-delete-approved-20261026",
+  "failureDefinitionId": "b44c8ba0-7a86-44c1-bbf1-2de8e2017266",
+  "preferredResolution": "DetachElements",
+  "fallbackResolution": "DeleteElements",
+  "enabled": true,
+  "maxAttempts": 1
+}

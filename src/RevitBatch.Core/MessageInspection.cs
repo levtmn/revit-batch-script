@@ -5,7 +5,7 @@ namespace RevitBatch.Core;
 public sealed record FailureObservationContext(string Operation, string Stage, bool OwnsClaim, bool Active,
     bool Executing, bool ApiInProgress, bool Finished, bool NewMainDocument)
 {
-    public bool MayObserve => Operation == MessageInspection.Operation && Stage == "OpenAndActivateDocument" &&
+    public bool MayObserve => MessageInspection.IsOperation(Operation) && Stage == "OpenAndActivateDocument" &&
         OwnsClaim && Active && Executing && ApiInProgress && !Finished && NewMainDocument;
 }
 
@@ -18,13 +18,16 @@ public sealed record MessageInspectionCheck(bool Passed, bool OpenSucceeded, int
 public static class MessageInspection
 {
     public const string Operation = "inspect-messages";
+    public static bool IsOperation(string operation) => operation is Operation or DimensionResolution.Operation;
     public static readonly string[] CandidateKeys = ["DimensionReferencesInvalid", "LinkInstanceNeedsReconcile"];
     public static void Validate(SessionManifest manifest)
     {
-        if (manifest.Operation == Operation && (manifest.Mode != "detach" || manifest.Audit || !manifest.OpenAllWorksets ||
+        if (IsOperation(manifest.Operation) && (manifest.Mode != "detach" || manifest.Audit || !manifest.OpenAllWorksets ||
             manifest.DialogRules != null || manifest.RuleRemovalSource != null || manifest.ParallelRules || manifest.Verification != null ||
             manifest.SaveFailureModelIndex != null || manifest.SequenceSources == null || manifest.SequenceSources.Length != 0))
-            throw new InvalidDataException("Исследование сообщений требует отсоединения, всех наборов, без Audit, правил и сохранения.");
+            throw new InvalidDataException("Исследование сообщений требует отсоединения, всех наборов, без Audit, правил диалогов и сохранения.");
+        if (manifest.Operation == DimensionResolution.Operation && manifest.SourcePath != DimensionResolution.Source)
+            throw new InvalidDataException("Опыт размеров ограничен согласованной Test_ALL_R25.");
     }
 
     public static MessageInspectionCheck Review(string directory)
@@ -37,15 +40,18 @@ public static class MessageInspection
             var logs = Path.Combine(directory, "_logs");
             var manifestPath = Path.Combine(logs, "session-1.manifest.json");
             var m = Contract.ReadJson<SessionManifest>(manifestPath);
-            if (m.Operation != Operation) throw new InvalidDataException("Это не задание исследования сообщений.");
+            if (!IsOperation(m.Operation)) throw new InvalidDataException("Это не задание исследования сообщений.");
             m.Validate(m.Token, Contract.BuildId, manifestPath);
+            var automatic=m.Operation==DimensionResolution.Operation;
             if (m.BuildId != Contract.BuildId || m.SessionIndex != 1 || !VerificationTarget.SamePath(m.RunDirectory, directory))
                 throw new InvalidDataException("Чужая сборка или папка исследования.");
             var plan=Contract.ReadJson<JsonElement>(Path.Combine(logs,"run-plan.json"));
             if (plan.GetProperty("runId").GetString()!=m.RunId || plan.GetProperty("buildId").GetString()!=m.BuildId ||
-                plan.GetProperty("operation").GetString()!=Operation || plan.GetProperty("source").GetString()!=m.SourcePath ||
+                plan.GetProperty("operation").GetString()!=m.Operation || plan.GetProperty("source").GetString()!=m.SourcePath ||
                 plan.GetProperty("mode").GetString()!="detach" || plan.GetProperty("audit").GetBoolean() || !plan.GetProperty("openAllWorksets").GetBoolean())
                 throw new InvalidDataException("План не соответствует исследуемой модели.");
+            if (automatic && plan.GetProperty("dimensionRules").Deserialize<DialogRulesSnapshot>(Contract.Json)!=m.DimensionRules)
+                throw new InvalidDataException("План не связан со снимком правила размеров.");
             var identity = Contract.ReadJson<ProcessIdentity>(Path.Combine(logs, "session-1.pid.json"));
             var claim = Contract.ReadJson<SessionClaim>(Path.Combine(logs, "session-1.claim.json"));
             if (identity.Pid <= 0 || claim.Pid != identity.Pid || claim.StartedUtc != identity.StartedUtc ||
@@ -89,7 +95,7 @@ public static class MessageInspection
                 var d=e.Data;
                 if (!(start.Sequence < e.Sequence && e.Sequence < end.Sequence) || e.Stage != start.Stage ||
                     d.GetProperty("modelIndex").GetInt32() != 1 || d.GetProperty("sourcePath").GetString() != m.SourcePath ||
-                    d.GetProperty("documentScope").GetString() != "newMainDocument" || d.GetProperty("action").GetString() != "manual" ||
+                    d.GetProperty("documentScope").GetString() != "newMainDocument" || d.GetProperty("action").GetString() != (automatic ? "observedBeforeAction" : "manual") ||
                     !Guid.TryParse(d.GetProperty("failureDefinitionId").GetString(),out var id) || id == Guid.Empty ||
                     d.GetProperty("cycle").GetInt32()<1 || string.IsNullOrWhiteSpace(d.GetProperty("severity").GetString()) || string.IsNullOrWhiteSpace(d.GetProperty("text").GetString()) ||
                     d.GetProperty("failingElementIds").EnumerateArray().Any(v=>!v.TryGetInt64(out _)) || d.GetProperty("additionalElementIds").EnumerateArray().Any(v=>!v.TryGetInt64(out _)) ||
@@ -108,14 +114,24 @@ public static class MessageInspection
                 completed.Data.GetProperty("failureMessages").GetInt32()!=failures.Length || completed.Data.GetProperty("saved").GetBoolean())
                 throw new InvalidDataException("Не подтверждено открытое несохранённое отсоединение.");
             var result=Contract.ReadJson<SessionResult>(Path.Combine(logs,"session-1.result.json"));
-            if (result.RunId!=m.RunId || result.SessionIndex!=1 || result.Outcome!="messagesInspected" || result.OutputPath!=null || result.Error!=null || result.FinishedUtc<completed.TimestampUtc)
+            if (result.RunId!=m.RunId || result.SessionIndex!=1 || result.Outcome!=(automatic ? "dimensionProbeCompleted" : "messagesInspected") || result.OutputPath!=null || result.Error!=null || result.FinishedUtc<completed.TimestampUtc)
                 throw new InvalidDataException("Нет успешного результата исследования.");
             openSucceeded = true;
             List<string> issues = [];
+            if (automatic) DimensionResolution.Verify(m,es);
             var skipped = es.Count(e => e.Type == "inspectionObserverSkipped");
             if (skipped != 0) issues.Add($"Пропущено наблюдений FailuresProcessing: {skipped}; принадлежность документов не подтверждена.");
             var forbidden = new[] { "dialogActionRequested", "dialogActionResult", "modelVerified", "dialogRulesLoaded", "observerFailed", "messageInspectionObserverFailed", "messageInspectionFailed", "ruleParallelDialogReady" };
-            if (es.Any(e => forbidden.Contains(e.Type))) issues.Add("Есть автоматическое действие или отказ наблюдения; полнота исследования не подтверждена.");
+            if (es.Any(e => forbidden.Contains(e.Type) || !automatic && (e.Type.StartsWith("dimension",StringComparison.Ordinal) || e.Type=="inspectionLinkedSkipped"))) issues.Add("Есть автоматическое действие или отказ наблюдения; полнота исследования не подтверждена.");
+            if (automatic)
+                foreach(var skippedEvent in es.Where(e=>e.Type=="inspectionLinkedSkipped"))
+                {
+                    var d=skippedEvent.Data;
+                    if (!(start.Sequence<skippedEvent.Sequence && skippedEvent.Sequence<end.Sequence) || skippedEvent.Stage!=start.Stage ||
+                        d.GetProperty("sourcePath").GetString()!=m.SourcePath || !d.GetProperty("isLinked").GetBoolean() ||
+                        !d.GetProperty("validDocument").GetBoolean() || !d.GetProperty("ownedOpenContext").GetBoolean())
+                        issues.Add("Не подтверждён пропуск связанного документа внутри собственного открытия.");
+                }
             return new(issues.Count == 0, openSucceeded, failureMessages, observedCandidates, issues.ToArray());
         }
         catch (Exception ex) { return new(false,openSucceeded,failureMessages,observedCandidates,[ex.Message]); }

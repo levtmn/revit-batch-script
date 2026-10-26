@@ -63,6 +63,7 @@ public sealed record SessionManifest
     public int? SaveFailureModelIndex { get; init; }
     public VerificationTarget? Verification { get; init; }
     public DialogRulesSnapshot? DialogRules { get; init; }
+    public DialogRulesSnapshot? DimensionRules { get; init; }
     public DialogRulesSnapshot? RuleRemovalSource { get; init; }
     public bool ParallelRules { get; init; }
     public string LogsDirectory => Path.Combine(RunDirectory, "_logs");
@@ -73,8 +74,10 @@ public sealed record SessionManifest
         if (!Guid.TryParseExact(RunId, "N", out _) || (ParallelProbePlan.IsParallelOperation(Operation) ? SessionIndex < 1 || !BatchLocal.IsOperation(Operation) && SessionIndex > (Operation is ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation ? 3 : 2) : SessionIndex != 1)) throw new InvalidDataException("Неверный идентификатор задания или сеанса.");
         if (Token.Length != 64 || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(Token), Encoding.UTF8.GetBytes(token))) throw new InvalidDataException("Неверный токен задания.");
         if (Mode is not ("local" or "detach")) throw new InvalidDataException("Неизвестный режим.");
-        if (Operation is not ("probe" or "verify-detach" or "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or "probe-parallel" or "probe-parallel-queue" or MessageInspection.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation or BatchLocal.RulesOperation)) throw new InvalidDataException("Неизвестная операция задания.");
+        if (Operation is not ("probe" or "verify-detach" or "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or "probe-parallel" or "probe-parallel-queue" or MessageInspection.Operation or DimensionResolution.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation or BatchLocal.RulesOperation)) throw new InvalidDataException("Неизвестная операция задания.");
         MessageInspection.Validate(this);
+        if ((DimensionRules != null) != (Operation == DimensionResolution.Operation)) throw new InvalidDataException("Правило размеров передано другой операции.");
+        if (DimensionRules != null) DimensionResolution.Parse(DimensionRules);
         if ((DialogRules != null) != (Operation == BatchLocal.RulesOperation)) throw new InvalidDataException("Правила сообщений переданы другой операции задания.");
         DialogRules?.Parse();
         if (ParallelRules && (Operation != BatchLocal.RulesOperation || DialogRules == null || RuleRemovalSource != null))

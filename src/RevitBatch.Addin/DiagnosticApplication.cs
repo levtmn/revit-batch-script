@@ -81,6 +81,8 @@ public sealed class DiagnosticApplication : IExternalApplication
             ownsSessionClaim = true;
             if (parallelContext) log = new EventWriter(manifest.LogsDirectory, manifest.RunId, manifest.SessionName, manifest.SessionIndex);
             log!.Write("bootstrapValidated", "bootstrap", new { exe, fileVersion, pid = process.Id, processStart = process.StartTime.ToUniversalTime(), assembly = Assembly.GetExecutingAssembly().Location });
+            if (manifest.DimensionRules != null && !log.WriteConfirmed("dimensionRuleLoaded", "bootstrap", new { sha256=manifest.DimensionRules.Sha256, rule=DimensionResolution.Parse(manifest.DimensionRules) }))
+                throw new IOException("Не удалось записать загрузку правила размеров; автоматическое действие отменено.");
             if (manifest.DialogRules != null)
             {
                 dialogDispatcher = new DialogRuleDispatcher(manifest.DialogRules);
@@ -196,13 +198,13 @@ public sealed class DiagnosticApplication : IExternalApplication
             ui.DialogBoxShowing += Dialog;
             app.FailuresProcessing += Failures;
             active = true;
-            if (manifest.Operation == MessageInspection.Operation)
+            if (MessageInspection.IsOperation(manifest.Operation))
             {
                 currentModel = new ProbeQueueModel(1, manifest.SourcePath, "");
                 outputPath = null;
                 messageInspection = new MessageInspectionProbe(ui, manifest, log);
                 messageInspection.Run(ui, Call);
-                Finish("messagesInspected", null);
+                Finish(manifest.Operation==DimensionResolution.Operation ? "dimensionProbeCompleted" : "messagesInspected", null);
                 return;
             }
             if (manifest.Operation == "verify-detach")
@@ -305,7 +307,7 @@ public sealed class DiagnosticApplication : IExternalApplication
         }
         catch (Exception ex)
         {
-            log.Write(manifest.Operation == MessageInspection.Operation ? "messageInspectionFailed" : manifest.Operation == "verify-detach" ? "verificationFailed" : manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation or BatchLocal.RulesOperation ? "sequenceFailed" : "probeFailed", stage, new { outputPath, exception = ex.ToString(), note = manifest.Operation == "verify-detach" ? "Закрываются только временные фоновые документы проверки, без сохранения." : "Открытый документ автоматически не закрывается." });
+            log.Write(MessageInspection.IsOperation(manifest.Operation) ? "messageInspectionFailed" : manifest.Operation == "verify-detach" ? "verificationFailed" : manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation or BatchLocal.RulesOperation ? "sequenceFailed" : "probeFailed", stage, new { outputPath, exception = ex.ToString(), note = manifest.Operation == "verify-detach" ? "Закрываются только временные фоновые документы проверки, без сохранения." : "Открытый документ автоматически не закрывается." });
             Finish("failed", ex.ToString());
         }
         finally
@@ -490,10 +492,10 @@ public sealed class DiagnosticApplication : IExternalApplication
         try
         {
             var accessor = e.GetFailuresAccessor();
-            if (manifest!.Operation == MessageInspection.Operation)
+            if (MessageInspection.IsOperation(manifest!.Operation))
             {
                 messageInspection?.Observe(accessor, new FailureObservationContext(manifest.Operation, stage, ownsSessionClaim,
-                    active, executing, apiInProgress, finished, false));
+                    active, executing, apiInProgress, finished, false), e);
                 return;
             }
             foreach (var failure in accessor.GetFailureMessages())
@@ -514,7 +516,7 @@ public sealed class DiagnosticApplication : IExternalApplication
                 catch (Exception ex) { log.Write("observerFailed", "resolutions", new { failureDefinitionId = id.Guid, exception = ex.ToString() }); }
             }
         }
-        catch (Exception ex) { log!.Write(manifest?.Operation == MessageInspection.Operation ? "messageInspectionObserverFailed" : "observerFailed", "failures", new { exception = ex.ToString() }); }
+        catch (Exception ex) { log!.Write(manifest!=null && MessageInspection.IsOperation(manifest.Operation) ? "messageInspectionObserverFailed" : "observerFailed", "failures", new { exception = ex.ToString() }); }
     }
 
     private void Finish(string outcome, string? error)
