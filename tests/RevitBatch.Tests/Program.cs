@@ -20,7 +20,7 @@ var failed = 0;
 var count = 0;
 if (args.FirstOrDefault() == "--message-inspection-tests")
 {
-    foreach (var test in MessageInspectionTests.Cases().Concat(DimensionResolutionTests.Cases())) await Test(test.Name, test.Run);
+    foreach (var test in MessageInspectionTests.Cases().Concat(DimensionResolutionTests.Cases()).Concat(CoordinationResolutionTests.Cases())) await Test(test.Name, test.Run);
     Console.WriteLine($"{count - failed}/{count} test groups passed.");
     return failed == 0 ? 0 : 1;
 }
@@ -33,7 +33,7 @@ if (args.FirstOrDefault() == "--parallel-rule-tests")
 foreach (var test in BackgroundProbeTests.Cases().Concat(ThreeQueueProbeTests.Cases()).Concat(ParallelQueueProbeTests.Cases()).Concat(ParallelProbeTests.Cases())) await TestAsync(test.Name, test.Run);
 foreach (var test in ParallelRuleTests.Cases().Concat(RuleRemovalTests.Cases()).Concat(DialogRulesTests.Cases()).Concat(BatchOptionsTests.Cases()).Concat(BatchLocalTests.Cases())) await TestAsync(test.Name, test.Run);
 foreach (var test in PrepareRunTests.Cases()) await TestAsync(test.Name, test.Run);
-foreach (var test in MessageInspectionTests.Cases().Concat(DimensionResolutionTests.Cases())) await Test(test.Name, test.Run);
+foreach (var test in MessageInspectionTests.Cases().Concat(DimensionResolutionTests.Cases()).Concat(CoordinationResolutionTests.Cases())) await Test(test.Name, test.Run);
 foreach (var test in OutputPlanTests.Cases()) await Test(test.Name, test.Run);
 foreach (var test in ListServerCheckTests.Cases()) await TestAsync(test.Name, test.Run);
 foreach (var test in BatchListParserTests.Cases()) await Test(test.Name, test.Run);

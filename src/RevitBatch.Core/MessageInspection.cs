@@ -18,7 +18,7 @@ public sealed record MessageInspectionCheck(bool Passed, bool OpenSucceeded, int
 public static class MessageInspection
 {
     public const string Operation = "inspect-messages";
-    public static bool IsOperation(string operation) => operation is Operation or DimensionResolution.Operation;
+    public static bool IsOperation(string operation) => operation is Operation or DimensionResolution.Operation or CoordinationResolution.Operation;
     public static readonly string[] CandidateKeys = ["DimensionReferencesInvalid", "LinkInstanceNeedsReconcile"];
     public static void Validate(SessionManifest manifest)
     {
@@ -26,7 +26,7 @@ public static class MessageInspection
             manifest.DialogRules != null || manifest.RuleRemovalSource != null || manifest.ParallelRules || manifest.Verification != null ||
             manifest.SaveFailureModelIndex != null || manifest.SequenceSources == null || manifest.SequenceSources.Length != 0))
             throw new InvalidDataException("Исследование сообщений требует отсоединения, всех наборов, без Audit, правил диалогов и сохранения.");
-        if (manifest.Operation == DimensionResolution.Operation && manifest.SourcePath != DimensionResolution.Source)
+        if ((manifest.Operation is DimensionResolution.Operation or CoordinationResolution.Operation) && manifest.SourcePath != DimensionResolution.Source)
             throw new InvalidDataException("Опыт размеров ограничен согласованной Test_ALL_R25.");
     }
 
@@ -42,7 +42,8 @@ public static class MessageInspection
             var m = Contract.ReadJson<SessionManifest>(manifestPath);
             if (!IsOperation(m.Operation)) throw new InvalidDataException("Это не задание исследования сообщений.");
             m.Validate(m.Token, Contract.BuildId, manifestPath);
-            var automatic=m.Operation==DimensionResolution.Operation;
+            var automatic=m.Operation is DimensionResolution.Operation or CoordinationResolution.Operation;
+            var coordination=m.Operation==CoordinationResolution.Operation;
             if (m.BuildId != Contract.BuildId || m.SessionIndex != 1 || !VerificationTarget.SamePath(m.RunDirectory, directory))
                 throw new InvalidDataException("Чужая сборка или папка исследования.");
             var plan=Contract.ReadJson<JsonElement>(Path.Combine(logs,"run-plan.json"));
@@ -52,6 +53,8 @@ public static class MessageInspection
                 throw new InvalidDataException("План не соответствует исследуемой модели.");
             if (automatic && plan.GetProperty("dimensionRules").Deserialize<DialogRulesSnapshot>(Contract.Json)!=m.DimensionRules)
                 throw new InvalidDataException("План не связан со снимком правила размеров.");
+            if (coordination && plan.GetProperty("coordinationRules").Deserialize<DialogRulesSnapshot>(Contract.Json)!=m.CoordinationRules)
+                throw new InvalidDataException("План не связан со снимком правила координаций.");
             var identity = Contract.ReadJson<ProcessIdentity>(Path.Combine(logs, "session-1.pid.json"));
             var claim = Contract.ReadJson<SessionClaim>(Path.Combine(logs, "session-1.claim.json"));
             if (identity.Pid <= 0 || claim.Pid != identity.Pid || claim.StartedUtc != identity.StartedUtc ||
@@ -81,6 +84,8 @@ public static class MessageInspection
                 !options.Data.GetProperty("openAllWorksets").GetBoolean() || options.Data.GetProperty("audit").GetBoolean() ||
                 options.Data.GetProperty("saveAllowed").GetBoolean() || options.Data.GetProperty("automaticDialogActions").GetBoolean())
                 throw new InvalidDataException("Изменены параметры безопасного исследования.");
+            if (options.Data.TryGetProperty("automaticCoordinationActions",out var coordinationOption) && coordinationOption.GetBoolean()!=coordination)
+                throw new InvalidDataException("Режим обработки координаций не соответствует операции.");
             var start = One("apiStarting"); var end = One("apiReturned");
             if (start.Stage != "OpenAndActivateDocument" || end.Stage != start.Stage ||
                 !(bootstrap.Sequence < ready.Sequence && ready.Sequence < catalog.Sequence && catalog.Sequence < options.Sequence && options.Sequence < start.Sequence && start.Sequence < end.Sequence))
@@ -114,15 +119,16 @@ public static class MessageInspection
                 completed.Data.GetProperty("failureMessages").GetInt32()!=failures.Length || completed.Data.GetProperty("saved").GetBoolean())
                 throw new InvalidDataException("Не подтверждено открытое несохранённое отсоединение.");
             var result=Contract.ReadJson<SessionResult>(Path.Combine(logs,"session-1.result.json"));
-            if (result.RunId!=m.RunId || result.SessionIndex!=1 || result.Outcome!=(automatic ? "dimensionProbeCompleted" : "messagesInspected") || result.OutputPath!=null || result.Error!=null || result.FinishedUtc<completed.TimestampUtc)
+            if (result.RunId!=m.RunId || result.SessionIndex!=1 || result.Outcome!=(coordination ? "coordinationProbeCompleted" : automatic ? "dimensionProbeCompleted" : "messagesInspected") || result.OutputPath!=null || result.Error!=null || result.FinishedUtc<completed.TimestampUtc)
                 throw new InvalidDataException("Нет успешного результата исследования.");
             openSucceeded = true;
             List<string> issues = [];
             if (automatic) DimensionResolution.Verify(m,es);
+            if (coordination) CoordinationResolution.Verify(m,es);
             var skipped = es.Count(e => e.Type == "inspectionObserverSkipped");
             if (skipped != 0) issues.Add($"Пропущено наблюдений FailuresProcessing: {skipped}; принадлежность документов не подтверждена.");
             var forbidden = new[] { "dialogActionRequested", "dialogActionResult", "modelVerified", "dialogRulesLoaded", "observerFailed", "messageInspectionObserverFailed", "messageInspectionFailed", "ruleParallelDialogReady" };
-            if (es.Any(e => forbidden.Contains(e.Type) || !automatic && (e.Type.StartsWith("dimension",StringComparison.Ordinal) || e.Type=="inspectionLinkedSkipped"))) issues.Add("Есть автоматическое действие или отказ наблюдения; полнота исследования не подтверждена.");
+            if (es.Any(e => !coordination && e.Type.StartsWith("coordination",StringComparison.Ordinal) || forbidden.Contains(e.Type) || !automatic && (e.Type.StartsWith("dimension",StringComparison.Ordinal) || e.Type=="inspectionLinkedSkipped"))) issues.Add("Есть автоматическое действие или отказ наблюдения; полнота исследования не подтверждена.");
             if (automatic)
                 foreach(var skippedEvent in es.Where(e=>e.Type=="inspectionLinkedSkipped"))
                 {

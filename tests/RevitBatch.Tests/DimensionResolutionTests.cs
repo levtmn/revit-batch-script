@@ -113,29 +113,36 @@ internal static class DimensionResolutionTests
         });
     }
     private static SessionManifest Manifest(string dir)=>new() {RunDirectory=dir,SourcePath=DimensionResolution.Source,Operation=DimensionResolution.Operation,Mode="detach",OpenAllWorksets=true,DimensionRules=Snapshot(dir)};
-    private static void Sample(string dir)
+    internal static void Sample(string dir,DialogRulesSnapshot? coordination=null,int warningCycles=1)
     {
-        var m=Manifest(dir);var logs=Path.Combine(dir,"_logs");var start=new DateTimeOffset(Process.GetCurrentProcess().StartTime.ToUniversalTime());
+        var m=Manifest(dir);
+        if (coordination!=null) m=m with {Operation=CoordinationResolution.Operation,CoordinationRules=coordination};
+        var context=Context with {Operation=m.Operation};
+        var logs=Path.Combine(dir,"_logs");var start=new DateTimeOffset(Process.GetCurrentProcess().StartTime.ToUniversalTime());
         Contract.WriteJson(Path.Combine(logs,"session-1.manifest.json"),m);SessionClaim.Write(m,Environment.ProcessId,start);
         Contract.WriteJson(Path.Combine(logs,"session-1.pid.json"),new ProcessIdentity(Environment.ProcessId,start));
-        Contract.WriteJson(Path.Combine(logs,"run-plan.json"),new {m.RunId,m.BuildId,operation=m.Operation,source=m.SourcePath,mode=m.Mode,m.Audit,m.OpenAllWorksets,m.DimensionRules});
+        Contract.WriteJson(Path.Combine(logs,"run-plan.json"),new {m.RunId,m.BuildId,operation=m.Operation,source=m.SourcePath,mode=m.Mode,m.Audit,m.OpenAllWorksets,m.DimensionRules,m.CoordinationRules});
         Contract.WriteJson(Path.Combine(logs,"dimension-rule.snapshot.json"),m.DimensionRules!);
+        if (coordination!=null) Contract.WriteJson(Path.Combine(logs,"coordination-rule.snapshot.json"),coordination);
         var log=new EventWriter(logs,m.RunId,"session-1",1);
         log.Write("bootstrapValidated","bootstrap",new {pid=Environment.ProcessId,processStart=start,fileVersion=Contract.RevitVersion});
         log.Write("dimensionRuleLoaded","bootstrap",new {sha256=m.DimensionRules!.Sha256,rule=DimensionResolution.Parse(m.DimensionRules)});
+        if (coordination!=null) log.Write("coordinationRuleLoaded","bootstrap",new {sha256=coordination.Sha256,rule=CoordinationResolution.Parse(coordination)});
         log.Write("ready","ExternalEvent.Execute",new {versionBuild=Contract.RevitVersion,pid=Environment.ProcessId,buildId=Contract.BuildId});
-        log.Write("messageInspectionCatalog","inspection",new {definitions=MessageInspection.CandidateKeys.Select((k,i)=>new FailureDefinitionInfo(k,i==0?DimensionResolution.FailureId:Guid.Parse("3d983f31-9ee3-4c3a-bed8-663b32cecec5"),"Error","definition","DetachElements",[],null)).ToArray()});
-        log.Write("messageInspectionOptions","inspection",new {sourcePath=m.SourcePath,detachFromCentral="DetachAndPreserveWorksets",audit=false,openAllWorksets=true,saveAllowed=false,automaticDialogActions=false,automaticFailureActions=true});
+        log.Write("messageInspectionCatalog","inspection",new {definitions=MessageInspection.CandidateKeys.Select((k,i)=>new FailureDefinitionInfo(k,i==0?DimensionResolution.FailureId:Guid.Parse("3d983f31-9ee3-4c3a-bed8-663b32cecec5"),i==0?"Error":"Warning","definition",i==0?"DetachElements":null,[],null)).ToArray()});
+        log.Write("messageInspectionOptions","inspection",new {sourcePath=m.SourcePath,detachFromCentral="DetachAndPreserveWorksets",audit=false,openAllWorksets=true,saveAllowed=false,automaticDialogActions=false,automaticFailureActions=true,automaticCoordinationActions=coordination!=null});
         log.Write("apiStarting","OpenAndActivateDocument",new {modelIndex=1,sourcePath=m.SourcePath,outputPath=(string?)null});
         var observation=Guid.NewGuid().ToString("N");
-        log.Write("messageInspectionFailure","OpenAndActivateDocument",new {observationId=observation,scope=Context,modelIndex=1,sourcePath=m.SourcePath,cycle=1,severity="Error",text="dimension failure",failingElementIds=new long[] {2557354},additionalElementIds=Array.Empty<long>(),documentScope="newMainDocument",failureDefinitionId=DimensionResolution.FailureId,action="observedBeforeAction",transactionBeingCommitted=true,attemptedResolutionTypes=Array.Empty<string>(),resolutions=Choices});
-        new DimensionRuleDispatcher(m.DimensionRules).TryApply(Context,m.SourcePath,DimensionResolution.FailureId,"Error",[2557354],Choices,true,[],observation,log,_=>{});
+        log.Write("messageInspectionFailure","OpenAndActivateDocument",new {observationId=observation,scope=context,modelIndex=1,sourcePath=m.SourcePath,cycle=1,severity="Error",text="dimension failure",failingElementIds=new long[] {2557354},additionalElementIds=Array.Empty<long>(),documentScope="newMainDocument",failureDefinitionId=DimensionResolution.FailureId,action="observedBeforeAction",transactionBeingCommitted=true,attemptedResolutionTypes=Array.Empty<string>(),resolutions=Choices});
+        new DimensionRuleDispatcher(m.DimensionRules).TryApply(context,m.SourcePath,DimensionResolution.FailureId,"Error",[2557354],Choices,true,[],observation,log,_=>{});
+        if (coordination!=null) CoordinationResolutionTests.WriteWarnings(m,log,context,warningCycles);
         log.Write("apiReturned","OpenAndActivateDocument",new {modelIndex=1,sourcePath=m.SourcePath,outputPath=(string?)null});
         log.Write("dimensionPostcondition","inspection",new {sourcePath=m.SourcePath,actions=new[] {new {resolution="DeleteElements",elements=new[] {new {id=2557354L,exists=false}}}}});
+        if (coordination!=null) log.Write("coordinationPostcondition","inspection",new {sourcePath=m.SourcePath,acceptedActions=warningCycles,elements=new[] {new {id=2557099L,exists=true}},remainingWarnings=Array.Empty<object>()});
         log.Write("messageInspectionOpened","inspection",new {sourcePath=m.SourcePath,isDetached=true,isWorkshared=true,isReadOnly=false,mainDocuments=1,worksets=new[] {new {isOpen=true}}});
-        log.Write("messageInspectionCompleted","finished",new {failureMessages=1,saved=false});
-        Contract.WriteJson(Path.Combine(logs,"session-1.result.json"),new SessionResult(m.RunId,1,"dimensionProbeCompleted",null,null,DateTimeOffset.UtcNow));
-        new EventWriter(logs,m.RunId,"launcher").Write("launcherStarting","startup",new {command="--probe-dimension"});
+        log.Write("messageInspectionCompleted","finished",new {failureMessages=1+(coordination==null?0:warningCycles),saved=false});
+        Contract.WriteJson(Path.Combine(logs,"session-1.result.json"),new SessionResult(m.RunId,1,coordination==null?"dimensionProbeCompleted":"coordinationProbeCompleted",null,null,DateTimeOffset.UtcNow));
+        new EventWriter(logs,m.RunId,"launcher").Write("launcherStarting","startup",new {command=coordination==null?"--probe-dimension":"--probe-coordination"});
     }
     private static void Mutate(string dir,Action<List<DiagnosticEvent>> mutate)
     {var p=Path.Combine(dir,"_logs","session-1.events.jsonl");var es=EventReader.Read(p).Events;mutate(es);File.WriteAllLines(p,es.Select(e=>JsonSerializer.Serialize(e,Contract.Json)));}

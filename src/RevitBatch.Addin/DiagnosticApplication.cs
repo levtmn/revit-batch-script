@@ -83,6 +83,8 @@ public sealed class DiagnosticApplication : IExternalApplication
             log!.Write("bootstrapValidated", "bootstrap", new { exe, fileVersion, pid = process.Id, processStart = process.StartTime.ToUniversalTime(), assembly = Assembly.GetExecutingAssembly().Location });
             if (manifest.DimensionRules != null && !log.WriteConfirmed("dimensionRuleLoaded", "bootstrap", new { sha256=manifest.DimensionRules.Sha256, rule=DimensionResolution.Parse(manifest.DimensionRules) }))
                 throw new IOException("Не удалось записать загрузку правила размеров; автоматическое действие отменено.");
+            if (manifest.CoordinationRules != null && !log.WriteConfirmed("coordinationRuleLoaded", "bootstrap", new { sha256=manifest.CoordinationRules.Sha256, rule=CoordinationResolution.Parse(manifest.CoordinationRules) }))
+                throw new IOException("Не удалось записать загрузку правила координаций; автоматическое действие отменено.");
             if (manifest.DialogRules != null)
             {
                 dialogDispatcher = new DialogRuleDispatcher(manifest.DialogRules);
@@ -204,7 +206,7 @@ public sealed class DiagnosticApplication : IExternalApplication
                 outputPath = null;
                 messageInspection = new MessageInspectionProbe(ui, manifest, log);
                 messageInspection.Run(ui, Call);
-                Finish(manifest.Operation==DimensionResolution.Operation ? "dimensionProbeCompleted" : "messagesInspected", null);
+                Finish(manifest.Operation==CoordinationResolution.Operation ? "coordinationProbeCompleted" : manifest.Operation==DimensionResolution.Operation ? "dimensionProbeCompleted" : "messagesInspected", null);
                 return;
             }
             if (manifest.Operation == "verify-detach")

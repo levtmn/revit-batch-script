@@ -73,7 +73,7 @@ public static class DimensionResolution
             var resolutions=f.GetProperty("resolutions").Deserialize<FailureResolutionInfo[]>(Contract.Json)!;
             var ids=f.GetProperty("failingElementIds").Deserialize<long[]>(Contract.Json)!;
             var scope=f.GetProperty("scope").Deserialize<FailureObservationContext>(Contract.Json)!;
-            if (scope.Operation!=Operation || !scope.MayObserve) throw new InvalidDataException("Не подтверждена область исправления размеров.");
+            if (scope.Operation!=m.Operation || !scope.MayObserve) throw new InvalidDataException("Не подтверждена область исправления размеров.");
             var selected=Select(rule,f.GetProperty("failureDefinitionId").GetGuid(),f.GetProperty("severity").GetString()!,resolutions);
             if (!Guid.TryParseExact(f.GetProperty("observationId").GetString(),"N",out _) || selected==null || ids.Length==0 || f.GetProperty("attemptedResolutionTypes").GetArrayLength()!=0 || !f.GetProperty("transactionBeingCommitted").GetBoolean() || !(start.Sequence<failure.Sequence && failure.Sequence<request.Sequence && request.Sequence<result.Sequence && result.Sequence<end.Sequence) ||
                 !Guid.TryParseExact(d.GetProperty("actionId").GetString(),"N",out _) ||
@@ -123,7 +123,7 @@ public sealed class DimensionRuleDispatcher
     public bool TryApply(FailureObservationContext context,string source,Guid id,string severity,long[] ids,
         FailureResolutionInfo[] resolutions,bool transactionBeingCommitted,string[] nativeAttempts,string observationId,EventWriter log,Action<string> resolveAndRecommit)
     {
-        if (context.Operation!=DimensionResolution.Operation || !context.MayObserve || source!=DimensionResolution.Source || ids.Length==0 || !transactionBeingCommitted || nativeAttempts.Length!=0) return false;
+        if (context.Operation is not (DimensionResolution.Operation or CoordinationResolution.Operation) || !context.MayObserve || source!=DimensionResolution.Source || ids.Length==0 || !transactionBeingCommitted || nativeAttempts.Length!=0) return false;
         var selected=DimensionResolution.Select(rule,id,severity,resolutions);
         if (selected==null) return false;
         var key=Key(id,ids);
