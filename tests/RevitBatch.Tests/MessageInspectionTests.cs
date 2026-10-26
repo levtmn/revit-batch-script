@@ -31,6 +31,18 @@ internal static class MessageInspectionTests
         {
             Sample(dir,true);var r=MessageInspection.Review(dir);Check(r.Passed && r.FailureMessages==1 && r.ObservedCandidates.SequenceEqual(new[] {"DimensionReferencesInvalid"}));
         }));
+        yield return ("Unclassified skipped callbacks preserve verified opening and captured failures",()=>WithDirectory(dir=>
+        {
+            Sample(dir,true);
+            MutateEvents(dir,es=>
+            {
+                es.Insert(5,es[4] with {Type="inspectionObserverSkipped",Stage="inspection",Data=JsonSerializer.SerializeToElement(new {reason="Failure вне собственного текущего открытия; действие не выполнялось."},Contract.Json)});
+                for(var i=0;i<es.Count;i++)es[i]=es[i] with {Sequence=i+1};
+            });
+            var r=MessageInspection.Review(dir);
+            Check(!r.Passed && r.OpenSucceeded && r.FailureMessages==1 && r.ObservedCandidates.SequenceEqual(new[] {"DimensionReferencesInvalid"}));
+            Check(r.Issues.Length==1 && r.Issues[0].Contains("Пропущено наблюдений FailuresProcessing: 1"));
+        }));
         yield return ("Inspection refuses save/auto-response/observer-failure evidence",()=>
         {
             foreach(var kind in new[] { "dialogActionRequested","dialogActionResult","modelVerified","messageInspectionObserverFailed","inspectionObserverSkipped","messageInspectionFailed" })

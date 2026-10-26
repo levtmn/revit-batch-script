@@ -1,5 +1,7 @@
 # Native message inspection without saving (.24)
 
+Native follow-up [e51885ce](field-test-2026-10-26-dimension27.md) confirms the detach/no-save pipeline, catalog and both actual candidate failures in Test_ALL. Complete observation remains partial (12 unclassified skips), and automatic dimension deletion awaits the owner decision. A source-only summary correction retains validated opening/failure facts alongside incomplete issues; the existing .24 package is unchanged and no rerun for these IDs is needed.
+
 The passed .23/15575a5e gate establishes two coordinated missing-link callbacks. The remaining dimension-reference and coordination-review candidates use a different failure mechanism and have no native failure/resolution capture yet. Their fixture paths are now supplied by the [26 October BIM-manager clarification](warning-fixtures-2026-10-26.md). Inspect-Messages.cmd / --inspect-messages / menu 23 adds a bounded read-only metadata capture, not new automatic rules. Requirements remain ТЗ v1.3.
 
 ## Scope and operation
@@ -22,11 +24,11 @@ After Open returns, the operation records actual detach/worksharing/loading stat
 
 ## Independent review and limits
 
-MessageInspection.Review rereads the canonical manifest, root plan, PID/start/claim, strict primary event stream and final result. It requires matching build/source/options, contiguous scope/time records, a complete two-definition catalog, exactly one own Open start/return pair, no save/automatic-rule/error evidence, scoped manual failure records only during that call, detached/open-workset postconditions and the non-save result. A partial/error/borrowed/late record cannot pass. TXT export recomputes this review and includes the manifest/claim and bound native journal; it does not trust a stored pass flag.
+MessageInspection.Review rereads the canonical manifest, root plan, PID/start/claim, strict primary event stream and final result. It requires matching build/source/options, contiguous scope/time records, a complete two-definition catalog, exactly one own Open start/return pair, no save/automatic-rule/error evidence, scoped manual failure records only during that call, detached/open-workset postconditions and the non-save result. A partial/error/borrowed/late record cannot pass. The source-only e51885ce correction preserves independently validated opening/failure facts when completeness is unsuccessful; it does not remove skipped callbacks from the failed completeness verdict. TXT export recomputes this review and includes the manifest/claim and bound native journal; it does not trust a stored pass flag.
 
 The returned check separately lists observed candidate keys. A successful control open with zero FailuresProcessing records has no observed candidates and cannot establish either rule. Native interpretation still needs the returned full journal and actual failure/resolution metadata. No complete П13/П14, foreign/post-queue behavior, native timeout/fault or failure-resolution success is claimed. Existing passed .23/.22.1 recipes must not be repeated.
 
-Eight local groups exercise manifest restrictions, wrong-document/callback scope, catalog-only versus observed-candidate classification, export completeness and forged auto/save/observer/identity/plan/claim/result/late/permission-error cases. These use synthetic metadata, not Autodesk failures. Exact private 25.1.0.44 compilation checks the available API signatures; native catalog and FailuresProcessing delivery remain field gates.
+Nine local groups exercise manifest restrictions, wrong-document/callback scope, catalog-only versus observed-candidate classification, export completeness and forged auto/save/observer/identity/plan/claim/result/late/permission-error cases. These use synthetic metadata, not Autodesk failures. Exact private 25.1.0.44 compilation checks the available API signatures; native catalog and FailuresProcessing delivery remain field gates.
 
 ## References and handoff
 

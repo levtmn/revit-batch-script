@@ -1,12 +1,14 @@
 # BIM-manager warning fixture mapping (26 October 2026)
 
+Follow-up: [e51885ce](field-test-2026-10-26-dimension27.md) captures both actual failure IDs in Test_ALL, including the coordination warning. The one-run handoff below is historical and must not be repeated to obtain those IDs. Whole-dimension deletion is the only available instance resolution; owner approval for an automatic fallback is pending.
+
 The owner supplied the following information from the BIM manager. It resolves the missing fixture paths from the .24 handoff; it is not a new native execution result or a change to the agreed warning actions in ТЗ v1.3.
 
 | Owner's label | RSN source | Current evidence |
 | --- | --- | --- |
 | «Отсутствует связь» | RSN://revit/Test/Test_S2_R25.rvt | Missing-link TaskDialog_Unresolved_References / API 1002 already verified natively, including .23/15575a5e. No repeat is required. |
-| «Удалить размер» | RSN://revit/Test/Test_ALL_R25.rvt | BIM-manager-reported dimension-warning fixture. Present in the specification and prior Test REST listings; no native dimension failure ID/resolution capture has been returned. |
-| «Просмотр координация» | RSN://revit/Test/AR/Test_S2_AR_R25.rvt | BIM-manager-reported coordination-review fixture. Prior native opening/save and missing-link TaskDialog are verified, but the coordination warning itself is not. |
+| «Удалить размер» | RSN://revit/Test/Test_ALL_R25.rvt | BIM-manager-reported dimension-warning fixture. Present in the specification and prior Test REST listings; native e51885ce now captures its Error GUID, DeleteElements availability and unavailable DetachElements; automatic policy remains pending. |
+| «Просмотр координация» | RSN://revit/Test/AR/Test_S2_AR_R25.rvt | BIM-manager-reported coordination-review fixture. Prior native opening/save and missing-link TaskDialog are verified, but coordination delivery in this AR source is not. The coordination GUID is now captured in Test_ALL/e51885ce. |
 
 The exact three paths pass the published .24 parser's syntax/uniqueness checks. Both prior containing-folder HTTP-200 responses in .23/15575a5e list the supplied filenames. This is historical availability evidence, not a fresh server query on 26 October. The development host has no direct access to the owner's Revit Server network.
 

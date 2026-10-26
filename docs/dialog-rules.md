@@ -1,5 +1,7 @@
 # Data-file TaskDialog rules (.21)
 
+Native .24/[e51885ce](field-test-2026-10-26-dimension27.md) captures real dimension/coordination GUIDs in Test_ALL. DeleteElements is permitted for the dimension while the agreed DetachElements is not. No failure rule or generic warning-dialog override is enabled; an automatic whole-dimension-deletion fallback requires the owner decision. Complete observation remains partial and the .24 release is unchanged.
+
 The separate [.24 message inspection](message-inspection.md) captures failure definitions and owned opening-time metadata without saving or resolving. A catalog entry is not an observed warning or an enabled failure rule; native .24 delivery and real dimension/coordination fixtures remain pending.
 
 Candidate .23 adds only the separately bound [two-callback diagnostic](parallel-rule-probe.md), holding two owned known callbacks before their ordinary responses. Production rules never wait. The bounded native coordination passes by [15575a5e](field-test-2026-10-23-parallel-rules26.md): both pending callbacks, both journal API-1002 markers and both saved locals. No new TXT/reinstall/repeat is required.

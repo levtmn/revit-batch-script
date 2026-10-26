@@ -1,5 +1,7 @@
 # Diagnostic .24 message-inspection handoff (23 October 2026)
 
+Native follow-up [e51885ce](field-test-2026-10-26-dimension27.md): detach/no-save opening, catalog and two failure observations now verified; full observation stays partial due to unclassified skips. A source-only summary correction is tested at 281/281, without changing this release/ZIP or enabling a new action. No repeated run for these IDs is requested; automatic deletion policy awaits the owner. Publication-time pending statements below are historical.
+
 Fixture follow-up, 26 October: the [BIM-manager mapping](warning-fixtures-2026-10-26.md) supplies the missing paths. Next inspect Test_ALL by explicitly pasting its RSN into the existing .24 command; the former control-Enter recipe is superseded. Install only if .24 is not already installed, and return one TXT before the separate AR run. No binary/ZIP changes. The publication-time fixture statements below are historical.
 
 Scope: [message-inspection.md](message-inspection.md). Native .23/15575a5e passed; .24 is the next bounded metadata-capture increment. It adds no automatic failure resolution. Native .24 and full acceptance remain pending; requirements stay ТЗ v1.3.

@@ -29,6 +29,9 @@ public static class MessageInspection
 
     public static MessageInspectionCheck Review(string directory)
     {
+        var openSucceeded = false;
+        var failureMessages = 0;
+        string[] observedCandidates = [];
         try
         {
             var logs = Path.Combine(directory, "_logs");
@@ -80,8 +83,6 @@ public static class MessageInspection
                 if (e.Data.GetProperty("modelIndex").GetInt32() != 1 || e.Data.GetProperty("sourcePath").GetString() != m.SourcePath ||
                     e.Data.GetProperty("outputPath").ValueKind != JsonValueKind.Null)
                     throw new InvalidDataException("Чужая модель или выходной файл в исследовании.");
-            var forbidden = new[] { "dialogActionRequested", "dialogActionResult", "modelVerified", "dialogRulesLoaded", "observerFailed", "messageInspectionObserverFailed", "messageInspectionFailed", "inspectionObserverSkipped", "ruleParallelDialogReady" };
-            if (es.Any(e => forbidden.Contains(e.Type))) throw new InvalidDataException("Есть автоматическое действие, отказ наблюдения или чужой документ.");
             var failures = es.Where(e => e.Type == "messageInspectionFailure").ToArray();
             foreach (var e in failures)
             {
@@ -97,6 +98,8 @@ public static class MessageInspection
                         r.GetProperty("available").ValueKind is not (JsonValueKind.True or JsonValueKind.False) || r.GetProperty("permitted").ValueKind is not (JsonValueKind.True or JsonValueKind.False)))
                     throw new InvalidDataException("Неполная или чужая запись сообщения.");
             }
+            failureMessages = failures.Length;
+            observedCandidates = definitions.Where(d=>failures.Any(e=>e.Data.GetProperty("failureDefinitionId").GetGuid()==d.FailureDefinitionId)).Select(d=>d.Key).ToArray();
             var opened=One("messageInspectionOpened"); var completed=One("messageInspectionCompleted");
             if (!(end.Sequence < opened.Sequence && opened.Sequence < completed.Sequence) ||
                 opened.Data.GetProperty("sourcePath").GetString()!=m.SourcePath || !opened.Data.GetProperty("isDetached").GetBoolean() ||
@@ -107,8 +110,14 @@ public static class MessageInspection
             var result=Contract.ReadJson<SessionResult>(Path.Combine(logs,"session-1.result.json"));
             if (result.RunId!=m.RunId || result.SessionIndex!=1 || result.Outcome!="messagesInspected" || result.OutputPath!=null || result.Error!=null || result.FinishedUtc<completed.TimestampUtc)
                 throw new InvalidDataException("Нет успешного результата исследования.");
-            return new(true,true,failures.Length, definitions.Where(d=>failures.Any(e=>e.Data.GetProperty("failureDefinitionId").GetGuid()==d.FailureDefinitionId)).Select(d=>d.Key).ToArray(),[]);
+            openSucceeded = true;
+            List<string> issues = [];
+            var skipped = es.Count(e => e.Type == "inspectionObserverSkipped");
+            if (skipped != 0) issues.Add($"Пропущено наблюдений FailuresProcessing: {skipped}; принадлежность документов не подтверждена.");
+            var forbidden = new[] { "dialogActionRequested", "dialogActionResult", "modelVerified", "dialogRulesLoaded", "observerFailed", "messageInspectionObserverFailed", "messageInspectionFailed", "ruleParallelDialogReady" };
+            if (es.Any(e => forbidden.Contains(e.Type))) issues.Add("Есть автоматическое действие или отказ наблюдения; полнота исследования не подтверждена.");
+            return new(issues.Count == 0, openSucceeded, failureMessages, observedCandidates, issues.ToArray());
         }
-        catch (Exception ex) { return new(false,false,0,[],[ex.Message]); }
+        catch (Exception ex) { return new(false,openSucceeded,failureMessages,observedCandidates,[ex.Message]); }
     }
 }
