@@ -218,7 +218,7 @@ public sealed class DiagnosticApplication : IExternalApplication
                 Finish(outcome, comparison.Passed ? null : string.Join("\n", comparison.Issues));
                 return;
             }
-            if (manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation or BatchLocal.RulesOperation)
+            if (manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation or BatchLocal.RulesOperation or BatchFailures.Operation)
             {
                 if (queue == null)
                 {
@@ -242,7 +242,8 @@ public sealed class DiagnosticApplication : IExternalApplication
                         stage = "outputPlanning";
                         log.Write("batchOutputReserved", "output", BatchLocal.ReserveOutput(ParallelProbePlan.Load(manifest.RunDirectory), manifest.SessionIndex, model.Index, app.Username, model.OutputFileName));
                     }
-                    return RunProbe(ui, model.SourcePath, model.OutputFileName);
+                    try { return RunProbe(ui, model.SourcePath, model.OutputFileName); }
+                    finally { if (manifest.Operation==BatchFailures.Operation) messageInspection=null; }
                 });
                 log.Write("sequenceModelFinished", "queue", new { modelIndex = result.Model.Index, result, failedStage = result.Error == null ? null : stage, attemptedOutputPath = outputPath, note = "Открытый документ автоматически не закрывается." });
                 WriteQueueProgress();
@@ -309,7 +310,7 @@ public sealed class DiagnosticApplication : IExternalApplication
         }
         catch (Exception ex)
         {
-            log.Write(MessageInspection.IsOperation(manifest.Operation) ? "messageInspectionFailed" : manifest.Operation == "verify-detach" ? "verificationFailed" : manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation or BatchLocal.RulesOperation ? "sequenceFailed" : "probeFailed", stage, new { outputPath, exception = ex.ToString(), note = manifest.Operation == "verify-detach" ? "Закрываются только временные фоновые документы проверки, без сохранения." : "Открытый документ автоматически не закрывается." });
+            log.Write(MessageInspection.IsOperation(manifest.Operation) ? "messageInspectionFailed" : manifest.Operation == "verify-detach" ? "verificationFailed" : manifest.Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation or BatchLocal.RulesOperation or BatchFailures.Operation ? "sequenceFailed" : "probeFailed", stage, new { outputPath, exception = ex.ToString(), note = manifest.Operation == "verify-detach" ? "Закрываются только временные фоновые документы проверки, без сохранения." : "Открытый документ автоматически не закрывается." });
             Finish("failed", ex.ToString());
         }
         finally
@@ -325,7 +326,7 @@ public sealed class DiagnosticApplication : IExternalApplication
     private void WriteQueueProgress()
     {
         var manifest = this.manifest!; var queue = this.queue!;
-        if (manifest.Operation is ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation or BatchLocal.RulesOperation)
+        if (manifest.Operation is ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation or BatchLocal.RulesOperation or BatchFailures.Operation)
             Contract.WriteJson(Path.Combine(manifest.LogsDirectory, manifest.SessionName + ".sequence-progress.json"),
                 new ParallelQueueCheckpoint(manifest.RunId, manifest.SessionIndex, queue.Models.ToArray(), queue.Results.ToArray(), queue.IsComplete, queue.Passed));
         else Contract.WriteJson(Path.Combine(manifest.LogsDirectory, "sequence-progress.json"),
@@ -356,9 +357,15 @@ public sealed class DiagnosticApplication : IExternalApplication
             Call("CreateNewLocal", () => WorksharingUtils.CreateNewLocal(serverPath, openPath));
         }
         else openPath = serverPath;
+        if (manifest.Operation==BatchFailures.Operation)
+        {
+            messageInspection=new MessageInspectionProbe(ui,manifest,log,currentModel!,outputPath);
+            messageInspection.BeginBatch();
+        }
         UIDocument? opened = null;
         Call("OpenAndActivateDocument", () => opened = ui.OpenAndActivateDocument(openPath, options, false));
         var doc = opened!.Document;
+        if (manifest.Operation==BatchFailures.Operation) messageInspection!.RecordBatch(doc,"afterOpen");
         RecordDocument(doc, "afterOpen");
         if (!doc.IsWorkshared) throw new InvalidOperationException("Открытая модель не поддерживает совместную работу.");
         if (new FilteredWorksetCollector(doc).OfKind(WorksetKind.UserWorkset).Any(w => w.IsOpen != manifest.OpenAllWorksets)) throw new InvalidOperationException("Фактическое состояние пользовательских рабочих наборов не соответствует выбору.");
@@ -397,7 +404,7 @@ public sealed class DiagnosticApplication : IExternalApplication
                 OpenWorksetsDefault = manifest.OpenAllWorksets ? SimpleWorksetConfiguration.AllWorksets : SimpleWorksetConfiguration.AllEditable
             };
             save.SetWorksharingOptions(sharing);
-            if (manifest.Operation is BatchLocal.OptionsOperation or BatchLocal.RulesOperation)
+            if (manifest.Operation is BatchLocal.OptionsOperation or BatchLocal.RulesOperation or BatchFailures.Operation)
                 log.Write("saveAsOptions", "SaveAs", new { modelIndex = currentModel?.Index, outputPath, sharing.SaveAsCentral,
                     openWorksetsDefault = sharing.OpenWorksetsDefault.ToString(), save.OverwriteExistingFile, detachFromCentral = options.DetachFromCentralOption.ToString() });
             if (manifest.Operation == "probe-saveas-failure" && currentModel is { } faultModel && faultModel.Index == manifest.SaveFailureModelIndex)
@@ -440,6 +447,7 @@ public sealed class DiagnosticApplication : IExternalApplication
             throw new InvalidOperationException("После сохранения и освобождения владения остались владельцы пользовательских рабочих наборов. Результат требует ручной проверки.");
         var target = new System.IO.FileInfo(outputPath);
         if (!target.Exists) throw new IOException("После сохранения файл результата отсутствует.");
+        if (manifest.Operation==BatchFailures.Operation) messageInspection!.RecordBatch(doc,"afterSave");
         log.Write("modelVerified", "verification", new { modelIndex = currentModel?.Index, sourcePath = source.Normalized, outputPath, length = target.Exists ? target.Length : 0, target.LastWriteTimeUtc, note = "Сохранность элементов закрытых рабочих наборов и настройки при повторном открытии требуют отдельной проверки." });
         return outputPath;
     }
@@ -494,10 +502,12 @@ public sealed class DiagnosticApplication : IExternalApplication
         try
         {
             var accessor = e.GetFailuresAccessor();
-            if (MessageInspection.IsOperation(manifest!.Operation))
+            if (MessageInspection.IsOperation(manifest!.Operation) || manifest.Operation==BatchFailures.Operation && stage=="OpenAndActivateDocument")
             {
-                messageInspection?.Observe(accessor, new FailureObservationContext(manifest.Operation, stage, ownsSessionClaim,
-                    active, executing, apiInProgress, finished, false), e);
+                if (messageInspection==null) throw new InvalidOperationException("Нет области текущей модели для сообщения.");
+                messageInspection.Observe(accessor, new FailureObservationContext(manifest.Operation, stage, ownsSessionClaim,
+                    active, executing, apiInProgress, finished, false, currentModel?.Index??1,
+                    manifest.Operation==BatchFailures.Operation?currentModel?.SourcePath:null,manifest.Operation==BatchFailures.Operation?outputPath:null), e);
                 return;
             }
             foreach (var failure in accessor.GetFailureMessages())

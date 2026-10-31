@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace RevitBatch.Core;
 
 public sealed record ParallelSessionPlan(int SessionIndex, string SourcePath, string[]? SequenceSources = null);
-public sealed record ParallelProbePlan(string RunId, string BuildId, string RunDirectory, int LauncherPid, ParallelSessionPlan[] Sessions, bool Queued = false, bool ThreeProcesses = false, bool Background = false, BatchOutputPlan? Batch = null, bool BatchOptions = false, DialogRulesSnapshot? DialogRules = null, DialogRulesSnapshot? RuleRemovalSource = null, bool ParallelRules = false)
+public sealed record ParallelProbePlan(string RunId, string BuildId, string RunDirectory, int LauncherPid, ParallelSessionPlan[] Sessions, bool Queued = false, bool ThreeProcesses = false, bool Background = false, BatchOutputPlan? Batch = null, bool BatchOptions = false, DialogRulesSnapshot? DialogRules = null, DialogRulesSnapshot? RuleRemovalSource = null, bool ParallelRules = false, DialogRulesSnapshot? DimensionRules = null, DialogRulesSnapshot? CoordinationRules = null)
 {
     public const string Operation = "probe-parallel";
     public static string Source(int index) => index switch
@@ -13,9 +13,9 @@ public sealed record ParallelProbePlan(string RunId, string BuildId, string RunD
         2 => "RSN://revit/Test/Test_S2_R25.rvt",
         _ => throw new InvalidDataException("Двухпроцессный Probe допускает только сеансы 1 и 2.")
     };
-    public static bool IsParallelOperation(string operation) => operation is Operation or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation or BatchLocal.RulesOperation;
+    public static bool IsParallelOperation(string operation) => operation is Operation or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation or BatchLocal.RulesOperation or BatchFailures.Operation;
     [JsonIgnore] public int SessionCount => Batch?.Groups.Length ?? (ThreeProcesses ? 3 : 2);
-    [JsonIgnore] public string JobOperation => Batch != null ? DialogRules != null ? BatchLocal.RulesOperation : BatchOptions ? BatchLocal.OptionsOperation : BatchLocal.Operation : Background ? BackgroundProbe.Operation : ThreeProcesses ? ParallelQueueProbe.ThreeOperation : Queued ? ParallelQueueProbe.Operation : Operation;
+    [JsonIgnore] public string JobOperation => Batch != null ? DimensionRules != null ? BatchFailures.Operation : DialogRules != null ? BatchLocal.RulesOperation : BatchOptions ? BatchLocal.OptionsOperation : BatchLocal.Operation : Background ? BackgroundProbe.Operation : ThreeProcesses ? ParallelQueueProbe.ThreeOperation : Queued ? ParallelQueueProbe.Operation : Operation;
     public string[] Sources(int index) => index >= 1 && index <= SessionCount
         ? Batch != null ? Batch.Groups[index - 1].Models.Select(m => m.SourcePath).ToArray() : Queued ? ParallelQueueProbe.Sources(index) : [Source(index)]
         : throw new InvalidDataException("Номер сеанса выходит за границы диагностического плана.");
@@ -29,6 +29,7 @@ public sealed record ParallelProbePlan(string RunId, string BuildId, string RunD
     {
         if (Batch != null) BatchLocal.Validate(this);
         DialogRules?.Parse();
+        BatchFailures.Validate(this);
         RuleRemovalProbe.Validate(this);
         ParallelRuleProbe.Validate(this);
         if (!Guid.TryParseExact(RunId, "N", out _) || BuildId != Contract.BuildId || LauncherPid <= 0 ||
@@ -41,13 +42,13 @@ public sealed record ParallelProbePlan(string RunId, string BuildId, string RunD
         Validate();
         if (manifest.RunId != RunId || manifest.BuildId != BuildId || !VerificationTarget.SamePath(manifest.RunDirectory, RunDirectory) ||
             manifestPath == null || !VerificationTarget.SamePath(manifestPath, Path.Combine(RunDirectory, "_logs", manifest.SessionName + ".manifest.json")) ||
-            manifest.Operation != JobOperation || manifest.DialogRules != DialogRules || manifest.RuleRemovalSource != RuleRemovalSource || manifest.ParallelRules != ParallelRules || manifest.SourcePath != Sources(manifest.SessionIndex)[0] ||
+            manifest.Operation != JobOperation || manifest.DimensionRules != DimensionRules || manifest.CoordinationRules != CoordinationRules || manifest.DialogRules != DialogRules || manifest.RuleRemovalSource != RuleRemovalSource || manifest.ParallelRules != ParallelRules || manifest.SourcePath != Sources(manifest.SessionIndex)[0] ||
             !manifest.SequenceSources.SequenceEqual(Queued ? Sources(manifest.SessionIndex) : []) || manifest.Mode != (Batch?.Mode ?? "local") || manifest.Audit != (Batch?.Audit ?? false) || manifest.OpenAllWorksets != (Batch?.OpenAllWorksets ?? false))
             throw new InvalidDataException("Задание не соответствует своему сеансу параллельного Probe.");
     }
     public SessionManifest Manifest(int index) => new() { RunId = RunId, RunDirectory = RunDirectory,
         SourcePath = Sources(index)[0], SessionIndex = index, Operation = JobOperation, SequenceSources = Queued ? Sources(index) : [],
-        Mode = Batch?.Mode ?? "local", Audit = Batch?.Audit ?? false, OpenAllWorksets = Batch?.OpenAllWorksets ?? false, DialogRules = DialogRules, RuleRemovalSource = RuleRemovalSource, ParallelRules = ParallelRules };
+        Mode = Batch?.Mode ?? "local", Audit = Batch?.Audit ?? false, OpenAllWorksets = Batch?.OpenAllWorksets ?? false, DialogRules = DialogRules, DimensionRules = DimensionRules, CoordinationRules = CoordinationRules, RuleRemovalSource = RuleRemovalSource, ParallelRules = ParallelRules };
     public static ParallelProbePlan Load(string directory)
     {
         var logs = Path.Combine(directory, "_logs");
@@ -59,6 +60,7 @@ public sealed record ParallelProbePlan(string RunId, string BuildId, string RunD
             throw new InvalidDataException("Параллельный план не соответствует корневому заданию.");
         if (plan.DialogRules != null && !File.ReadAllBytes(Path.Combine(logs, "dialog-rules.snapshot.json")).SequenceEqual(plan.DialogRules.Bytes()))
             throw new InvalidDataException("Файл правил задания изменён после подтверждения.");
+        BatchFailures.ValidateSnapshots(plan, root, logs);
         var parallelRules = root.TryGetProperty("parallelRules", out var flag) && flag.GetBoolean();
         var markerPath = Path.Combine(logs, ParallelRuleProbe.MarkerFile);
         if (parallelRules != plan.ParallelRules || File.Exists(markerPath) != plan.ParallelRules || !plan.ParallelRules && File.Exists(ParallelRuleProbe.FileOf(plan)))

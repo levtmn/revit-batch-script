@@ -60,6 +60,7 @@ public static class ParallelQueueProbe
                 throw new InvalidDataException("Не подтверждено резервирование выходных имён своего сеанса.");
         }
         DialogRulesProof.Verify(plan, events, models);
+        BatchFailures.Verify(plan, events, models);
         var previous = planned.Sequence;
         for (var i = 0; i < count; i++)
         {

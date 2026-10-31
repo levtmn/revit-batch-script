@@ -110,6 +110,15 @@ public static class ReportExporter
             catch (ArgumentException) { b.AppendLine("Записанный процесс Revit сейчас отсутствует."); }
             catch (Exception ex) { issues.Add("Не удалось проверить процесс: " + ex.Message); }
         }
+        if (events.Any(e=>e.Type=="launcherStarting" && e.Data.TryGetProperty("command",out var c) && c.GetString()=="--batch-failures"))
+        {
+            b.AppendLine("\n=== ПРАВИЛА ОШИБОК СПИСКА ===");
+            b.AppendLine(JsonSerializer.Serialize(new {passed=parallel?.Passed??false,
+                actualFailureRecords=events.Count(e=>e.Type=="messageInspectionFailure"),
+                acceptedDimensionActions=events.Count(e=>e.Type=="dimensionActionResult" && e.Data.TryGetProperty("accepted",out var a) && a.GetBoolean()),
+                acceptedCoordinationActions=events.Count(e=>e.Type=="coordinationActionResult" && e.Data.TryGetProperty("accepted",out var a) && a.GetBoolean()),
+                note="Итог пересчитан по очередям, снимкам и фазам. Ноль сообщений не подтверждает реальные правила; нативный журнал и сохранность после повторного открытия требуют отдельного разбора."},Contract.Json));
+        }
         b.AppendLine("\n=== ПОЛНОТА ДАННЫХ ===");
         if (events.Count == 0) issues.Add("Нет читаемых событий.");
         b.AppendLine(issues.Count == 0 ? "Повреждения читаемых событий не обнаружены. Отсутствующие события восстановить невозможно." : string.Join('\n', issues));

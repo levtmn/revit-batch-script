@@ -3,9 +3,9 @@ using System.Text.Json;
 namespace RevitBatch.Core;
 
 public sealed record FailureObservationContext(string Operation, string Stage, bool OwnsClaim, bool Active,
-    bool Executing, bool ApiInProgress, bool Finished, bool NewMainDocument)
+    bool Executing, bool ApiInProgress, bool Finished, bool NewMainDocument, int ModelIndex=1, string? SourcePath=null, string? OutputPath=null)
 {
-    public bool MayObserve => MessageInspection.IsOperation(Operation) && Stage == "OpenAndActivateDocument" &&
+    public bool MayObserve => (MessageInspection.IsOperation(Operation) || Operation==BatchFailures.Operation && ModelIndex>0 && SourcePath!=null && OutputPath!=null) && Stage == "OpenAndActivateDocument" &&
         OwnsClaim && Active && Executing && ApiInProgress && !Finished && NewMainDocument;
 }
 

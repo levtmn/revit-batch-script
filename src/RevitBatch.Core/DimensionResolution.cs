@@ -123,24 +123,24 @@ public sealed class DimensionRuleDispatcher
     public bool TryApply(FailureObservationContext context,string source,Guid id,string severity,long[] ids,
         FailureResolutionInfo[] resolutions,bool transactionBeingCommitted,string[] nativeAttempts,string observationId,EventWriter log,Action<string> resolveAndRecommit)
     {
-        if (context.Operation is not (DimensionResolution.Operation or CoordinationResolution.Operation) || !context.MayObserve || source!=DimensionResolution.Source || ids.Length==0 || !transactionBeingCommitted || nativeAttempts.Length!=0) return false;
+        if (!BatchFailures.AllowsSource(context,source,coordination:false) || !context.MayObserve || ids.Length==0 || ids.Any(i=>i<=0) || ids.Distinct().Count()!=ids.Length || !transactionBeingCommitted || nativeAttempts.Length!=0) return false;
         var selected=DimensionResolution.Select(rule,id,severity,resolutions);
         if (selected==null) return false;
         var key=Key(id,ids);
         if (!attempted.Add(key))
         {log.Write("dimensionActionBlocked",context.Stage,new {reason="Одна попытка уже выполнена; дальнейшее действие ручное.",failureKey=key});return false;}
         var actionId=Guid.NewGuid().ToString("N");
-        var data=new {actionId,ruleId=rule.Id,rulesSha256=snapshot.Sha256,modelIndex=1,sourcePath=source,failureDefinitionId=id,
+        var data=new {actionId,ruleId=rule.Id,rulesSha256=snapshot.Sha256,modelIndex=context.Operation==BatchFailures.Operation?context.ModelIndex:1,sourcePath=source,outputPath=context.OutputPath,failureDefinitionId=id,
             resolution=selected,failureKey=key,observationId};
         if (!log.WriteConfirmed("dimensionActionRequested",context.Stage,data)) return false;
         try {resolveAndRecommit(selected);}
         catch(Exception ex)
         {
-            log.Write("dimensionActionResult",context.Stage,new {data.actionId,data.ruleId,data.rulesSha256,data.modelIndex,data.sourcePath,
+            log.Write("dimensionActionResult",context.Stage,new {data.actionId,data.ruleId,data.rulesSha256,data.modelIndex,data.sourcePath,data.outputPath,
                 data.failureDefinitionId,data.resolution,data.failureKey,data.observationId,accepted=false,processingResult=(string?)null,exception=ex.ToString()});
             return false;
         }
-        log.Write("dimensionActionResult",context.Stage,new {data.actionId,data.ruleId,data.rulesSha256,data.modelIndex,data.sourcePath,
+        log.Write("dimensionActionResult",context.Stage,new {data.actionId,data.ruleId,data.rulesSha256,data.modelIndex,data.sourcePath,data.outputPath,
             data.failureDefinitionId,data.resolution,data.failureKey,data.observationId,accepted=true,processingResult="ProceedWithCommit",exception=(string?)null});
         return true;
     }

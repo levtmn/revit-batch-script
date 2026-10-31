@@ -59,7 +59,7 @@ public sealed record DialogRulesSnapshot(string SourcePath, string Sha256, strin
 public sealed record DialogActionContext(string Operation, string Stage, bool OwnsClaim, bool Active, bool Executing, bool ApiInProgress, bool Finished,
     int? ModelIndex, string? SourcePath, string? OutputPath)
 {
-    public bool MayRespond => Operation == BatchLocal.RulesOperation && Stage == "OpenAndActivateDocument" && OwnsClaim && Active && Executing && ApiInProgress && !Finished &&
+    public bool MayRespond => (Operation is BatchLocal.RulesOperation or BatchFailures.Operation) && Stage == "OpenAndActivateDocument" && OwnsClaim && Active && Executing && ApiInProgress && !Finished &&
         ModelIndex is > 0 && !string.IsNullOrWhiteSpace(SourcePath) && !string.IsNullOrWhiteSpace(OutputPath);
 }
 

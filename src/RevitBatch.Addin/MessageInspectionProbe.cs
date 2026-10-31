@@ -9,12 +9,14 @@ using RevitBatch.Core;
 
 namespace RevitBatch.Addin;
 
-// Fixed native failure probes leave a temporary detached model unsaved; read-only inspection never acts.
+// Shared opening observer: fixed probes stay unsaved; list queues check affected elements around saving.
 internal sealed class MessageInspectionProbe
 {
     private readonly SessionManifest manifest;
     private readonly EventWriter log;
     private readonly Document[] before;
+    private readonly ProbeQueueModel model;
+    private readonly string? target;
     private int cycle;
     private int observed;
     private readonly DimensionRuleDispatcher? dimension;
@@ -22,21 +24,18 @@ internal sealed class MessageInspectionProbe
     private readonly HashSet<long> coordinationElements=[];
     private int coordinationActions;
     private readonly List<(string Resolution,long[] Ids)> resolved=[];
-    public MessageInspectionProbe(UIApplication ui, SessionManifest manifest, EventWriter log)
+    public MessageInspectionProbe(UIApplication ui, SessionManifest manifest, EventWriter log, ProbeQueueModel? model=null, string? outputPath=null)
     {
         this.manifest=manifest; this.log=log;
-        if (manifest.Operation is DimensionResolution.Operation or CoordinationResolution.Operation) dimension=new DimensionRuleDispatcher(manifest.DimensionRules!);
-        if (manifest.Operation==CoordinationResolution.Operation) coordination=new CoordinationRuleDispatcher(manifest.CoordinationRules!);
+        this.model=model??new ProbeQueueModel(1,manifest.SourcePath,""); target=outputPath;
+        if (manifest.DimensionRules!=null) dimension=new DimensionRuleDispatcher(manifest.DimensionRules!);
+        if (manifest.CoordinationRules!=null) coordination=new CoordinationRuleDispatcher(manifest.CoordinationRules!);
         before=ui.Application.Documents.Cast<Document>().ToArray();
-        if (before.Length!=0) throw new InvalidOperationException("Исследование сообщений требует нового пустого Revit.");
+        if (manifest.Operation!=BatchFailures.Operation && before.Length!=0) throw new InvalidOperationException("Исследование сообщений требует нового пустого Revit.");
     }
     public void Run(UIApplication ui, Action<string,Action> call)
     {
-        var definitions = new[]
-        {
-            Definition("DimensionReferencesInvalid",BuiltInFailures.DimensionFailures.DimensionReferencesInvalid),
-            Definition("LinkInstanceNeedsReconcile",BuiltInFailures.LinkFailures.LinkInstanceNeedsReconcile)
-        };
+        var definitions = Definitions();
         if (dimension!=null && definitions[0].FailureDefinitionId!=DimensionResolution.FailureId) throw new InvalidOperationException("GUID ошибки размеров не соответствует подтверждённой сборке.");
         if (coordination!=null && definitions[1].FailureDefinitionId!=CoordinationResolution.FailureId) throw new InvalidOperationException("GUID предупреждения координаций не соответствует подтверждённой сборке.");
         log.Write("messageInspectionCatalog","inspection",new { definitions, note="Это определения API, не доказательство появления сообщений в модели." });
@@ -65,6 +64,33 @@ internal sealed class MessageInspectionProbe
         log.Write("messageInspectionCompleted","finished",new { sourcePath=manifest.SourcePath,failureMessages=observed,saved=false,
             note=coordination!=null?"Действия размеров и предупреждения координаций записаны отдельно; Save/SaveAs и синхронизация не выполнялись.":dimension!=null?"Действия размеров записаны отдельно; Save/SaveAs и синхронизация не выполнялись.":observed==0?"События FailuresProcessing не получены; правила исправления не проверены.":"Получены сведения сообщений; автоматические исправления не выполнялись." });
     }
+    private static FailureDefinitionInfo[] Definitions()=>
+        [Definition("DimensionReferencesInvalid",BuiltInFailures.DimensionFailures.DimensionReferencesInvalid),
+         Definition("LinkInstanceNeedsReconcile",BuiltInFailures.LinkFailures.LinkInstanceNeedsReconcile)];
+    public void BeginBatch()
+    {
+        if (manifest.Operation!=BatchFailures.Operation || target==null || model.Index<1 || model.Index>manifest.SequenceSources.Length || manifest.SequenceSources[model.Index-1]!=model.SourcePath ||
+            !string.Equals(target,System.IO.Path.Combine(manifest.RunDirectory,model.OutputFileName),StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Обработчик ошибок не связан с текущей моделью и её результатом.");
+        var definitions=Definitions();
+        if (definitions[0].FailureDefinitionId!=DimensionResolution.FailureId || definitions[1].FailureDefinitionId!=CoordinationResolution.FailureId || definitions.Any(d=>d.Error!=null))
+            throw new InvalidOperationException("Каталог ошибок модели не прочитан или изменён.");
+        if (!log.WriteConfirmed("batchFailureModelStarted","open",new {modelIndex=model.Index,sourcePath=model.SourcePath,outputPath=target,definitions,
+            beforeMainDocuments=before.Where(d=>!d.IsLinked).Select(d=>new {d.Title,d.PathName}).ToArray()}))
+            throw new InvalidOperationException("Не записана исходная область обработки ошибок; открытие отменено.");
+    }
+    public void RecordBatch(Document doc,string phase)
+    {
+        var dimensions=resolved.Select(a=>new {resolution=a.Resolution,elements=a.Ids.Select(id=>new {id,exists=doc.GetElement(new ElementId(id))!=null}).ToArray()}).ToArray();
+        var links=coordinationElements.Order().Select(id=>new {id,exists=doc.GetElement(new ElementId(id))!=null}).ToArray();
+        if (!log.WriteConfirmed("batchFailurePostcondition",phase,new {modelIndex=model.Index,sourcePath=model.SourcePath,outputPath=target,
+            dimensionActions=dimensions,coordinationAcceptedActions=coordinationActions,coordinationElements=links,
+            remainingWarnings=doc.GetWarnings().Where(f=>f.GetFailureDefinitionId().Guid==CoordinationResolution.FailureId)
+                .Select(f=>new {failureDefinitionId=f.GetFailureDefinitionId().Guid,text=f.GetDescriptionText(),failingElementIds=f.GetFailingElements().Select(id=>id.Value).ToArray()}).ToArray()}))
+            throw new InvalidOperationException("Проверка элементов после обработки не записана; см. TXT.");
+        if (dimensions.Any(a=>a.resolution=="DeleteElements" && a.elements.Any(e=>e.exists)) || links.Any(e=>!e.exists))
+            throw new InvalidOperationException("Не подтверждено удаление размера или сохранность элемента связи; см. TXT.");
+    }
     private static FailureDefinitionInfo Definition(string key,FailureDefinitionId id)
     {
         try
@@ -81,9 +107,10 @@ internal sealed class MessageInspectionProbe
         var valid=doc!=null && doc.IsValidObject;
         var linked=valid && doc!.IsLinked;
         var own=valid && !linked && !before.Any(d=>d.Equals(doc));
+        if (manifest.Operation==BatchFailures.Operation && (context.ModelIndex!=model.Index || context.SourcePath!=model.SourcePath || context.OutputPath!=target)) own=false;
         var scoped=context with { NewMainDocument=own };
         if (dimension!=null && linked && (context with {NewMainDocument=true}).MayObserve)
-        { log.Write("inspectionLinkedSkipped",context.Stage,new {sourcePath=manifest.SourcePath,isLinked=linked,validDocument=valid,ownedOpenContext=true});return; }
+        { log.Write("inspectionLinkedSkipped",context.Stage,new {modelIndex=model.Index,sourcePath=model.SourcePath,outputPath=target,isLinked=linked,validDocument=valid,ownedOpenContext=true});return; }
         if (!scoped.MayObserve)
         { log.Write("inspectionObserverSkipped","inspection",new { reason="Failure вне собственного текущего открытия; действие не выполнялось." }); return; }
         cycle++;
@@ -104,20 +131,20 @@ internal sealed class MessageInspectionProbe
             var additional=f.GetAdditionalElementIds().Select(i=>i.Value).ToArray();
             var severity=f.GetSeverity().ToString();
             var hasResolutions=f.HasResolutions();
-            var captured=log.WriteConfirmed("messageInspectionFailure","OpenAndActivateDocument",new {observationId, scope=scoped, modelIndex=1,sourcePath=manifest.SourcePath,cycle,documentScope="newMainDocument",
+            var captured=log.WriteConfirmed("messageInspectionFailure","OpenAndActivateDocument",new {observationId, scope=scoped, modelIndex=model.Index,sourcePath=model.SourcePath,outputPath=target,cycle,documentScope="newMainDocument",
                 failureDefinitionId=failureGuid,severity,text=f.GetDescriptionText(),
                 failingElementIds=ids,additionalElementIds=additional,
                 transactionBeingCommitted=committing,attemptedResolutionTypes=nativeAttempts,hasResolutions,defaultResolutionType=definition.HasResolutions()?definition.GetDefaultResolutionType().ToString():null,
                 defaultResolutionCaption=hasResolutions?f.GetDefaultResolutionCaption():null,resolutions,action=dimension==null?"manual":"observedBeforeAction" });
             string? applied=null;
-            if (captured && dimension?.TryApply(scoped,manifest.SourcePath,failureGuid,severity,ids,resolutions,committing,nativeAttempts,observationId,log,resolution=>
+            if (captured && hasResolutions && dimension?.TryApply(scoped,model.SourcePath,failureGuid,severity,ids,resolutions,committing,nativeAttempts,observationId,log,resolution=>
             {
                 f.SetCurrentResolutionType(Enum.Parse<FailureResolutionType>(resolution));
                 accessor.ResolveFailure(f);
                 args.SetProcessingResult(FailureProcessingResult.ProceedWithCommit);
                 applied=resolution;
             })==true) resolved.Add((applied!,ids));
-            if (captured && coordination?.TryApply(scoped,manifest.SourcePath,failureGuid,severity,ids,hasResolutions,resolutions,committing,nativeAttempts,cycle,observationId,log,()=>
+            if (captured && coordination?.TryApply(scoped,model.SourcePath,failureGuid,severity,ids,hasResolutions,resolutions,committing,nativeAttempts,cycle,observationId,log,()=>
             {
                 var beforeResult=args.GetProcessingResult();
                 if (beforeResult is not (FailureProcessingResult.Continue or FailureProcessingResult.ProceedWithCommit))

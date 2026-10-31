@@ -4,12 +4,12 @@ namespace RevitBatch.Launcher;
 
 internal static class BatchLocalCommand
 {
-    public static Task<int> Run(string? supplied, TextReader input, TextWriter output, DateTimeOffset started, bool options = false, bool rules = false, bool ruleRemoval = false, bool parallelRules = false) =>
+    public static Task<int> Run(string? supplied, TextReader input, TextWriter output, DateTimeOffset started, bool options = false, bool rules = false, bool ruleRemoval = false, bool parallelRules = false, bool failureRules = false) =>
         PrepareRunCommand.Run(supplied, input, output, startedLocal: started, execute: context => Launch(context, output, options: options), additionalGuard: settings =>
         {
             Installer.RequireCurrentBuild();
             if (settings.ReadinessWarningSeconds < 1) throw new InvalidDataException("readinessWarningSeconds должен быть положительным числом.");
-        }, selectExecutionOptions: options, useDialogRules: rules, ruleRemoval: ruleRemoval, parallelRules: parallelRules);
+        }, selectExecutionOptions: options, useDialogRules: rules, ruleRemoval: ruleRemoval, parallelRules: parallelRules, failureRules: failureRules);
 
     internal static async Task<int> Launch(PreparationLaunch context, TextWriter output,
         Func<ParallelProbePlan, SessionManifest[], EventWriter, Task<ParallelProbeReview>>? run = null, bool options = false)
@@ -25,12 +25,12 @@ internal static class BatchLocalCommand
                 if (!EnvironmentProbe.IsTarget(EnvironmentProbe.FindRevit(context.Settings)))
                     throw new InvalidOperationException("Сборка Revit изменилась после подготовки; запуск отменён.");
             }
-            BatchLocal.Create(context.RunId, context.Plan, options, context.DialogRules, context.RuleRemovalSource, context.ParallelRules).Validate();
+            BatchLocal.Create(context.RunId, context.Plan, options, context.DialogRules, context.RuleRemovalSource, context.ParallelRules, context.DimensionRules, context.CoordinationRules).Validate();
             directory = ParallelRunDirectory.Create(context.Plan.OutputRoot, context.Plan.StartedLocal);
             var logs = Path.Combine(directory, "_logs");
             log = new EventWriter(logs, context.RunId, "batch-launcher");
             Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId = context.RunId, buildId = Contract.BuildId,
-                operation = context.DialogRules != null ? BatchLocal.RulesOperation : options ? BatchLocal.OptionsOperation : BatchLocal.Operation, runDirectory = directory, diagnosticOnly = true });
+                operation = context.DimensionRules != null ? BatchFailures.Operation : context.DialogRules != null ? BatchLocal.RulesOperation : options ? BatchLocal.OptionsOperation : BatchLocal.Operation, runDirectory = directory, diagnosticOnly = true });
             Contract.WriteJson(Path.Combine(context.Directory, "_logs", "run-location.json"), new RunLocation(context.RunId, directory));
             foreach (var file in Directory.EnumerateFiles(Path.Combine(context.Directory, "_logs")))
                 if (Path.GetFileName(file) is not ("run-plan.json" or "run-location.json")) File.Copy(file, Path.Combine(logs, Path.GetFileName(file)));
@@ -38,14 +38,16 @@ internal static class BatchLocalCommand
             var outputPlan = BatchOutputPlanner.Create(context.Document, context.Plan.OutputRoot, context.Plan.StartedLocal, context.Plan.Mode, context.Plan.Audit, context.Plan.OpenAllWorksets,
                 context.Plan.WindowsUser, context.Plan.MaxResultPathLength, context.Plan.SessionWarningThreshold, selectedDirectory: directory);
             Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId = context.RunId, buildId = Contract.BuildId,
-                operation = context.DialogRules != null ? BatchLocal.RulesOperation : options ? BatchLocal.OptionsOperation : BatchLocal.Operation, runDirectory = directory, diagnosticOnly = true, outputPlan, serverCheck = context.Check, dialogRules = context.DialogRules, ruleRemovalSource = context.RuleRemovalSource, parallelRules = context.ParallelRules });
+                operation = context.DimensionRules != null ? BatchFailures.Operation : context.DialogRules != null ? BatchLocal.RulesOperation : options ? BatchLocal.OptionsOperation : BatchLocal.Operation, runDirectory = directory, diagnosticOnly = true, outputPlan, serverCheck = context.Check, dialogRules = context.DialogRules, ruleRemovalSource = context.RuleRemovalSource, parallelRules = context.ParallelRules, dimensionRules = context.DimensionRules, coordinationRules = context.CoordinationRules });
             log.Write("batchDirectoryReserved", "output", new { proposedDirectory = context.Plan.RunDirectory, actualDirectory = directory, outputPlan });
             if (!outputPlan.Valid) throw new IOException("После выбора свободной папки пути стали слишком длинными. Сеансы не запущены; см. TXT.");
             if (!VerificationTarget.SamePath(context.Plan.RunDirectory, directory)) output.WriteLine("Предварительная папка занята; выбрана свободная папка: " + directory);
-            var plan = BatchLocal.Create(context.RunId, outputPlan, options, context.DialogRules, context.RuleRemovalSource, context.ParallelRules); plan.Validate();
+            var plan = BatchLocal.Create(context.RunId, outputPlan, options, context.DialogRules, context.RuleRemovalSource, context.ParallelRules, context.DimensionRules, context.CoordinationRules); plan.Validate();
             var manifests = Enumerable.Range(1, plan.SessionCount).Select(plan.Manifest).ToArray();
             // The full plan and every manifest exist before the first process is started.
             if (context.DialogRules != null) File.WriteAllBytes(Path.Combine(logs, "dialog-rules.snapshot.json"), context.DialogRules.Bytes());
+            if (context.DimensionRules != null) Contract.WriteJson(Path.Combine(logs,"dimension-rule.snapshot.json"),context.DimensionRules);
+            if (context.CoordinationRules != null) Contract.WriteJson(Path.Combine(logs,"coordination-rule.snapshot.json"),context.CoordinationRules);
             if (context.RuleRemovalSource != null) Contract.WriteJson(Path.Combine(logs, "rule-removal-source.json"), context.RuleRemovalSource);
             if (plan.ParallelRules) Contract.WriteJson(Path.Combine(logs, ParallelRuleProbe.MarkerFile), new { plan.RunId, plan.BuildId, parallelRules = true });
             Contract.WriteJson(Path.Combine(logs, "parallel-plan.json"), plan);

@@ -30,7 +30,7 @@ public static class CoordinationResolution
     }
     public static bool MayApply(CoordinationRule rule,FailureObservationContext context,string source,Guid id,string severity,
         long[] ids,bool hasResolutions,FailureResolutionInfo[] resolutions,bool committing,string[] nativeAttempts,int cycle)=>
-        rule.Enabled && context.Operation==Operation && context.MayObserve && source==DimensionResolution.Source && id==rule.FailureDefinitionId &&
+        rule.Enabled && BatchFailures.AllowsSource(context,source,coordination:true) && context.MayObserve && id==rule.FailureDefinitionId &&
         severity=="Warning" && ids.Length>0 && ids.All(id=>id>0) && ids.Distinct().Count()==ids.Length && !hasResolutions && resolutions.Length==0 && committing && nativeAttempts.Length==0 && cycle>0;
 
     public static void Verify(SessionManifest m,IReadOnlyList<DiagnosticEvent> es)
@@ -118,20 +118,20 @@ public sealed class CoordinationRuleDispatcher
         if (attempt>rule.MaxAttempts || cycle<=cycles.GetValueOrDefault(key))
         {log.Write("coordinationActionBlocked",context.Stage,new {failureKey=key,cycle,reason="Предел обработки предупреждения достигнут; дальнейшее действие ручное."});return false;}
         attempts[key]=attempt;cycles[key]=cycle;
-        var data=new {actionId=Guid.NewGuid().ToString("N"),ruleId=rule.Id,rulesSha256=snapshot.Sha256,modelIndex=1,sourcePath=source,
+        var data=new {actionId=Guid.NewGuid().ToString("N"),ruleId=rule.Id,rulesSha256=snapshot.Sha256,modelIndex=context.Operation==BatchFailures.Operation?context.ModelIndex:1,sourcePath=source,outputPath=context.OutputPath,
             failureDefinitionId=id,action=rule.Action,failureKey=key,observationId,cycle,attempt,processingResultMode="unchanged"};
         if (!log.WriteConfirmed("coordinationActionRequested",context.Stage,data)) return false;
         try
         {
             var check=deleteAndCheckAbsent();
             var accepted=check.WarningAbsent && (check.Before is "Continue" or "ProceedWithCommit") && check.After==check.Before;
-            log.Write("coordinationActionResult",context.Stage,new {data.actionId,data.ruleId,data.rulesSha256,data.modelIndex,data.sourcePath,data.failureDefinitionId,
+            log.Write("coordinationActionResult",context.Stage,new {data.actionId,data.ruleId,data.rulesSha256,data.modelIndex,data.sourcePath,data.outputPath,data.failureDefinitionId,
                 data.action,data.failureKey,data.observationId,data.cycle,data.attempt,data.processingResultMode,accepted,warningPresentAfterAction=!check.WarningAbsent,processingResultBefore=check.Before,processingResultAfter=check.After,exception=(string?)null});
             return accepted;
         }
         catch(Exception ex)
         {
-            log.Write("coordinationActionResult",context.Stage,new {data.actionId,data.ruleId,data.rulesSha256,data.modelIndex,data.sourcePath,data.failureDefinitionId,
+            log.Write("coordinationActionResult",context.Stage,new {data.actionId,data.ruleId,data.rulesSha256,data.modelIndex,data.sourcePath,data.outputPath,data.failureDefinitionId,
                 data.action,data.failureKey,data.observationId,data.cycle,data.attempt,data.processingResultMode,accepted=false,warningPresentAfterAction=(bool?)null,processingResultBefore=(string?)null,processingResultAfter=(string?)null,exception=ex.ToString()});
             return false;
         }
