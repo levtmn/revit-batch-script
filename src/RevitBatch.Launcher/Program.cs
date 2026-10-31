@@ -15,9 +15,9 @@ try
     if (command == "--menu")
     {
         Console.WriteLine($"Revit Batch — диагностический прототип {Contract.BuildId}");
-        Console.WriteLine("[1] - Проверка среды без открытия моделей\n[2] - Проверка одной тестовой модели\n[3] - Собрать TXT по папке задания\n[4] - Установить add-in\n[5] - Удалить add-in\n[6] - Сравнить сохранённую отсоединённую модель с источником\n[7] - Две тестовые модели по очереди в одном Revit\n[8] - Тест отказа Save первой модели и продолжения второй\n[9] - Тест отказа SaveAs отсоединённой модели и продолжения второй\n[10] - Проверить формат списка и группы без запуска Revit\n[11] - Проверить список и наличие моделей через REST без запуска Revit\n[12] - Предварительный расчёт имён, путей и сводки без запуска Revit\n[13] - Два новых Revit, по одной тестовой модели в каждом\n[14] - Два новых Revit, по две тестовые модели в каждом\n[15] - Три новых Revit, по две тестовые модели в каждом\n[16] - Три Revit: десять минут в фоне между моделями\n[17] - Подготовить задание по списку с REST и подтверждением без запуска Revit\n[18] - Запустить локальные копии по списку (Audit: Нет; наборы закрыты)\n[19] - Запустить по списку с выбором режима, Audit и рабочих наборов\n[20] - Запустить список с правилами автоответов\n[21] - Опыт удаления правила и работы второго сеанса\n[22] - Автоответы о недоступных связях в двух сеансах\n[23] - Исследовать сообщения модели без сохранения\n[24] - Проверить автоисправление размеров без сохранения\n[25] - Проверить автообработку размеров и координаций без сохранения\n[26] - Запустить список с правилами связей, размеров и координаций\n[0] - Выход");
-        command = ReadChoice("Выберите действие:", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26") switch
-        { "1" => "--diagnose", "2" => "--probe", "3" => "--export-report", "4" => "--install-addin", "5" => "--uninstall-addin", "6" => "--verify-detach", "7" => "--probe-sequence", "8" => "--probe-save-failure", "9" => "--probe-saveas-failure", "10" => "--validate-list", "11" => "--check-list-server", "12" => "--preview-plan", "13" => "--probe-parallel", "14" => "--probe-parallel-queue", "15" => "--probe-three-queues", "16" => "--probe-background", "17" => "--prepare-run", "18" => "--batch-local", "19" => "--batch", "20" => "--batch-rules", "21" => "--probe-rule-removal", "22" => "--probe-parallel-rules", "23" => "--inspect-messages", "24" => "--probe-dimension", "25" => "--probe-coordination", "26" => "--batch-failures", _ => "--exit" };
+        Console.WriteLine("[1] - Проверка среды без открытия моделей\n[2] - Проверка одной тестовой модели\n[3] - Собрать TXT по папке задания\n[4] - Установить add-in\n[5] - Удалить add-in\n[6] - Сравнить сохранённую отсоединённую модель с источником\n[7] - Две тестовые модели по очереди в одном Revit\n[8] - Тест отказа Save первой модели и продолжения второй\n[9] - Тест отказа SaveAs отсоединённой модели и продолжения второй\n[10] - Проверить формат списка и группы без запуска Revit\n[11] - Проверить список и наличие моделей через REST без запуска Revit\n[12] - Предварительный расчёт имён, путей и сводки без запуска Revit\n[13] - Два новых Revit, по одной тестовой модели в каждом\n[14] - Два новых Revit, по две тестовые модели в каждом\n[15] - Три новых Revit, по две тестовые модели в каждом\n[16] - Три Revit: десять минут в фоне между моделями\n[17] - Подготовить задание по списку с REST и подтверждением без запуска Revit\n[18] - Запустить локальные копии по списку (Audit: Нет; наборы закрыты)\n[19] - Запустить по списку с выбором режима, Audit и рабочих наборов\n[20] - Запустить список с правилами автоответов\n[21] - Опыт удаления правила и работы второго сеанса\n[22] - Автоответы о недоступных связях в двух сеансах\n[23] - Исследовать сообщения модели без сохранения\n[24] - Проверить автоисправление размеров без сохранения\n[25] - Проверить автообработку размеров и координаций без сохранения\n[26] - Запустить список с правилами связей, размеров и координаций\n[27] - Проверить сохранённые результаты .27 повторным открытием\n[0] - Выход");
+        command = ReadChoice("Выберите действие:", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27") switch
+        { "1" => "--diagnose", "2" => "--probe", "3" => "--export-report", "4" => "--install-addin", "5" => "--uninstall-addin", "6" => "--verify-detach", "7" => "--probe-sequence", "8" => "--probe-save-failure", "9" => "--probe-saveas-failure", "10" => "--validate-list", "11" => "--check-list-server", "12" => "--preview-plan", "13" => "--probe-parallel", "14" => "--probe-parallel-queue", "15" => "--probe-three-queues", "16" => "--probe-background", "17" => "--prepare-run", "18" => "--batch-local", "19" => "--batch", "20" => "--batch-rules", "21" => "--probe-rule-removal", "22" => "--probe-parallel-rules", "23" => "--inspect-messages", "24" => "--probe-dimension", "25" => "--probe-coordination", "26" => "--batch-failures", "27" => "--verify-saved-failures", _ => "--exit" };
     }
     if (command == "--exit") return 0;
     if (command is "--probe-parallel" or "--probe-parallel-queue" or "--probe-three-queues" or "--probe-background") return await ParallelProbeCommand.Run(Console.In, Console.Out, startedLocal, command != "--probe-parallel", command is "--probe-three-queues" or "--probe-background", command == "--probe-background");
@@ -34,7 +34,7 @@ try
         Console.WriteLine("Отчёт: " + ReportExporter.Export(Unquote(path)));
         return 0;
     }
-    if (command is not ("--diagnose" or "--probe" or "--verify-detach" or "--probe-sequence" or "--probe-save-failure" or "--probe-saveas-failure" or "--inspect-messages" or "--probe-dimension" or "--probe-coordination")) throw new ArgumentException("Неизвестный режим. Используйте --probe-coordination, --probe-dimension, --inspect-messages, --probe-parallel-rules, --probe-rule-removal, --batch-rules, --batch, --batch-local, --prepare-run, --probe-background, --probe-three-queues, --probe-parallel-queue, --probe-parallel, --preview-plan, --check-list-server, --validate-list, --diagnose, --probe, --probe-sequence, --probe-save-failure, --probe-saveas-failure, --verify-detach, --export-report, --install-addin или --uninstall-addin.");
+    if (command is not ("--diagnose" or "--probe" or "--verify-detach" or "--probe-sequence" or "--probe-save-failure" or "--probe-saveas-failure" or "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures")) throw new ArgumentException("Неизвестный режим. Используйте --verify-saved-failures, --probe-coordination, --probe-dimension, --inspect-messages, --probe-parallel-rules, --probe-rule-removal, --batch-rules, --batch, --batch-local, --prepare-run, --probe-background, --probe-three-queues, --probe-parallel-queue, --probe-parallel, --preview-plan, --check-list-server, --validate-list, --diagnose, --probe, --probe-sequence, --probe-save-failure, --probe-saveas-failure, --verify-detach, --export-report, --install-addin или --uninstall-addin.");
     var runId = Guid.NewGuid().ToString("N");
     runDirectory = Path.Combine(Contract.LocalLogs, runId);
     var logs = Path.Combine(runDirectory, "_logs");
@@ -48,7 +48,7 @@ try
     var buildInfo = Path.Combine(AppContext.BaseDirectory, "build-info.json");
     if (File.Exists(buildInfo)) File.Copy(buildInfo, Path.Combine(logs, "build-info.json"));
     Console.WriteLine("Папка диагностического задания: " + runDirectory);
-    if (command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination")
+    if (command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures")
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Исследование сообщений выполняется на Windows с Revit 2025.1.");
         if (!EnvironmentProbe.IsTarget(EnvironmentProbe.FindRevit(settings))) throw new InvalidOperationException("Требуется Revit 2025.1 (сборка 25.1.0.44).");
@@ -64,11 +64,18 @@ try
     DialogRulesSnapshot? dimensionRules=null;
     DialogRulesSnapshot? coordinationRules=null;
     VerificationTarget? verification = null;
+    SavedFailureTarget? savedFailures = null;
     string[] sequenceSources = [];
     RsnPath source;
     string mode;
     bool audit, all;
-    if (command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination")
+    if (command == "--verify-saved-failures")
+    {
+        savedFailures = ReadSavedFailureTarget(args.Length > 1 ? args[1] : null);
+        source = RsnPath.Parse(savedFailures.Models[0].SourcePath); mode = "detach"; audit = false; all = true;
+        log.Write("savedVerificationSelected", "verification", new { savedFailures.RunId, savedFailures.RunDirectory, models = savedFailures.Models.Select(m => new { m.Index, m.OutputPath, m.Sha256 }) });
+    }
+    else if (command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination")
     {
         source = command is "--probe-dimension" or "--probe-coordination" ? RsnPath.Parse(DimensionResolution.Source) : args.Length > 1 ? RsnPath.Parse(args[1]) : ReadRsn("Модель для исследования", "RSN://revit/Test/Test_S2_R25.rvt");
         if (command is "--probe-dimension" or "--probe-coordination")
@@ -127,12 +134,14 @@ try
     }
     var output = OutputFolderPrompt.Read(Console.In, Console.Out, log);
     var sources = sequenceSources.Length == 0 ? new[] { source } : sequenceSources.Select(RsnPath.Parse).ToArray();
-    var checks = await RestProbe.CheckModels(settings, sources, log);
+    var checks = savedFailures == null ? await RestProbe.CheckModels(settings, sources, log) : new Dictionary<string,string>();
     foreach (var item in checks) log.Write("precheck", "REST", new { source = item.Key, outcome = item.Value });
     if (checks.Any(c => c.Value == "missing")) throw new InvalidOperationException("Модель отсутствует в успешно прочитанном списке Models сервера. Revit не запущен.\n" + string.Join('\n', checks.Where(c => c.Value == "missing").Select(c => c.Key)));
     if (checks.Any(c => c.Value == "unverified") && ReadChoice("Наличие модели не подтверждено REST.\n[1] - Продолжить без проверки\n[2] - Отмена", "1", "2") == "2")
     { log.Write("cancelled", "confirmation"); Console.WriteLine("Отчёт: " + ReportExporter.Export(runDirectory)); return 0; }
-    if (command=="--probe-coordination")
+    if (savedFailures != null)
+        Console.WriteLine($"Проверяются два сохранённых RVT из {savedFailures.RunDirectory}.\nОдин новый Revit; фоновое открытие всех наборов без Audit, отсоединения, Save/SaveAs и синхронизации.\nАвтоисправления отключены. При сообщении о недоступных связях выберите «Игнорировать и продолжить открытие проекта».\nПри окне удаления размера, просмотра координаций или другом неизвестном окне не отвечайте: соберите частичный TXT через Export-Diagnostics.cmd.\nЗакройте проверяемые модели в других сеансах перед подтверждением. Временные документы проверки закроются без сохранения; сам Revit останется открытым.\nОбычная настройка загрузки и вся геометрия этим способом не проверяются.");
+    else if (command=="--probe-coordination")
         Console.WriteLine($"Модель: {source.Normalized}\nДва правила зафиксированы до подтверждения: размеры {dimensionRules!.Sha256}; координации {coordinationRules!.Sha256}.\nОжидается автоматическая обработка размеров и предупреждения координаций. При недоступных связях выберите «Игнорировать и продолжить открытие проекта». Если остаётся окно координаций, удаления размера или неизвестное окно — оставьте его открытым и соберите TXT через Export-Diagnostics.cmd, не отвечая в нём и не повторяя запуск.\nМодель остаётся открытой без сохранения.");
     else if (command=="--probe-dimension")
         Console.WriteLine($"Модель: {source.Normalized}\nПравило зафиксировано до подтверждения; SHA-256: {dimensionRules!.Sha256}\nПри недоступных связях выберите «Игнорировать и продолжить открытие проекта». Если останется только «Просмотр координации», нажмите «ОК». Если предлагается удалить размер вручную или появилось другое окно — оставьте его и соберите TXT через Export-Diagnostics.cmd.\nМодель остаётся открытой без сохранения.");
@@ -152,11 +161,12 @@ try
         Console.WriteLine($"Модель: {source.Normalized}\nРежим: {mode}; Audit: {audit}; все рабочие наборы: {all}\nПапка результатов: {output}\\Revit_Batch_<время>\nСинхронизация с исходной моделью не выполняется.");
     if (ReadChoice("Начать обработку?\n[1] - Да\n[2] - Нет", "1", "2") == "2")
     { log.Write("cancelled", "confirmation"); Console.WriteLine("Отчёт: " + ReportExporter.Export(runDirectory)); return 0; }
-    if (command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination")
+    if (command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures")
     {
         Installer.RequireCurrentBuild();
         if (!EnvironmentProbe.IsTarget(EnvironmentProbe.FindRevit(settings))) throw new InvalidOperationException("Сборка Revit изменилась после подтверждения; исследование отменено.");
     }
+    savedFailures?.Validate();
     var originalDirectory = runDirectory;
     runDirectory = CreateRunDirectory(output);
     var targetLogs = Path.Combine(runDirectory, "_logs");
@@ -164,10 +174,10 @@ try
     logs = targetLogs;
     log = new EventWriter(logs, runId, "session-launcher");
     log.Write("confirmed", "launch", new { originalDirectory, runDirectory });
-    var manifest = new SessionManifest { RunId = runId, RunDirectory = runDirectory, SourcePath = source.Normalized, Mode = mode, Audit = audit, OpenAllWorksets = all, DimensionRules=dimensionRules, CoordinationRules=coordinationRules, Operation = command=="--probe-coordination" ? CoordinationResolution.Operation : command=="--probe-dimension" ? DimensionResolution.Operation : command == "--inspect-messages" ? MessageInspection.Operation : command == "--probe-saveas-failure" ? "probe-saveas-failure" : command == "--probe-save-failure" ? "probe-save-failure" : command == "--probe-sequence" ? "probe-sequence" : verification == null ? "probe" : "verify-detach", Verification = verification, SequenceSources = sequenceSources, SaveFailureModelIndex = command is "--probe-save-failure" or "--probe-saveas-failure" ? 1 : null };
+    var manifest = new SessionManifest { RunId = runId, RunDirectory = runDirectory, SourcePath = source.Normalized, Mode = mode, Audit = audit, OpenAllWorksets = all, DimensionRules=dimensionRules, CoordinationRules=coordinationRules, Operation = command=="--verify-saved-failures" ? SavedFailures.Operation : command=="--probe-coordination" ? CoordinationResolution.Operation : command=="--probe-dimension" ? DimensionResolution.Operation : command == "--inspect-messages" ? MessageInspection.Operation : command == "--probe-saveas-failure" ? "probe-saveas-failure" : command == "--probe-save-failure" ? "probe-save-failure" : command == "--probe-sequence" ? "probe-sequence" : verification == null ? "probe" : "verify-detach", Verification = verification, SavedFailures = savedFailures, SequenceSources = sequenceSources, SaveFailureModelIndex = command is "--probe-save-failure" or "--probe-saveas-failure" ? 1 : null };
     var manifestPath = Path.Combine(logs, "session-1.manifest.json");
     Contract.WriteJson(manifestPath, manifest);
-    Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId, buildId = Contract.BuildId, sessionIndex = 1, source = source.Normalized, mode, audit, openAllWorksets = all, operation = manifest.Operation, sequenceSources, manifest.SaveFailureModelIndex, verification, runDirectory, initialDiagnosticDirectory = originalDirectory, manifest.DimensionRules, manifest.CoordinationRules });
+    Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId, buildId = Contract.BuildId, sessionIndex = 1, source = source.Normalized, mode, audit, openAllWorksets = all, operation = manifest.Operation, sequenceSources, manifest.SaveFailureModelIndex, verification, savedFailures, runDirectory, initialDiagnosticDirectory = originalDirectory, manifest.DimensionRules, manifest.CoordinationRules });
     if (manifest.SaveFailureModelIndex != null) log.Write("testFaultInjectionEnabled", "testFaultInjection", new { manifest.SaveFailureModelIndex, mode = command == "--probe-saveas-failure" ? "directoryCollision" : "readOnlyLocalFile", automaticRetry = false });
     Contract.WriteJson(Path.Combine(originalDirectory, "_logs", "run-location.json"), new RunLocation(runId, runDirectory));
     var start = new ProcessStartInfo(exe!) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe!)! };
@@ -193,9 +203,9 @@ try
             var modelLabel = e.Data.TryGetProperty("modelIndex", out var index) && index.ValueKind == JsonValueKind.Number ? $" {index}/{(command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" ? 1 : 2)}" : "";
             Console.WriteLine($"[Сеанс 1]{modelLabel} {e.Stage}: {e.Type}"); printed = e.Sequence;
             if (e.Pid != revit.Id) log.Write("pidMismatch", "monitor", new { expected = revit.Id, reported = e.Pid });
-            if (e.Type is "probeCompleted" or "probeFailed" or "verificationCompleted" or "verificationFailed" or "sequenceCompleted" or "sequenceFailed" or "failedToStart") terminalType = e.Type;
+            if (command != "--verify-saved-failures" && e.Type is ("probeCompleted" or "probeFailed" or "verificationCompleted" or "verificationFailed" or "sequenceCompleted" or "sequenceFailed" or "failedToStart")) terminalType = e.Type;
             // Inspection completion is published before its result file: wait for the file, or an explicit write failure.
-            if ((command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination") && e.Type == "resultWriteFailed") terminalType = e.Type;
+            if ((command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures") && e.Type == "resultWriteFailed") terminalType = e.Type;
         }
         if (!warned && clock.Elapsed.TotalSeconds > settings.ReadinessWarningSeconds)
         { Console.WriteLine("Ожидание продолжается. Проверьте диалоги и запрос загрузки add-in в Revit. Процесс по таймеру не завершается."); warned = true; }
@@ -250,6 +260,13 @@ try
             : check.Passed
             ? $"Исследование завершено. Событий FailuresProcessing: {check.FailureMessages}; кандидатов из ТЗ: {check.ObservedCandidates.Length}. Автоматические исправления не проверялись. Модель не сохранена."
             : "Исследование подтверждено не полностью: " + string.Join("; ", check.Issues));
+        Console.WriteLine("Отчёт: " + ReportExporter.Export(runDirectory));
+        return check.Passed ? 0 : 1;
+    }
+    if (savedFailures != null)
+    {
+        var check = SavedFailures.Review(runDirectory);
+        Console.WriteLine(check.Passed ? "Повторное открытие подтверждено: элементы и рабочие наборы проверены, байты RVT не изменились. Верните один TXT." : "Повторное открытие подтверждено не полностью: " + string.Join("; ", check.Issues));
         Console.WriteLine("Отчёт: " + ReportExporter.Export(runDirectory));
         return check.Passed ? 0 : 1;
     }
@@ -320,5 +337,21 @@ static string CreateRunDirectory(string root)
         Directory.CreateDirectory(Path.Combine(directory, "_logs"));
         try { using var claim = new FileStream(Path.Combine(directory, "_logs", "run.claim"), FileMode.CreateNew); return directory; }
         catch (IOException) when (File.Exists(Path.Combine(directory, "_logs", "run.claim"))) { }
+    }
+}
+
+static SavedFailureTarget ReadSavedFailureTarget(string? supplied)
+{
+    if (supplied != null) return SavedFailureTarget.Load(Unquote(supplied));
+    var latest = SavedFailureTarget.FindLatest(Contract.LocalLogs);
+    Console.WriteLine("Папка результатов .27: папка с двумя RVT и подпапкой _logs. Это не папка новой программы.");
+    if (latest != null) Console.WriteLine("Последнее подходящее задание (Enter): " + latest.RunDirectory);
+    else Console.WriteLine(@"Для испытания 0483b37d обычно: C:\revittest\Revit_Batch_2026.11.01.02.02.52");
+    while (true)
+    {
+        var folder = Read("Укажите папку результатов .27:", latest?.RunDirectory);
+        try { return SavedFailureTarget.Load(Unquote(folder)); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException or KeyNotFoundException or FormatException)
+        { Console.WriteLine("Папка не принята: " + ex.Message + " Исправьте путь; Revit ещё не запущен."); }
     }
 }

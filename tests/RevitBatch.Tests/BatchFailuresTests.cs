@@ -159,9 +159,9 @@ internal static class BatchFailuresTests
         var coord=Path.Combine(dir,"coordination-rule.json");Contract.WriteJson(coord,new CoordinationRule(1,"coord",CoordinationResolution.FailureId,"deleteWarning",true,2));
         return(DialogRulesSnapshot.Read(dp),DialogRulesSnapshot.Capture(dim),DialogRulesSnapshot.Capture(coord));
     }
-    private static ParallelProbePlan Setup(string dir,string mode="detach",bool audit=false,bool all=true)
+    internal static ParallelProbePlan Setup(string dir,string mode="detach",bool audit=false,bool all=true,bool single=false)
     {
-        var c=Rules(dir);var document=BatchListParser.Parse(Encoding.UTF8.GetBytes(Input),Path.Combine(dir,"list.txt"));
+        var c=Rules(dir);var document=BatchListParser.Parse(Encoding.UTF8.GetBytes(single?Input.Split("\n\n")[0]:Input),Path.Combine(dir,"list.txt"));
         var output=BatchOutputPlanner.Create(document,dir,new DateTimeOffset(2026,10,31,10,11,12,TimeSpan.Zero),mode,audit,all,"Windows");Check(output.Valid);
         var p=BatchLocal.Create(Guid.NewGuid().ToString("N"),output,true,c.Dialog,dimensionRules:c.Dimension,coordinationRules:c.Coordination);WritePlan(p);return p;
     }
@@ -175,7 +175,7 @@ internal static class BatchFailuresTests
         foreach(var i in Enumerable.Range(1,p.SessionCount))Contract.WriteJson(FileOf(p,$"session-{i}.manifest.json"),p.Manifest(i));
     }
     private static FailureResolutionInfo[] Resolutions(bool preferred)=>[new("DeleteElements","delete",true,true,null),new("DetachElements","detach",preferred,preferred,null)];
-    private static void Seed(ParallelProbePlan p,bool none=false,bool warningOnly=false,bool twoCycles=false,bool preferred=false)
+    internal static void Seed(ParallelProbePlan p,bool none=false,bool warningOnly=false,bool twoCycles=false,bool preferred=false)
     {
         var launcher=new EventWriter(Path.Combine(p.RunDirectory,"_logs"),p.RunId,"fixture-launcher");launcher.Write("launcherStarting","preparation",new {command="--batch-failures"});
         foreach(var slot in Enumerable.Range(1,p.SessionCount))

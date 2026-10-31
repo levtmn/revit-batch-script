@@ -42,6 +42,7 @@ public sealed class DiagnosticApplication : IExternalApplication
     private Document? retainedSaveAsDocument;
     private DialogRuleDispatcher? dialogDispatcher;
     private MessageInspectionProbe? messageInspection;
+    private SavedFailureVerification? savedVerification;
     private string stage = "bootstrap";
     private string? outputPath;
 
@@ -207,6 +208,18 @@ public sealed class DiagnosticApplication : IExternalApplication
                 messageInspection = new MessageInspectionProbe(ui, manifest, log);
                 messageInspection.Run(ui, Call);
                 Finish(manifest.Operation==CoordinationResolution.Operation ? "coordinationProbeCompleted" : manifest.Operation==DimensionResolution.Operation ? "dimensionProbeCompleted" : "messagesInspected", null);
+                return;
+            }
+            if (manifest.Operation == SavedFailures.Operation)
+            {
+                savedVerification = new SavedFailureVerification(ui, manifest, log, Call, model =>
+                {
+                    currentModel = new ProbeQueueModel(model.Index, model.SourcePath, Path.GetFileName(model.OutputPath));
+                    outputPath = model.OutputPath;
+                });
+                savedVerification.Run();
+                outputPath = null;
+                Finish("savedFailuresVerified", null);
                 return;
             }
             if (manifest.Operation == "verify-detach")
@@ -501,6 +514,11 @@ public sealed class DiagnosticApplication : IExternalApplication
         if (!active) return;
         try
         {
+            if (manifest!.Operation == SavedFailures.Operation)
+            {
+                if (savedVerification == null) throw new InvalidOperationException("Нет области проверки сохранённых файлов.");
+                savedVerification.Observe(e); return;
+            }
             var accessor = e.GetFailuresAccessor();
             if (MessageInspection.IsOperation(manifest!.Operation) || manifest.Operation==BatchFailures.Operation && stage=="OpenAndActivateDocument")
             {

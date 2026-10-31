@@ -25,14 +25,15 @@ public sealed record ParallelProbePlan(string RunId, string BuildId, string RunD
             var sources = queued || threeProcesses || background ? ParallelQueueProbe.Sources(i) : [Source(i)];
             return new ParallelSessionPlan(i, sources[0], queued || threeProcesses || background ? sources : null);
         }).ToArray(), queued || threeProcesses || background, threeProcesses || background, background);
-    public void Validate()
+    public void Validate() => ValidateBuild(Contract.BuildId);
+    internal void ValidateBuild(string expectedBuild)
     {
         if (Batch != null) BatchLocal.Validate(this);
         DialogRules?.Parse();
         BatchFailures.Validate(this);
         RuleRemovalProbe.Validate(this);
         ParallelRuleProbe.Validate(this);
-        if (!Guid.TryParseExact(RunId, "N", out _) || BuildId != Contract.BuildId || LauncherPid <= 0 ||
+        if (!Guid.TryParseExact(RunId, "N", out _) || BuildId != expectedBuild || LauncherPid <= 0 ||
             !Path.IsPathFullyQualified(RunDirectory) || (DialogRules != null && (Batch == null || !BatchOptions)) || (BatchOptions && Batch == null) || (ThreeProcesses && !Queued) || (Background && !ThreeProcesses) || (Batch != null && (!Queued || ThreeProcesses || Background)) || Sessions == null || Sessions.Length != SessionCount ||
             Sessions.Where((s, i) => s == null || s.SessionIndex != i + 1 || s.SourcePath != Sources(i + 1)[0] || (Queued ? s.SequenceSources == null || !s.SequenceSources.SequenceEqual(Sources(i + 1)) : s.SequenceSources is { Length: > 0 })).Any())
             throw new InvalidDataException("Неверный план параллельного Probe.");
@@ -49,10 +50,11 @@ public sealed record ParallelProbePlan(string RunId, string BuildId, string RunD
     public SessionManifest Manifest(int index) => new() { RunId = RunId, RunDirectory = RunDirectory,
         SourcePath = Sources(index)[0], SessionIndex = index, Operation = JobOperation, SequenceSources = Queued ? Sources(index) : [],
         Mode = Batch?.Mode ?? "local", Audit = Batch?.Audit ?? false, OpenAllWorksets = Batch?.OpenAllWorksets ?? false, DialogRules = DialogRules, DimensionRules = DimensionRules, CoordinationRules = CoordinationRules, RuleRemovalSource = RuleRemovalSource, ParallelRules = ParallelRules };
-    public static ParallelProbePlan Load(string directory)
+    public static ParallelProbePlan Load(string directory) => LoadBuild(directory, Contract.BuildId);
+    internal static ParallelProbePlan LoadBuild(string directory, string expectedBuild)
     {
         var logs = Path.Combine(directory, "_logs");
-        var plan = Contract.ReadJson<ParallelProbePlan>(Path.Combine(logs, "parallel-plan.json")); plan.Validate();
+        var plan = Contract.ReadJson<ParallelProbePlan>(Path.Combine(logs, "parallel-plan.json")); plan.ValidateBuild(expectedBuild);
         var root = Contract.ReadJson<JsonElement>(Path.Combine(logs, "run-plan.json"));
         if (!VerificationTarget.SamePath(directory, plan.RunDirectory) || root.GetProperty("runId").GetString() != plan.RunId ||
             root.GetProperty("buildId").GetString() != plan.BuildId || root.GetProperty("operation").GetString() != plan.JobOperation ||
@@ -110,7 +112,8 @@ public sealed record ParallelProbeReview(bool Passed, bool ProcessOverlapObserve
     public RuleRemovalCheck? RuleRemoval { get; init; }
     public ParallelRuleCheck? ParallelRules { get; init; }
     public BackgroundResourceSummary[] Resources { get; init; } = [];
-    public static IReadOnlyList<DiagnosticEvent> Events(string directory, string runId, string source, bool forensicPrefix = false)
+    public static IReadOnlyList<DiagnosticEvent> Events(string directory, string runId, string source, bool forensicPrefix = false) => ReadEvents(directory, runId, source, Contract.BuildId, forensicPrefix);
+    internal static IReadOnlyList<DiagnosticEvent> ReadEvents(string directory, string runId, string source, string expectedBuild, bool forensicPrefix = false)
     {
         var folders = new[] { Path.Combine(directory, "_logs"), Path.Combine(Contract.LocalLogs, runId), Path.Combine(Path.GetTempPath(), "RevitBatch", runId) };
         var events = new List<DiagnosticEvent>();
@@ -126,7 +129,7 @@ public sealed record ParallelProbeReview(bool Passed, bool ProcessOverlapObserve
             .Any(g => g.Select(e => JsonSerializer.Serialize(e, Contract.Json)).Distinct().Count() > 1))
             throw new InvalidDataException("Ошибки записи или противоречивые дубликаты событий " + source + ".");
         var ordered = events.DistinctBy(e => (e.Pid, e.Sequence)).OrderBy(e => e.Sequence).ToArray();
-        if (ordered.Where((e, i) => e.Sequence != i + 1 || e.RunId != runId || e.BuildId != Contract.BuildId || e.Source != source || (!forensicPrefix && e.LogWriteError != null)).Any())
+        if (ordered.Where((e, i) => e.Sequence != i + 1 || e.RunId != runId || e.BuildId != expectedBuild || e.Source != source || (!forensicPrefix && e.LogWriteError != null)).Any())
             throw new InvalidDataException("Нарушена последовательность или привязка событий " + source + ".");
         return ordered;
     }
@@ -144,14 +147,15 @@ public sealed record ParallelProbeReview(bool Passed, bool ProcessOverlapObserve
         return ready;
     }
 
-    public static ParallelProbeReview Evaluate(string directory)
+    public static ParallelProbeReview Evaluate(string directory) => EvaluateBuild(directory, Contract.BuildId);
+    internal static ParallelProbeReview EvaluateBuild(string directory, string expectedBuild)
     {
         List<string> issues = []; List<ParallelSessionReview> reviews = [];
         bool overlap = false, completion = false, queued = false, background = false; var count = 2; var batch = false; BackgroundResourceSummary[] resources = []; RuleRemovalCheck? removal = null; ParallelRuleCheck? rules = null;
         try
         {
             var logs = Path.Combine(directory, "_logs");
-            var plan = ParallelProbePlan.Load(directory); queued = plan.Queued; count = plan.SessionCount; background = plan.Background; batch = plan.Batch != null;
+            var plan = ParallelProbePlan.LoadBuild(directory, expectedBuild); queued = plan.Queued; count = plan.SessionCount; background = plan.Background; batch = plan.Batch != null;
             foreach (var session in plan.Sessions)
             {
                 List<string> failures = []; int? pid = null; SessionResult? result = null; DiagnosticEvent? ready = null; var readyBound = false; var claimBound = false; string? revitUser = null;
@@ -165,7 +169,7 @@ public sealed record ParallelProbeReview(bool Passed, bool ProcessOverlapObserve
                         claim.BuildId != plan.BuildId || Math.Abs((claim.StartedUtc - identity.StartedUtc).TotalSeconds) > 1)
                         throw new InvalidDataException("Claim не соответствует PID/сеансу/сборке Launcher.");
                     claimBound = true;
-                    var events = Events(directory, plan.RunId, prefix);
+                    var events = ReadEvents(directory, plan.RunId, prefix, expectedBuild);
                     ready = BoundReady(events, session.SessionIndex, pid.Value, plan.BuildId);
                     readyBound = true;
                     result = Contract.ReadJson<SessionResult>(Path.Combine(logs, prefix + ".result.json"));
@@ -225,7 +229,7 @@ public sealed record ParallelProbeReview(bool Passed, bool ProcessOverlapObserve
                 {
                     failures.Add(ex.Message);
                     if (claimBound && !readyBound)
-                        try { ready = BoundReady(Events(directory, plan.RunId, prefix, forensicPrefix: true), session.SessionIndex, pid!.Value, plan.BuildId); readyBound = true; }
+                        try { ready = BoundReady(ReadEvents(directory, plan.RunId, prefix, expectedBuild, forensicPrefix: true), session.SessionIndex, pid!.Value, plan.BuildId); readyBound = true; }
                         catch (Exception) { } // Never substitute an unbound or ambiguous journal.
                 }
                 reviews.Add(new(session.SessionIndex, session.SourcePath, pid, result?.Outcome, result?.OutputPath, failures.Count == 0, failures.ToArray(), readyBound ? ready : null) { FinishedUtc = result?.FinishedUtc, RevitUser = revitUser, Models = models });
@@ -236,7 +240,7 @@ public sealed record ParallelProbeReview(bool Passed, bool ProcessOverlapObserve
                 issues.Add("Не подтверждено одно имя пользователя Revit для всех сеансов.");
             var journals = reviews.Select(s => s.JournalPath?.Replace('\\', '/')).ToArray();
             if (journals.Any(string.IsNullOrWhiteSpace) || journals.Distinct(StringComparer.OrdinalIgnoreCase).Count() != count) issues.Add("Не подтверждены разные привязанные journal всех сеансов.");
-            var monitor = Events(directory, plan.RunId, "parallel-monitor");
+            var monitor = ReadEvents(directory, plan.RunId, "parallel-monitor", expectedBuild);
             if (monitor.Any(e => e.Pid != plan.LauncherPid || e.SessionIndex != 0)) issues.Add("Чужая привязка Launcher.");
             bool Observed(string phase) => monitor.Any(e => e.Type == "parallelProcessesObserved" && e.Data.GetProperty("phase").GetString() == phase &&
                 (phase != "completed" || reviews.All(s => s.FinishedUtc != null && e.TimestampUtc >= s.FinishedUtc)) &&
