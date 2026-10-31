@@ -1,6 +1,6 @@
 # Diagnostic .28 release
 
-New bounded read-only gate: Verify-Saved-Failures.cmd / --verify-saved-failures / menu 27. See [design](saved-failure-verification.md) and `ПРОВЕРКА повторного открытия.txt`. Native .27/0483b37d is complete and is not repeated. Native .28 reopening remains pending one owner run/TXT on the same original workstation and Revit username; this is not full acceptance.
+New bounded read-only gate: Verify-Saved-Failures.cmd / --verify-saved-failures / menu 27. See [design](saved-failure-verification.md) and `ПРОВЕРКА повторного открытия.txt`. Native .27/0483b37d is complete and is not repeated. The selected native .28 reopening gate now passes by [1b723dfc](field-test-2026-10-31-saved-reopen31.md); no new install/run/TXT/export or repetition is indicated. This is not full acceptance.
 
 Published prerelease: [v0.1.0-diagnostic.28](https://github.com/levtmn/revit-batch-script/releases/tag/v0.1.0-diagnostic.28).
 
@@ -22,4 +22,4 @@ Ignored reproducibility evidence:
 - `artifacts/diagnostic28-cli-smoke.py`, `artifacts/diagnostic28-cli-smoke/validation.json`: 13 guard outcomes and preserved managed app
 - `artifacts/diagnostic28-handoff/`: ZIP/sidecar, inventory/build metadata, source/package/publication validation, release/tag API metadata and notes
 
-Only documentation metadata follows the executable commit; the release source tag is not moved. Existing passed native gates are not repeated. Native .28 content persistence, stored defaults/full geometry and full acceptance remain open.
+Only documentation metadata follows the executable commit; the release source tag is not moved. Existing passed native gates are not repeated. The selected native .28 content persistence/closure gate now passes; stored defaults/full geometry and full acceptance remain open.
