@@ -1,6 +1,6 @@
 # Diagnostic .26 publication and verification
 
-Next gate after native .25/cee8e7fa: acknowledge the exact coordination Warning in the same unsaved detached Test_ALL opening, alongside the verified dimension fallback. Requirements remain v1.4. Native coordination suppression is pending the owner TXT; local checks are not Revit integration.
+Next gate after native .25/cee8e7fa: acknowledge the exact coordination Warning in the same unsaved detached Test_ALL opening, alongside the verified dimension fallback. Requirements remain v1.4. At publication, native coordination suppression was pending; the fixed recipe now passes by [5747b874](field-test-2026-10-31-coordination29.md), with both exact actions, retained link and no manual warning answer. No new install/run/export/repeat is requested. Local checks alone were not Revit integration.
 
 - Executable/source commit: `2f18b758835160d6a9a86a9073d906773c73e477`.
 - BuildId: `0.1.0+2f18b7588351.2f18b758835160d6a9a86a9073d906773c73e477`.
@@ -29,8 +29,8 @@ Evidence retained locally: `artifacts/diagnostic26-handoff/`, `artifacts/diagnos
 
 Published release assets match both validated local ZIP/sidecar sizes and SHA-256 digests. The published lightweight tag resolves to the exact executable/source commit above, and release notes match the reviewed local body. See `artifacts/diagnostic26-handoff/publication-validation.json`. The build worktree attachment is archived; ignored package/build/CLI evidence was retained in the primary workspace. Subsequent release-documentation commits do not change the executable/source tag.
 
-## Native handoff and open gates
+## Completed native handoff and open gates
 
-[ПРОВЕРКА координаций.txt](../ПРОВЕРКА%20координаций.txt): one new extraction/install, one Probe-Coordination.cmd, root Enter/confirmation 1, one TXT. Source/list/options input, save/reopen and expert geometry checks are unnecessary. Missing-link TaskDialog can be manually ignored; a remaining coordination/dimension/unknown window is left open and exported without OK/retry. The completed .25 recipe must not be repeated.
+Original completed recipe, retained as history, not a new request: [ПРОВЕРКА координаций.txt](../ПРОВЕРКА%20координаций.txt), one new extraction/install, one Probe-Coordination.cmd, root Enter/confirmation 1, one TXT. Source/list/options input, save/reopen and expert geometry checks are unnecessary. Missing-link TaskDialog can be manually ignored; a remaining coordination/dimension/unknown window is left open and exported without OK/retry. The completed .25 recipe must not be repeated.
 
-Native review must corroborate the real coordination action(s), unchanged processing result, no manual coordination OK/IDRETRY, linked-instance retention, dimension deletion and bound full journal/opening. Unknown windows are not new automatic rules. Actual suppression, saved persistence, batch integration, other warning/foreign/sibling/post-queue/fault/default/load and full acceptance remain separate gates. No requirement or completed field gate is widened by compilation.
+Native review now corroborates one real coordination action, unchanged ProceedWithCommit, no manual coordination OK/IDRETRY, linked-instance retention, dimension deletion and the bound full journal/opening. All 52 events (15/32/5), both frozen snapshots, installed hashes and 420,205 raw journal bytes/hash agree; Open returns in 11,872 ms. The journal has no explicit coordination DeleteWarning marker; bound API/readback and no-modal opening supply that proof. The model stays unsaved. Unknown windows are not new automatic rules. The selected first-cycle suppression gate is complete; native second-cycle/warning-only Continue/preferred available DetachElements, saved persistence, batch integration, other warning/foreign/sibling/post-queue/fault/default/load and full acceptance remain separate gates. No requirement or completed field gate is widened by compilation.

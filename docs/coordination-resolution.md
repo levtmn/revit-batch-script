@@ -1,5 +1,7 @@
 # Coordination-warning acknowledgement probe (.26)
 
+The fixed native .26 recipe now **passes** by [5747b874](field-test-2026-10-31-coordination29.md): one dimension fallback plus one coordination acknowledgement, preserved ProceedWithCommit, retained link and no manual warning response. Open takes 11,872 ms; the model is unsaved. No repeat/install/export is requested. Only one coordination cycle occurs, so the second-cycle and warning-only Continue branches remain unverified natively. The original recipe below is completed history; list integration and full acceptance remain open.
+
 After [native .25/cee8e7fa](field-test-2026-10-26-dimension28.md) verifies the automatic dimension fallback, the next gate handles the exact remaining coordination Warning in the same Test_ALL opening. This implements the existing ТЗ v1.4 §9.1 acknowledgement, not a new policy or an actual Coordination Review workflow. The linked instance is retained; no geometry edits, save, sync or global UI action are added.
 
 ## Fixed scope and data
