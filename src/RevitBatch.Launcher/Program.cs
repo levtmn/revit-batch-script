@@ -140,7 +140,7 @@ try
     if (checks.Any(c => c.Value == "unverified") && ReadChoice("Наличие модели не подтверждено REST.\n[1] - Продолжить без проверки\n[2] - Отмена", "1", "2") == "2")
     { log.Write("cancelled", "confirmation"); Console.WriteLine("Отчёт: " + ReportExporter.Export(runDirectory)); return 0; }
     if (command == "--inspect-workset-choice")
-        Console.WriteLine($"Осмотр предложенного режима наборов. В новом окне перейдите в папку {savedFailures!.RunDirectory}, одним щелчком выберите {Path.GetFileName(savedFailures.Models[0].OutputPath)}, подождите пять секунд и мышью нажмите «Отмена». Подробности — ПРОВЕРКА предложения наборов.txt.");
+        Console.WriteLine($"Осмотр предложенного режима наборов. В новом окне перейдите в папку {savedFailures!.RunDirectory}, одним щелчком выберите {Path.GetFileName(savedFailures.Models[0].OutputPath)}, после выбора НЕ нажимайте Enter и не делайте второй щелчок. Подождите десять секунд и мышью нажмите «Отмена», даже если поле наборов не появилось. Подробности — ПРОВЕРКА предложения наборов.txt.");
     else if (command == "--inspect-ui-selection")
         Console.WriteLine($"Осмотр выбора без открытия модели. В новом окне вставьте полный путь в поле «Имя файла»:\n{savedFailures!.Models[0].OutputPath}\nПодождите пять секунд, нажмите Tab, подождите ещё пять секунд, затем нажмите «Отмена». Модель открывать и настройки менять не требуется. Инструкция — ПРОВЕРКА выбора без открытия.txt.");
     else if (command == "--inspect-ui-default")
@@ -196,13 +196,13 @@ try
     Contract.WriteJson(Path.Combine(logs, "session-1.pid.json"), identity);
     log.Write("processStarted", "Process.Start", identity);
     Console.WriteLine($"[Сеанс 1] Revit запущен, PID {revit.Id}\nПапка задания: {runDirectory}\nЗакрытие Launcher оставляет этот Revit работающим. Для отчёта позже используйте Export-Diagnostics.cmd.");
-    if (command == "--inspect-workset-choice") Console.WriteLine("ДЕЙСТВИЕ: перейти в старую папку → один щелчок по Test_ALL → пять секунд → мышью «Отмена». Настройки наборов не менять.");
+    if (command == "--inspect-workset-choice") Console.WriteLine("ДЕЙСТВИЕ: перейти в старую папку → один щелчок по Test_ALL → десять секунд → мышью «Отмена». После выбора Enter/второй щелчок/«Открыть» не нужны. Настройки наборов не менять.");
     else if (command == "--inspect-ui-selection") Console.WriteLine($"ДЕЙСТВИЕ: поле «Имя файла» → {savedFailures!.Models[0].OutputPath} → пять секунд → Tab → пять секунд → «Отмена».");
     else if (command == "--inspect-ui-default") Console.WriteLine($"ДЕЙСТВИЕ В REVIT: выберите файл {Path.GetFileName(savedFailures!.Models[0].OutputPath)}.\nПапка для перехода в окне «Открыть»: {savedFailures.RunDirectory}\nПоле рабочих наборов не меняйте; после выбора файла подождите три секунды и нажмите «Открыть».");
     var resultPath = Path.Combine(logs, "session-1.result.json");
     var clock = Stopwatch.StartNew();
     long printed = 0;
-    var warned = false;
+    var warned = false; var selectionHintShown = false;
     string? terminalType = null;
     while (!File.Exists(resultPath) && !revit.HasExited && terminalType == null)
     {
@@ -212,6 +212,15 @@ try
             var modelLabel = e.Data.TryGetProperty("modelIndex", out var index) && index.ValueKind == JsonValueKind.Number ? $" {index}/{(command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" ? 1 : 2)}" : "";
             Console.WriteLine($"[Сеанс 1]{modelLabel} {e.Stage}: {e.Type}"); printed = e.Sequence;
             if (e.Pid != revit.Id) log.Write("pidMismatch", "monitor", new { expected = revit.Id, reported = e.Pid });
+            if (!selectionHintShown && command == "--inspect-workset-choice" && e.Pid == revit.Id && e.Type == "uiDefaultSample")
+            {
+                var sample = e.Data.Deserialize<UiDefaultSample>(Contract.Json);
+                if (sample?.Complete == true && sample.FilePath == savedFailures!.Models[0].OutputPath)
+                {
+                    Console.WriteLine("Путь выбранного файла прочитан. Это ещё не проверка наборов. Ничего не подтверждайте; подождите десять секунд и МЫШЬЮ нажмите «Отмена» в окне «Открыть».");
+                    selectionHintShown = true;
+                }
+            }
             if (command is not ("--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice") && e.Type is ("probeCompleted" or "probeFailed" or "verificationCompleted" or "verificationFailed" or "sequenceCompleted" or "sequenceFailed" or "failedToStart")) terminalType = e.Type;
             // Inspection completion is published before its result file: wait for the file, or an explicit write failure.
             if ((command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice") && e.Type == "resultWriteFailed") terminalType = e.Type;

@@ -80,8 +80,19 @@ internal sealed class UiDefaultDialogReader : IDisposable
                 file = UiChoice.ResolveFile(filenameText, folder, expectedChoice); fileOk = file.Length != 0;
                 source = "revitFilename13006.edit1001+folder13001";
             }
+            var access = custom ? accessibility.Capture(window, pid, expectedChoice) : null;
+            if (expectedChoice != null && custom && guardedEdit && filenameRead && !fileOk && combos.SingleOrDefault(c => c.ControlId == 13001) is { } selectedFolder)
+            {
+                var selected = access?.FileSelection;
+                if (controls.Any(c => c.Handle == selected?.ListHandle && c.Pid == pid && c.ControlId == 1 && c.ClassName == "SysListView32" && c.Visible && c.Enabled))
+                {
+                    file = UiFileSelectionProof.Resolve(selected, new(filenameText, selectedFolder), expectedChoice, pid);
+                    fileOk = file.Length != 0;
+                    source = "revitFilename13006.edit1001+selectedFile";
+                }
+            }
             result.Add(new(window.ToInt64(), pid, "#32770", file, combos.ToArray(), complete && fileOk, controls.ToArray(),
-                custom ? accessibility.Capture(window, pid) : null, source, custom && guardedEdit && filenameRead ? filenameText : null));
+                access, source, custom && guardedEdit && filenameRead ? filenameText : null));
             return true;
         }, 0);
         return result.ToArray();
@@ -96,6 +107,30 @@ internal sealed class UiDefaultDialogReader : IDisposable
         }
         var filter = Text(FindControl(window, 13002, pid), WmGetText, 128, pid, out var read);
         return read && filter.Trim() is "Файлы проектов (*.rvt, *.rte)" or "Project Files (*.rvt, *.rte)";
+    }
+    internal static UiChoiceContext ReadChoiceContext(nint window, int pid, Stopwatch watch, System.Threading.CancellationToken stop)
+    {
+        stop.ThrowIfCancellationRequested();
+        if (watch.ElapsedMilliseconds > 1500 || !CustomFileDialog(window, pid)) throw new InvalidOperationException("File dialog identity changed or budget exceeded.");
+        var filename = FindControl(window, 13006, pid); var edit = GetDlgItem(filename, 1001);
+        if (!Owned(edit, pid) || Class(edit) != "Edit" || (GetWindowLong(edit, -16) & 0x20) != 0) throw new InvalidOperationException("Unsupported filename edit.");
+        var text = Text(edit, WmGetText, 512, pid, out var ok);
+        var folder = FindControl(window, 13001, pid);
+        if (!ok || !IsWindowVisible(folder) || !Number(folder, CbGetCount, 0, pid, out var count) || count < 1 || count > 32 ||
+            !Number(folder, CbGetCurSel, 0, pid, out var index)) throw new InvalidOperationException("Folder context unavailable.");
+        var items = new List<string>();
+        for (var i = 0; i < count; i++)
+        {
+            stop.ThrowIfCancellationRequested();
+            if (watch.ElapsedMilliseconds > 1500) throw new InvalidOperationException("Folder read exceeded budget.");
+            if (!Number(folder, CbGetLbTextLen, i, pid, out var length) || length < 0 || length > 511) throw new InvalidOperationException("Invalid folder item length.");
+            var item = Text(folder, CbGetLbText, 512, pid, out ok, i);
+            if (!ok || item.Length != length) throw new InvalidOperationException("Incomplete folder context.");
+            items.Add(item);
+        }
+        var current = Text(folder, WmGetText, 512, pid, out ok);
+        if (!ok) throw new InvalidOperationException("Unreadable folder text.");
+        return new(text, new(folder.ToInt64(), 13001, "ComboBox", index, items.ToArray(), current, true));
     }
     private static nint FindControl(nint window, int id, int pid)
     {

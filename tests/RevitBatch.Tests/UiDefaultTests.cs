@@ -2,10 +2,11 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using RevitBatch.Core;
 
-internal static class UiDefaultTests
+internal static partial class UiDefaultTests
 {
     public static IEnumerable<(string Name, Func<Task> Run)> Cases()
     {
+        foreach (var test in SelectionRepairCases()) yield return test;
         yield return Case("UI metadata round-trips through redaction while actual secrets stay excluded", dir =>
         {
             foreach (var protectedContent in new[] { false, true })
@@ -52,12 +53,12 @@ internal static class UiDefaultTests
                     if (mutation == "relativeWithoutProof") s = s with { FilePathSource = "revitFilename13006.edit1001+folder13001", FileNameText = "File.rvt" };
                     es[i] = es[i] with { Data = JsonSerializer.SerializeToElement(s, Contract.Json) };
                 }
+                var launcherFile = Path.Combine(m.LogsDirectory, "launcher.events.jsonl"); var launcher = EventReader.Read(launcherFile).Events;
+                File.WriteAllLines(launcherFile, launcher.Select(e => JsonSerializer.Serialize(e with { Data = JsonSerializer.SerializeToElement(new { command = "--inspect-workset-choice" }, Contract.Json) }, Contract.Json)));
                 Write(file, es); var r = UiSelection.Review(m.RunDirectory, true); Check(r.Passed == (mutation == "valid"), string.Join(";", r.Issues)); Check(!r.DefaultValueVerified && r.ProposedAllObserved == (mutation == "valid"));
                 Check(!UiSelection.Review(m.RunDirectory).Passed, "Old route cannot inherit new choice permissions.");
                 if (mutation == "valid")
                 {
-                    var launcherFile = Path.Combine(m.LogsDirectory, "launcher.events.jsonl"); var launcher = EventReader.Read(launcherFile).Events;
-                    File.WriteAllLines(launcherFile, launcher.Select(e => JsonSerializer.Serialize(e with { Data = JsonSerializer.SerializeToElement(new { command = "--inspect-workset-choice" }, Contract.Json) }, Contract.Json)));
                     var report = File.ReadAllText(ReportExporter.Export(m.RunDirectory));
                     Check(report.Contains("Предложенный вариант «Все» подтверждён") && report.Contains("\"proposedAllObserved\":true") && report.Contains("\"defaultValueVerified\":false") && !report.Contains(m.Token));
                 }
