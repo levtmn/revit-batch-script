@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Automation;
@@ -59,9 +60,11 @@ internal sealed class UiDefaultAccessReader : IDisposable
                 // Do not read arbitrary edit values. Native filename is collected separately after its layout guard.
                 if (type == "ControlType.ComboBox" && element.TryGetCurrentPattern(ValuePattern.Pattern, out var v)) value = Bound(((ValuePattern)v).Current.Value);
                 if (element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var s)) selected = ((SelectionItemPattern)s).Current.IsSelected;
+                string? expansion = null;
+                if (type is "ControlType.Button" or "ControlType.ComboBox" && element.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out var expand)) expansion = ((ExpandCollapsePattern)expand).Current.ExpandCollapseState.ToString();
                 nodes.Add(new(index, parent, pid, (int)element.GetCurrentPropertyValue(AutomationElement.NativeWindowHandleProperty), type, id,
                     Bound((string)element.GetCurrentPropertyValue(AutomationElement.ClassNameProperty)), Bound((string)element.GetCurrentPropertyValue(AutomationElement.NameProperty)),
-                    value, selected, false, (bool)element.GetCurrentPropertyValue(AutomationElement.IsOffscreenProperty)));
+                    value, selected, false, (bool)element.GetCurrentPropertyValue(AutomationElement.IsOffscreenProperty), expansion));
                 if (expectedChoice != null && type == "ControlType.DataGrid" && id == "1" &&
                     nodes[index].ClassName == "SysListView32" && parent >= 0 && nodes[parent].ClassName == "SHELLDLL_DefView" && nodes[index].Handle > 0)
                 {
@@ -108,7 +111,7 @@ internal sealed class UiDefaultAccessReader : IDisposable
                 return new(handle, pid, "unsupported", null, null, null, null, before, null, [], false, null);
             var item = (SelectionItemPattern)itemPattern; var container = item.Current.SelectionContainer;
             var check = ObserveContainer("beforeRowName", list, container, window, handle, pid, stop, watch); checks.Add(check);
-            RequireNativeContainer(check, handle, pid);
+            RequireNativeContainer(check, handle, pid, window.ToInt64());
             if ((int)row.GetCurrentPropertyValue(AutomationElement.ProcessIdProperty) != pid || (bool)row.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty) ||
                 ((ControlType)row.GetCurrentPropertyValue(AutomationElement.ControlTypeProperty)).ProgrammaticName != type)
                 return new(handle, pid, "excluded", null, null, null, null, before, null, [], false, null, checks.ToArray());
@@ -121,12 +124,14 @@ internal sealed class UiDefaultAccessReader : IDisposable
             var finalRows = ((SelectionPattern)pattern).Current.GetSelection();
             var finalContainer = item.Current.SelectionContainer;
             check = ObserveContainer("afterRowRead", list, finalContainer, window, handle, pid, stop, watch); checks.Add(check);
-            RequireNativeContainer(check, handle, pid);
+            RequireNativeContainer(check, handle, pid, window.ToInt64());
             if (finalRows.Length != 1 || !Automation.Compare(row, finalRows[0]) ||
                 (bool)row.GetCurrentPropertyValue(AutomationElement.IsOffscreenProperty) ||(int)row.GetCurrentPropertyValue(AutomationElement.ProcessIdProperty) != pid || (bool)row.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty) ||
                 !item.Current.IsSelected || name != (string)row.GetCurrentPropertyValue(AutomationElement.NameProperty) ||
                 watch.ElapsedMilliseconds > 1500 || stop.IsCancellationRequested) throw new InvalidOperationException("Selection changed or exceeded budget.");
-            return new(handle, pid, "complete", name, type, selected, offscreen, before, after, candidates, complete, null, checks.ToArray());
+            var identityMethod = checks.Any(c => c.Container?.Handle == 0) ? "anchoredAlias" : "native";
+            if (identityMethod == "anchoredAlias" && !UiContainerAlias.Pair(checks.ToArray(), pid, handle, window.ToInt64())) throw new InvalidOperationException("Native-anchored alias changed between selection phases.");
+            return new(handle, pid, "complete", name, type, selected, offscreen, before, after, candidates, complete, null, checks.ToArray(), identityMethod, window.ToInt64());
         }
         catch (Exception ex) { return new(handle, pid, "error", null, null, null, null, before, after, [], false, BoundError(ex), checks.ToArray()); }
     }
@@ -134,34 +139,56 @@ internal sealed class UiDefaultAccessReader : IDisposable
     {
         var text = ex.GetType().Name + ": " + ex.Message; return text.Length <= 512 ? text : text[..512];
     }
-    private static void RequireNativeContainer(UiContainerObservation check, long handle, int pid)
+    private static void RequireNativeContainer(UiContainerObservation check, long handle, int pid, long window)
     {
         if (check.Container is { } observed && observed.Pid != pid) throw new InvalidOperationException("Selection container PID does not match the owned process; see ContainerChecks.");
         if (check.Status != "complete" || check.List is not { ContentExcluded: false } list || list.Pid != pid || list.Handle != handle ||
             check.Container is not { ContentExcluded: false } container) throw new InvalidOperationException("Selection container metadata is " + check.Status + " or excluded; see ContainerChecks.");
         if (container.Pid != pid) throw new InvalidOperationException("Selection container PID does not match the owned process.");
+        if (container.Handle == 0 && UiContainerAlias.Matches(check, pid, handle, window)) return;
         if (container.Handle != handle) throw new InvalidOperationException("Selection container HWND does not match the native file list; see ContainerChecks.");
     }
     private static UiContainerObservation ObserveContainer(string phase, AutomationElement list, AutomationElement container, nint window, long listHandle, int pid, CancellationToken stop, Stopwatch watch)
     {
         UiContainerIdentity? expected = null, actual = null; bool? same = null; var ancestors = new List<UiContainerIdentity>();
         void Budget() { stop.ThrowIfCancellationRequested(); if (watch.ElapsedMilliseconds > 1500) throw new InvalidOperationException("Container observation exceeded budget."); }
-        UiContainerIdentity Identity(AutomationElement element)
+        UiContainerIdentity Identity(AutomationElement element, bool runtime = false)
         {
             Budget(); var owner = (int)element.GetCurrentPropertyValue(AutomationElement.ProcessIdProperty);
             if (owner != pid || (bool)element.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty)) return new(owner, 0, "", "", "", true, null);
             string Bound(string value) => value.Length <= 512 ? value : throw new InvalidOperationException("Container metadata exceeds limit.");
+            var runtimeId = runtime ? element.GetRuntimeId() : null;
+            if (runtimeId?.Length > 32) throw new InvalidOperationException("UIA runtime ID exceeds limit.");
             return new(owner, unchecked((uint)(int)element.GetCurrentPropertyValue(AutomationElement.NativeWindowHandleProperty)),
                 ((ControlType)element.GetCurrentPropertyValue(AutomationElement.ControlTypeProperty)).ProgrammaticName,
                 Bound((string)element.GetCurrentPropertyValue(AutomationElement.AutomationIdProperty)), Bound((string)element.GetCurrentPropertyValue(AutomationElement.ClassNameProperty)),
-                false, (bool)element.GetCurrentPropertyValue(AutomationElement.IsOffscreenProperty));
+                false, (bool)element.GetCurrentPropertyValue(AutomationElement.IsOffscreenProperty), runtimeId);
         }
         try
         {
             expected = Identity(list); actual = Identity(container);
             if (expected.ContentExcluded || actual.ContentExcluded) return new(phase, "excluded", expected, actual, [], null, null);
             Budget(); same = Automation.Compare(list, container);
-            // A virtual/mismatched handle is diagnostic only; ancestry never substitutes the native guard.
+            if (actual.Handle == 0 && actual.ControlType == "ControlType.DataGrid" && actual.ClassName == "" && actual.AutomationId == "" && same == true)
+            {
+                UiNativeListAnchor? before = null, after = null; UiContainerIdentity? anchored = null, root = null; bool? sameList = null, sameContainer = null;
+                UiAliasAnchor anchor;
+                try
+                {
+                    expected = Identity(list, true); actual = Identity(container, true);
+                    before = UiDefaultDialogReader.ReadListAnchor(window, (nint)listHandle, pid, watch, stop);
+                    var fromHandle = AutomationElement.FromHandle((nint)listHandle);
+                    anchored = Identity(fromHandle, true); root = Identity(AutomationElement.FromHandle(window), true);
+                    if (anchored.ContentExcluded || root.ContentExcluded) throw new InvalidOperationException("Native UIA anchor is excluded.");
+                    Budget(); sameList = Automation.Compare(fromHandle, list); sameContainer = Automation.Compare(fromHandle, container);
+                    after = UiDefaultDialogReader.ReadListAnchor(window, (nint)listHandle, pid, watch, stop);
+                    anchor = new("complete", before, after, anchored, root, sameList, sameContainer, null);
+                }
+                catch (Exception ex) { anchor = new("error", before, after, anchored, root, sameList, sameContainer, BoundError(ex)); }
+                return new(phase, "complete", expected, actual, [], same, null, anchor);
+            }
+            // Unrecognized mismatches remain diagnostic; ancestry is never a fallback.
+
             if (actual.Handle == listHandle) return new(phase, "complete", expected, actual, [], same, null);
             var current = container;
             for (var i = 0; i < 8; i++)

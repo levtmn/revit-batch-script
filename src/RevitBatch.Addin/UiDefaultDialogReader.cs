@@ -55,7 +55,13 @@ internal sealed class UiDefaultDialogReader : IDisposable
                 if (++visited > 512 || watch.ElapsedMilliseconds > 1500) { complete = false; return false; }
                 if (!Owned(child, pid)) return true;
                 var cls = Class(child); var label = cls is "Static" or "Button" ? Text(child, WmGetText, 512, pid, out var textRead) : "";
-                controls.Add(new(child.ToInt64(), GetParent(child).ToInt64(), pid, GetDlgCtrlID(child), cls, IsWindowVisible(child), IsWindowEnabled(child), label));
+                long? style = null, buttonState = null;
+                if (cls == "Button")
+                {
+                    style = unchecked((uint)GetWindowLong(child, -16));
+                    if (Number(child, 0xF2, 0, pid, out var state)) buttonState = unchecked((uint)state); // BM_GETSTATE, never BM_SET*.
+                }
+                controls.Add(new(child.ToInt64(), GetParent(child).ToInt64(), pid, GetDlgCtrlID(child), cls, IsWindowVisible(child), IsWindowEnabled(child), label, style, buttonState));
                 if (cls != "ComboBox") return true;
                 if (!Number(child, CbGetCount, 0, pid, out var count)) { complete = false; return true; }
                 if (count < 0 || count > 32) { complete = false; return true; }
@@ -107,6 +113,29 @@ internal sealed class UiDefaultDialogReader : IDisposable
         }
         var filter = Text(FindControl(window, 13002, pid), WmGetText, 128, pid, out var read);
         return read && filter.Trim() is "Файлы проектов (*.rvt, *.rte)" or "Project Files (*.rvt, *.rte)";
+    }
+    internal static UiNativeListAnchor ReadListAnchor(nint window, nint list, int pid, Stopwatch watch, System.Threading.CancellationToken stop)
+    {
+        stop.ThrowIfCancellationRequested();
+        if (watch.ElapsedMilliseconds > 1500 || !CustomFileDialog(window, pid) || !Owned(list, pid) || Class(list) != "SysListView32" || GetDlgCtrlID(list) != 1) throw new InvalidOperationException("Native list anchor is unavailable.");
+        var parent = GetParent(list);
+        if (!Owned(parent, pid) || Class(parent) != "SHELLDLL_DefView" || GetParent(parent) != window) throw new InvalidOperationException("Native list parent is not the file dialog.");
+        var count = 0; var visited = 0;
+        EnumChildWindows(window, (child, _) =>
+        {
+            if (++visited > 512 || watch.ElapsedMilliseconds > 1500 || stop.IsCancellationRequested) return false;
+            if (Owned(child, pid) && Class(child) == "SysListView32" && GetDlgCtrlID(child) == 1) count++;
+            return true;
+        }, 0);
+        if (count != 1 || visited > 512 || watch.ElapsedMilliseconds > 1500 || stop.IsCancellationRequested) throw new InvalidOperationException("Native list anchor is ambiguous or incomplete.");
+        UiNativeControl Node(nint h)
+        {
+            if (!Owned(h, pid)) throw new InvalidOperationException("Native anchor ownership changed.");
+            return new(h.ToInt64(), GetParent(h).ToInt64(), pid, GetDlgCtrlID(h), Class(h), IsWindowVisible(h), IsWindowEnabled(h), "");
+        }
+        var anchor = new UiNativeListAnchor(Node(window), Node(parent), Node(list));
+        if (!anchor.Window.Visible || !anchor.Window.Enabled || !anchor.Parent.Visible || !anchor.Parent.Enabled || !anchor.List.Visible || !anchor.List.Enabled) throw new InvalidOperationException("Native list anchor is hidden or disabled.");
+        return anchor;
     }
     internal static UiChoiceContext ReadChoiceContext(nint window, int pid, Stopwatch watch, System.Threading.CancellationToken stop)
     {

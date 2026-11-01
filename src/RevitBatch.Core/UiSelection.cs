@@ -4,13 +4,13 @@ namespace RevitBatch.Core;
 
 public sealed record UiSelectionReview(bool Passed, string[] Issues, int TargetSamples, bool DefaultValueVerified = false, bool ProposedAllObserved = false,
     int SamplesObserved = 0, bool StableTargetObserved = false, int ProposedAllSamples = 0, bool SourceHashUnchanged = false,
-    int SourceModelsValidated = 0, int? DocumentsAfter = null, bool CollectionCompleted = false, bool SourceHashCompared = false, bool AfterHashPhaseValid = false);
+    int SourceModelsValidated = 0, int? DocumentsAfter = null, bool CollectionCompleted = false, bool SourceHashCompared = false, bool AfterHashPhaseValid = false, int SelectedFileSamples = 0, bool StableSelectedFileObserved = false, int AnchoredAliasSamples = 0);
 public static class UiSelection
 {
     public const string Operation = "inspect-ui-selection";
     public static UiSelectionReview Review(string directory, bool choice = false)
     {
-        var samples = 0; var observed = 0; var proposals = 0; var stable = false; var proposalStable = false; var hash = false; var models = 0; int? documents = null; var complete = false; var hashCompared = false; var hashPhase = false;
+        var samples = 0; var observed = 0; var proposals = 0; var stable = false; var proposalStable = false; var hash = false; var models = 0; int? documents = null; var complete = false; var hashCompared = false; var hashPhase = false; var selectedFiles = 0; var selectedStable = false; var aliases = 0;
         var issues = new List<string>();
         void Check(Action check) { try { check(); } catch (Exception ex) { issues.Add(ex.Message); } }
         try
@@ -70,7 +70,7 @@ public static class UiSelection
                 hashPhase = true;
             });
             Check(() => { var validated = One("uiDefaultSourceValidated"); if (validated.Sequence <= One("uiDefaultFileAfter").Sequence || validated.Data.GetProperty("sourceRunId").GetString() != t.RunId || validated.Data.GetProperty("modelsValidated").GetInt32() != t.Models.Length) throw new InvalidDataException("Повторная проверка источника не подтверждена."); models = t.Models.Length; });
-            DiagnosticEvent? previous = null; long previousWindow = 0; DiagnosticEvent? previousProposal = null; string? previousChoice = null;
+            DiagnosticEvent? previous = null; long previousWindow = 0; DiagnosticEvent? previousProposal = null; string? previousChoice = null; DiagnosticEvent? previousSelected = null; string? selectedIdentity = null;
             foreach (var e in es.Where(e => e.Type == "uiDefaultSample")) Check(() =>
             {
                 observed++; var s = e.Data.Deserialize<UiDefaultSample>(Contract.Json)!;
@@ -84,6 +84,14 @@ public static class UiSelection
                 if (previous != null && previousWindow == s.WindowHandle && e.ElapsedMs - previous.ElapsedMs >= 300) stable = true;
                 previous = e; previousWindow = s.WindowHandle;
                 if (!choice) return;
+                if (s.Accessibility?.FileSelection is { } selection && UiFileSelectionProof.FromSample(s, model.OutputPath, id.Pid) == model.OutputPath)
+                {
+                    selectedFiles++; if (selection.IdentityMethod == "anchoredAlias") aliases++;
+                    var identity = JsonSerializer.Serialize(new { s.WindowHandle, selection.ListHandle, selection.IdentityMethod,
+                        runtimeId = selection.ContainerChecks?.FirstOrDefault()?.List?.RuntimeId }, Contract.Json);
+                    if (previousSelected != null && identity == selectedIdentity && e.ElapsedMs - previousSelected.ElapsedMs >= 300) selectedStable = true;
+                    previousSelected = e; selectedIdentity = identity;
+                }
                 if (!UiChoice.ProposedAll(s, model.OutputPath, id.Pid)) throw new InvalidDataException("Нет видимого выбранного «Все» в поле рабочих наборов 2389.");
                 var currentChoice = JsonSerializer.Serialize(UiDefault.SelectedAll(s, model.OutputPath, id.Pid), Contract.Json);
                 proposals++;
@@ -107,6 +115,6 @@ public static class UiSelection
             });
         }
         catch (Exception ex) { issues.Add(ex.Message); }
-        return new(issues.Count == 0, issues.Distinct().ToArray(), samples, false, choice && proposalStable, observed, stable, proposals, hash, models, documents, complete, hashCompared, hashPhase);
+        return new(issues.Count == 0, issues.Distinct().ToArray(), samples, false, choice && proposalStable, observed, stable, proposals, hash, models, documents, complete, hashCompared, hashPhase, selectedFiles, selectedStable, aliases);
     }
 }

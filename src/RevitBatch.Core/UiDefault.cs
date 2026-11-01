@@ -4,8 +4,8 @@ using System.Text.Json.Serialization;
 namespace RevitBatch.Core;
 
 public sealed record UiComboState(long Handle, int ControlId, string ClassName, int SelectedIndex, string[] Items, string? CurrentText = null, bool? Visible = null);
-public sealed record UiNativeControl(long Handle, long ParentHandle, int Pid, int ControlId, string ClassName, bool Visible, bool Enabled, string Text);
-public sealed record UiAccessibleNode(int Index, int Parent, int Pid, long Handle, string ControlType, string AutomationId, string ClassName, string Name, string? Value, bool? Selected, [property: JsonRequired] bool ContentExcluded, bool Offscreen);
+public sealed record UiNativeControl(long Handle, long ParentHandle, int Pid, int ControlId, string ClassName, bool Visible, bool Enabled, string Text, long? Style = null, long? ButtonState = null);
+public sealed record UiAccessibleNode(int Index, int Parent, int Pid, long Handle, string ControlType, string AutomationId, string ClassName, string Name, string? Value, bool? Selected, [property: JsonRequired] bool ContentExcluded, bool Offscreen, string? ExpandCollapseState = null);
 public sealed record UiAccessibleSnapshot(long WindowHandle, int Pid, string Status, UiAccessibleNode[] Nodes, string? Error, string Scope = "fullTree", UiFileSelection? FileSelection = null);
 public sealed record UiDefaultSample(long WindowHandle, int Pid, string ClassName, string FilePath, UiComboState[] Combos, bool Complete,
     UiNativeControl[]? Controls = null, UiAccessibleSnapshot? Accessibility = null, string? FilePathSource = null, string? FileNameText = null);
@@ -186,17 +186,17 @@ public static class UiDefault
     }
     public static void CheckInventory(UiDefaultSample sample)
     {
-        if (sample.Controls is { } controls && (controls.Length > 512 || controls.Any(c => c.Pid != sample.Pid || c.Handle <= 0 || c.Text.Length > 512 || c.ClassName.Length > 128 || c.Text != "" && c.ClassName is not ("Static" or "Button"))))
+        if (sample.Controls is { } controls && (controls.Length > 512 || controls.Any(c => c.Pid != sample.Pid || c.Handle <= 0 || c.Style is < 0 or > uint.MaxValue || c.ButtonState is < 0 or > uint.MaxValue || (c.Style != null || c.ButtonState != null) && c.ClassName != "Button" || c.Text.Length > 512 || c.ClassName.Length > 128 || c.Text != "" && c.ClassName is not ("Static" or "Button"))))
             throw new InvalidDataException("Чужой или чрезмерный список нативных элементов окна.");
         if (sample.Accessibility is not { } a) return;
         if (a.FileSelection is { } f && (f.Pid != sample.Pid || f.ListHandle <= 0 || f.Status is not ("complete" or "unbound" or "unsupported" or "noSingleSelection" or "excluded" or "error") ||
-            f.Name?.Length > 512 || f.ItemType?.Length > 128 || f.Error?.Length > 2048 || f.CandidateNames.Length > 513 || f.CandidateNames.Any(n => n.Length > 512) ||
+            f.IdentityMethod is not ("native" or "anchoredAlias") || f.Name?.Length > 512 || f.ItemType?.Length > 128 || f.Error?.Length > 2048 || f.CandidateNames.Length > 513 || f.CandidateNames.Any(n => n.Length > 512) ||
             new[] { f.Before, f.After }.Any(c => c != null && (c.FileName.Length > 512 || c.Folder.Items.Length > 32 || c.Folder.Items.Any(n => n.Length > 512)))))
             throw new InvalidDataException("Некорректные метаданные выбранной строки файла.");
         UiContainerMetadata.Validate(a.FileSelection?.ContainerChecks, sample.Pid);
         if (a.Scope is not ("fullTree" or "dialogControls") || a.Pid != sample.Pid || a.WindowHandle != sample.WindowHandle || a.Status is not ("pending" or "complete" or "truncated" or "error") || a.Nodes.Length > 256 ||
-            a.Nodes.Where((n, i) => n.Index != i || n.Parent >= i || n.Parent < -1 || n.Pid != sample.Pid || n.ContentExcluded && (n.Name != "" || n.Value != null) ||
-                n.Name.Length > 512 || n.AutomationId.Length > 512 || n.ClassName.Length > 512 || n.Value?.Length > 512 || n.Value != null && n.ControlType != "ControlType.ComboBox").Any())
+            a.Nodes.Where((n, i) => n.Index != i || n.Parent >= i || n.Parent < -1 || n.Pid != sample.Pid || n.ContentExcluded && (n.Name != "" || n.Value != null || n.ExpandCollapseState != null) ||
+                n.ExpandCollapseState is not (null or "Collapsed" or "Expanded" or "PartiallyExpanded" or "LeafNode") || n.ExpandCollapseState != null && n.ControlType is not ("ControlType.Button" or "ControlType.ComboBox") || n.Name.Length > 512 || n.AutomationId.Length > 512 || n.ClassName.Length > 512 || n.Value?.Length > 512 || n.Value != null && n.ControlType != "ControlType.ComboBox").Any())
             throw new InvalidDataException("Чужое, парольное или некорректное дерево доступности; оно не является доказательством выбора.");
     }
 }
