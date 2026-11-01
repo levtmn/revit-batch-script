@@ -65,7 +65,10 @@ internal static class UiDefaultDialogReader
     private static string Text(nint handle, uint message, int capacity, int pid, out bool ok, int index = 0)
     {
         var text = new StringBuilder(capacity);
-        ok = Owned(handle, pid) && SendText(handle, message, message is CdmGetFilePath or WmGetText ? capacity : index, text, 3, 100, out var result) != 0;
+        nint result = 0;
+        ok = Owned(handle, pid) && SendText(handle, message, message is CdmGetFilePath or WmGetText ? capacity : index, text, 3, 100, out result) != 0;
+        var length = result.ToInt64();
+        ok = ok && (message == CdmGetFilePath ? length == text.Length + 1 && length > 1 && length <= capacity : length == text.Length && length >= 0 && length < capacity);
         return ok ? text.ToString() : "";
     }
     private delegate bool EnumCallback(nint handle, nint parameter);
