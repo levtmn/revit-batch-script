@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using RevitBatch.Core;
@@ -9,10 +10,11 @@ namespace RevitBatch.Addin;
 
 // Read-only Win32 messages, confined to visible native dialogs in this exact process.
 // No click, focus, key, selection, value-setting, or Revit document API occurs here.
-internal static class UiDefaultDialogReader
+internal sealed class UiDefaultDialogReader : IDisposable
 {
+    private readonly UiDefaultAccessReader accessibility = new();
     private const uint CdmGetFilePath = 0x465, CbGetCount = 0x146, CbGetCurSel = 0x147, CbGetLbText = 0x148, CbGetLbTextLen = 0x149, WmGetText = 0x0D;
-    public static UiDefaultSample[] Capture()
+    public UiDefaultSample[] Capture()
     {
         var result = new List<UiDefaultSample>(); var watch = Stopwatch.StartNew(); var pid = Environment.ProcessId;
         EnumWindows((window, _) =>
@@ -27,13 +29,27 @@ internal static class UiDefaultDialogReader
             var openButton = buttonText.Replace("&", "", StringComparison.Ordinal).Trim() is "Открыть" or "Open";
             var fileLayout = openButton && (Owned(nameEdit, pid) && Class(nameEdit) == "Edit" || Owned(nameCombo, pid) && Class(nameCombo) is "ComboBoxEx32" or "ComboBox") &&
                 Owned(fileType, pid) && Class(fileType) == "ComboBox";
+            var custom = CustomFileDialog(window, pid);
             var fileOk = false;
             var file = fileLayout ? Text(window, CdmGetFilePath, 1024, pid, out fileOk) : "";
-            var combos = new List<UiComboState>(); var complete = fileOk; var visited = 0;
+            var source = fileLayout ? "standardCommonDialog" : "unsupported";
+            if (!fileOk && custom)
+            {
+                // The real .29 Revit filename field is 13006. Read its current text, never its history as a path.
+                file = Text(GetDlgItem(window, 13006), WmGetText, 1024, pid, out fileOk).Trim();
+                if (file.Length > 1 && file[0] == '"' && file[^1] == '"') file = file[1..^1];
+                fileOk &= Path.IsPathFullyQualified(file) && file.EndsWith(".rvt", StringComparison.OrdinalIgnoreCase);
+                if (!fileOk) file = "";
+                source = "revitFilename13006";
+            }
+            var combos = new List<UiComboState>(); var controls = new List<UiNativeControl>(); var complete = fileOk; var visited = 0;
             EnumChildWindows(window, (child, _) =>
             {
                 if (++visited > 512 || watch.ElapsedMilliseconds > 1500) { complete = false; return false; }
-                if (!Owned(child, pid) || Class(child) != "ComboBox") return true;
+                if (!Owned(child, pid)) return true;
+                var cls = Class(child); var label = cls is "Static" or "Button" ? Text(child, WmGetText, 512, pid, out var textRead) : "";
+                controls.Add(new(child.ToInt64(), GetParent(child).ToInt64(), pid, GetDlgCtrlID(child), cls, IsWindowVisible(child), IsWindowEnabled(child), label));
+                if (cls != "ComboBox") return true;
                 if (!Number(child, CbGetCount, 0, pid, out var count)) { complete = false; return true; }
                 if (count <= 0 || count > 32) return true;
                 if (!Number(child, CbGetCurSel, 0, pid, out var selected)) { complete = false; return true; }
@@ -49,11 +65,24 @@ internal static class UiDefaultDialogReader
                 combos.Add(new(child.ToInt64(), GetDlgCtrlID(child), "ComboBox", selected, items.ToArray()));
                 return true;
             }, 0);
-            result.Add(new(window.ToInt64(), pid, "#32770", file, combos.ToArray(), complete));
+            result.Add(new(window.ToInt64(), pid, "#32770", file, combos.ToArray(), complete, controls.ToArray(),
+                custom ? accessibility.Capture(window, pid) : null, source));
             return true;
         }, 0);
         return result.ToArray();
     }
+    internal static bool CustomFileDialog(nint window, int pid)
+    {
+        if (!Owned(window, pid) || Class(window) != "#32770" || !IsWindowVisible(window)) return false;
+        foreach (var id in new[] { 13001, 13002, 13006 })
+        {
+            var child = GetDlgItem(window, id);
+            if (!Owned(child, pid) || Class(child) != "ComboBox") return false;
+        }
+        var filter = Text(GetDlgItem(window, 13002), WmGetText, 128, pid, out var read);
+        return read && filter.Trim() is "Файлы проектов (*.rvt, *.rte)" or "Project Files (*.rvt, *.rte)";
+    }
+    public void Dispose() => accessibility.Dispose();
     private static bool Owned(nint handle, int pid) => GetWindowThreadProcessId(handle, out var owner) != 0 && owner == pid;
     private static string Class(nint handle) { var text = new StringBuilder(128); return GetClassName(handle, text, text.Capacity) == 0 ? "" : text.ToString(); }
     private static bool Number(nint handle, uint message, int parameter, int pid, out int value)
@@ -78,6 +107,8 @@ internal static class UiDefaultDialogReader
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsWindowVisible(nint handle);
     [DllImport("user32.dll")] private static extern nint GetDlgItem(nint handle, int id);
     [DllImport("user32.dll")] private static extern int GetDlgCtrlID(nint handle);
+    [DllImport("user32.dll")] private static extern nint GetParent(nint handle);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsWindowEnabled(nint handle);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint handle, StringBuilder name, int maxCount);
     [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")] private static extern nint SendNumber(nint handle, uint message, nint wParam, nint lParam, uint flags, uint timeout, out nint result);
     [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode)] private static extern nint SendText(nint handle, uint message, nint wParam, StringBuilder lParam, uint flags, uint timeout, out nint result);

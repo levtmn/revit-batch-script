@@ -3,10 +3,15 @@ using System.Text.Json;
 namespace RevitBatch.Core;
 
 public sealed record UiComboState(long Handle, int ControlId, string ClassName, int SelectedIndex, string[] Items);
-public sealed record UiDefaultSample(long WindowHandle, int Pid, string ClassName, string FilePath, UiComboState[] Combos, bool Complete);
+public sealed record UiNativeControl(long Handle, long ParentHandle, int Pid, int ControlId, string ClassName, bool Visible, bool Enabled, string Text);
+public sealed record UiAccessibleNode(int Index, int Parent, int Pid, long Handle, string ControlType, string AutomationId, string ClassName, string Name, string? Value, bool? Selected, bool Password, bool Offscreen);
+public sealed record UiAccessibleSnapshot(long WindowHandle, int Pid, string Status, UiAccessibleNode[] Nodes, string? Error);
+public sealed record UiDefaultSample(long WindowHandle, int Pid, string ClassName, string FilePath, UiComboState[] Combos, bool Complete,
+    UiNativeControl[]? Controls = null, UiAccessibleSnapshot? Accessibility = null, string? FilePathSource = null);
 public sealed record UiDefaultSnapshot(string PathName, string CentralPath, bool IsWorkshared, bool IsDetached, bool IsModified,
     bool IsReadOnly, int MainDocuments, bool ActiveDocumentMatches, WorksetSnapshot[] Worksets);
-public sealed record UiDefaultReview(bool Passed, string[] Issues, int MatchingSamples);
+public sealed record UiDefaultReview(bool Passed, string[] Issues, int MatchingSamples, int SamplesObserved = 0, bool DocumentOpened = false,
+    bool AllWorksetsOpen = false, bool? IsModified = null, bool SourceHashUnchanged = false);
 
 public static class UiDefault
 {
@@ -24,15 +29,28 @@ public static class UiDefault
     }
     public static void CheckSnapshot(SavedFailureModel model, UiDefaultSnapshot snapshot)
     {
-        if (!snapshot.IsWorkshared || snapshot.IsDetached || snapshot.IsModified || snapshot.IsReadOnly || snapshot.MainDocuments != 1 || !snapshot.ActiveDocumentMatches ||
-            !VerificationTarget.SamePath(snapshot.CentralPath, model.OutputPath) || !Path.IsPathFullyQualified(snapshot.PathName) || snapshot.Worksets.Length != model.Worksets.Length || snapshot.Worksets.Length == 0 ||
+        var issues = SnapshotIssues(model, snapshot);
+        if (issues.Length != 0) throw new InvalidDataException(string.Join("; ", issues));
+    }
+    public static string[] SnapshotIssues(SavedFailureModel model, UiDefaultSnapshot snapshot)
+    {
+        var issues = new List<string>();
+        if (!snapshot.IsWorkshared || snapshot.IsDetached) issues.Add("Документ не является неотсоединённой совместной моделью.");
+        if (snapshot.IsModified) issues.Add("Открытый документ имеет IsModified=true; причина изменения в памяти не установлена.");
+        if (snapshot.IsReadOnly) issues.Add("Открытый документ доступен только для чтения.");
+        if (snapshot.MainDocuments != 1 || !snapshot.ActiveDocumentMatches) issues.Add("Нет одного собственного активного основного документа.");
+        if (!VerificationTarget.SamePath(snapshot.CentralPath, model.OutputPath) || !Path.IsPathFullyQualified(snapshot.PathName)) issues.Add("Путь документа или центральной модели не соответствует результату.");
+        if (snapshot.Worksets.Length != model.Worksets.Length || snapshot.Worksets.Length == 0 ||
             snapshot.Worksets.Select(w => w.Id).Distinct().Count() != snapshot.Worksets.Length || snapshot.Worksets.Any(w =>
                 !model.Worksets.Any(x => x.Id == w.Id && x.Name == w.Name) || !w.IsOpen || !string.IsNullOrEmpty(w.Owner) || w.IsEditable))
-            throw new InvalidDataException("Не подтверждён один активный неизменённый документ результата со всеми освобождёнными наборами.");
+            issues.Add("Не совпадают все открытые освобождённые рабочие наборы результата.");
+        return issues.ToArray();
     }
     public static UiDefaultReview Review(string directory)
     {
-        var matching = 0;
+        var matching = 0; var samplesObserved = 0; var documentOpened = false; var allOpen = false; bool? modified = null; var hashUnchanged = false;
+        var issues = new List<string>();
+        void Check(Action check) { try { check(); } catch (Exception ex) { issues.Add(ex.Message); } }
         try
         {
             var logs = Path.Combine(directory, "_logs");
@@ -48,66 +66,131 @@ public static class UiDefault
             var es = ParallelProbeReview.Events(directory, m.RunId, "session-1");
             var id = Contract.ReadJson<ProcessIdentity>(Path.Combine(logs, "session-1.pid.json"));
             var claim = Contract.ReadJson<SessionClaim>(Path.Combine(logs, "session-1.claim.json"));
-            var boot = es.Single(e => e.Type == "bootstrapValidated"); var ready = es.Single(e => e.Type == "ready");
+            DiagnosticEvent One(string type) => es.Single(e => e.Type == type);
+            var boot = One("bootstrapValidated"); var ready = One("ready");
             if (id.Pid <= 0 || claim != new SessionClaim(m.RunId, 1, m.BuildId, id.Pid, id.StartedUtc) || es.Any(e => e.Pid != id.Pid || e.SessionIndex != 1 || e.SchemaVersion != Contract.SchemaVersion) ||
                 boot.Sequence >= ready.Sequence || boot.Data.GetProperty("pid").GetInt32() != id.Pid || boot.Data.GetProperty("processStart").GetDateTimeOffset() != id.StartedUtc ||
                 boot.Data.GetProperty("fileVersion").GetString() != Contract.RevitVersion || ready.Data.GetProperty("versionBuild").GetString() != Contract.RevitVersion ||
                 ready.Data.GetProperty("username").GetString() != target.RevitUser || ready.Data.GetProperty("pid").GetInt32() != id.Pid || ready.Data.GetProperty("buildId").GetString() != m.BuildId ||
-                !Path.IsPathFullyQualified(ready.Data.GetProperty("journalPath").GetString()!)) throw new InvalidDataException("Нет привязки PID/старта/версии/пользователя/журнала.");
-            if (es.Zip(es.Skip(1)).Any(p => p.First.TimestampUtc > p.Second.TimestampUtc || p.First.ElapsedMs > p.Second.ElapsedMs) || es.Any(e =>
-                e.Type.Contains("Failed", StringComparison.OrdinalIgnoreCase) || e.Type.Contains("Action", StringComparison.Ordinal) || e.Type is "observerFailed" or "uiDefaultUnexpectedFailure" or "uiDefaultCancelled" ||
-                e.Type.StartsWith("saved", StringComparison.Ordinal) || e.Type.StartsWith("sequence", StringComparison.Ordinal) || e.Type.StartsWith("dimension", StringComparison.Ordinal) || e.Type.StartsWith("coordination", StringComparison.Ordinal)))
-                throw new InvalidDataException("Есть ошибка, чужое доказательство или автоматическое действие.");
-            var callbacks = es.Where(e => e.Type == "externalEventRaised").ToArray();
-            if (callbacks.Length != 2 || callbacks.Any(e => e.Data.GetProperty("result").GetString() != "Accepted") || callbacks[0].Sequence >= ready.Sequence)
-                throw new InvalidDataException("Нет двух принятых собственных callbacks наблюдения.");
-            var begin = es.Single(e => e.Type == "uiDefaultStarted");
-            if (begin.Sequence <= ready.Sequence || begin.Data.GetProperty("documentsBefore").GetInt32() != 0 || begin.Data.GetProperty("sourceRunId").GetString() != target.RunId ||
-                !VerificationTarget.SamePath(begin.Data.GetProperty("outputPath").GetString()!, model.OutputPath) || begin.Data.GetProperty("expectedUiValue").GetString() != "Все" ||
-                begin.Data.GetProperty("automaticResponses").GetBoolean() || begin.Data.GetProperty("saveOrSynchronize").GetBoolean() || begin.Data.GetProperty("apiOpenOptionsUsed").GetBoolean() ||
-                begin.Data.GetProperty("storedDefaultValueRead").GetBoolean()) throw new InvalidDataException("Не подтверждены начальные условия наблюдения.");
-            var requested = es.Single(e => e.Type == "uiDefaultOpenRequested"); var posted = es.Single(e => e.Type == "uiDefaultOpenPosted");
-            var opening = es.Where(e => e.Type == "uiDefaultOpening").ToArray(); var opened = es.Single(e => e.Type == "uiDefaultOpened");
-            if (opening.Length == 0 || !(begin.Sequence < requested.Sequence && requested.Sequence < posted.Sequence && posted.Sequence < opening[0].Sequence && opening[0].Sequence < opened.Sequence) ||
-                requested.Data.GetProperty("command").GetString() != "OpenProject" || posted.Data.GetProperty("command").GetString() != "OpenProject" || opened.Data.GetProperty("isLinked").GetBoolean() || opened.Data.GetProperty("status").GetString() != "Succeeded")
-                throw new InvalidDataException("Нет собственной команды Open и завершённого открытия основной модели.");
-            if (opening.Any(e => e.Sequence <= posted.Sequence || e.Sequence >= opened.Sequence)) throw new InvalidDataException("Позднее или чужое событие открытия.");
-            foreach (var linked in es.Where(e => e.Type is "uiDefaultLinkedOpened" or "uiDefaultLinkedFailureSkipped"))
-                if (linked.Sequence <= opening[0].Sequence || linked.Sequence >= opened.Sequence || linked.Type == "uiDefaultLinkedFailureSkipped" &&
-                    (!linked.Data.GetProperty("linked").GetBoolean() || linked.Data.GetProperty("action").GetString() != "manual")) throw new InvalidDataException("Связанное наблюдение вне своей фазы.");
-            var samples = es.Where(e => e.Type == "uiDefaultSample").ToArray();
-            if (samples.Length == 0 || samples.Any(e => e.Sequence <= posted.Sequence || e.Sequence >= opening[0].Sequence)) throw new InvalidDataException("Снимки интерфейса вне своего окна открытия.");
+                !Path.IsPathFullyQualified(ready.Data.GetProperty("journalPath").GetString()!) ||
+                es.Zip(es.Skip(1)).Any(pair => pair.First.TimestampUtc > pair.Second.TimestampUtc || pair.First.ElapsedMs > pair.Second.ElapsedMs))
+                throw new InvalidDataException("Нет строгой привязки PID/старта/версии/пользователя/журнала/времени.");
+            // Only bound streams can contribute partial facts. A failed check never becomes success.
+            var known = new HashSet<string>(["bootstrapValidated", "applicationInitialized", "externalEventRaised", "ready", "probeFailed",
+                "uiDefaultStarted", "uiDefaultFileBefore", "uiDefaultOpenRequested", "uiDefaultOpenPosted", "uiDefaultSample", "uiDefaultOpening", "uiDefaultOpened",
+                "uiDefaultLinkedOpened", "uiDefaultLinkedFailureSkipped", "uiDefaultUnexpectedFailure", "uiDefaultDialog", "uiDefaultCancelled", "uiDefaultObserverFailed",
+                "uiDefaultDocumentState", "uiDefaultDocumentChanged", "uiDefaultSnapshot", "uiDefaultFileAfter", "uiDefaultSourceValidated", "uiDefaultValidation", "uiDefaultCompleted"]);
+            if (es.Any(e => !known.Contains(e.Type))) issues.Add("Есть неизвестное событие, API-вызов или автоматическое действие вне разрешений наблюдателя.");
+            foreach (var e in es.Where(e => e.Type is "probeFailed" or "uiDefaultObserverFailed" or "uiDefaultUnexpectedFailure" or "uiDefaultCancelled"))
+                issues.Add("Ошибка наблюдения: " + e.Type + "; этап " + e.Stage + ". См. первичное событие.");
+            var begin = One("uiDefaultStarted"); var requested = One("uiDefaultOpenRequested"); var posted = One("uiDefaultOpenPosted");
+            Check(() =>
+            {
+                if (begin.Sequence <= ready.Sequence || begin.Data.GetProperty("documentsBefore").GetInt32() != 0 || begin.Data.GetProperty("sourceRunId").GetString() != target.RunId ||
+                    !VerificationTarget.SamePath(begin.Data.GetProperty("outputPath").GetString()!, model.OutputPath) || begin.Data.GetProperty("expectedUiValue").GetString() != "Все" ||
+                    begin.Data.GetProperty("automaticResponses").GetBoolean() || begin.Data.GetProperty("saveOrSynchronize").GetBoolean() || begin.Data.GetProperty("apiOpenOptionsUsed").GetBoolean() || begin.Data.GetProperty("storedDefaultValueRead").GetBoolean())
+                    throw new InvalidDataException("Не подтверждены начальные условия наблюдения.");
+                if (!(begin.Sequence < requested.Sequence && requested.Sequence < posted.Sequence) ||
+                    requested.Data.GetProperty("command").GetString() != "OpenProject" || posted.Data.GetProperty("command").GetString() != "OpenProject" ||
+                    requested.Data.GetProperty("commandId").GetString() != "ID_APPMENU_PROJECT_OPEN" || posted.Data.GetProperty("commandId").GetString() != "ID_APPMENU_PROJECT_OPEN" ||
+                    !VerificationTarget.SamePath(requested.Data.GetProperty("outputPath").GetString()!, model.OutputPath)) throw new InvalidDataException("Не подтверждена собственная команда OpenProject.");
+            });
+            var opening = es.Where(e => e.Type == "uiDefaultOpening").ToArray();
+            DiagnosticEvent? opened = null;
+            Check(() =>
+            {
+                var e = One("uiDefaultOpened");
+                if (opening.Length == 0 || opening.Any(o => o.Sequence <= posted.Sequence || o.Sequence >= e.Sequence) || e.Data.GetProperty("isLinked").GetBoolean() || e.Data.GetProperty("status").GetString() != "Succeeded")
+                    throw new InvalidDataException("Нет собственного завершённого открытия основной модели.");
+                opened = e;
+            });
+            Check(() =>
+            {
+                var callbacks = es.Where(e => e.Type == "externalEventRaised").ToArray();
+                if (callbacks.Length != 2 || callbacks.Any(e => e.Data.GetProperty("result").GetString() != "Accepted") || callbacks[0].Sequence >= ready.Sequence || opened == null || callbacks[1].Sequence <= opened.Sequence || callbacks[1].Sequence >= One("uiDefaultSnapshot").Sequence)
+                    throw new InvalidDataException("Нет двух принятых callbacks в своих фазах наблюдения.");
+            });
+            var samples = es.Where(e => e.Type == "uiDefaultSample").ToArray(); samplesObserved = samples.Length;
             UiDefaultSample? previous = null; DiagnosticEvent? previousEvent = null; var stable = false;
-            foreach (var e in samples)
+            foreach (var e in samples) Check(() =>
             {
                 var sample = e.Data.Deserialize<UiDefaultSample>(Contract.Json)!;
-                if (sample.Pid != id.Pid || sample.WindowHandle <= 0 || sample.ClassName != "#32770") throw new InvalidDataException("Чужой диалог в наблюдениях интерфейса.");
-                if (!VerificationTarget.SamePath(sample.FilePath, model.OutputPath)) continue;
+                if (opening.Length == 0 || e.Sequence <= posted.Sequence || e.Sequence >= opening[0].Sequence || sample.Pid != id.Pid || sample.WindowHandle <= 0 || sample.ClassName != "#32770")
+                    throw new InvalidDataException("Чужой диалог или снимок вне своей фазы открытия.");
+                CheckInventory(sample);
+                if (!VerificationTarget.SamePath(sample.FilePath, model.OutputPath)) return;
                 var combo = SelectedAll(sample, model.OutputPath, id.Pid); matching++;
                 if (previous != null && previousEvent != null && previous.WindowHandle == sample.WindowHandle &&
-                    JsonSerializer.Serialize(SelectedAll(previous, model.OutputPath, id.Pid), Contract.Json) == JsonSerializer.Serialize(combo, Contract.Json) &&
-                    e.ElapsedMs - previousEvent.ElapsedMs >= 300) stable = true;
+                    JsonSerializer.Serialize(SelectedAll(previous, model.OutputPath, id.Pid), Contract.Json) == JsonSerializer.Serialize(combo, Contract.Json) && e.ElapsedMs - previousEvent.ElapsedMs >= 300) stable = true;
                 previous = sample; previousEvent = e;
-            }
-            if (!stable) throw new InvalidDataException("Нет двух согласованных снимков выбранного файла и поля «Все» перед открытием.");
-            var snapshot = es.Single(e => e.Type == "uiDefaultSnapshot"); var done = es.Single(e => e.Type == "uiDefaultCompleted");
-            if (!(opened.Sequence < callbacks[1].Sequence && callbacks[1].Sequence < snapshot.Sequence && snapshot.Sequence < done.Sequence)) throw new InvalidDataException("Снимок документа вне фазы завершения UI-открытия.");
-            var state = snapshot.Data.Deserialize<UiDefaultSnapshot>(Contract.Json)!; CheckSnapshot(model, state);
-            if (!VerificationTarget.SamePath(opened.Data.GetProperty("pathName").GetString()!, state.PathName) ||
-                done.Data.GetProperty("documentLeftOpen").GetBoolean() != true || done.Data.GetProperty("storedDefaultValueRead").GetBoolean()) throw new InvalidDataException("Документ/границы результата не подтверждены.");
-            var before = es.Single(e => e.Type == "uiDefaultFileBefore"); var after = es.Single(e => e.Type == "uiDefaultFileAfter");
-            if (!(begin.Sequence < before.Sequence && before.Sequence < requested.Sequence && snapshot.Sequence < after.Sequence && after.Sequence < done.Sequence)) throw new InvalidDataException("Хеши вне своих фаз.");
-            foreach (var file in new[] { before, after })
-                if (!VerificationTarget.SamePath(file.Data.GetProperty("outputPath").GetString()!, model.OutputPath) || file.Data.GetProperty("length").GetInt64() != model.Length || file.Data.GetProperty("sha256").GetString() != model.Sha256)
-                    throw new InvalidDataException("Исходный RVT изменился при наблюдении.");
-            foreach (var e in es.Where(e => e.Type == "uiDefaultDialog"))
-                if (e.Sequence <= posted.Sequence || e.Sequence >= snapshot.Sequence || e.Data.GetProperty("dialogId").GetString() is not ("TaskDialog_Unresolved_References" or "TaskDialog_Confirm_Create_New_Local") || e.Data.GetProperty("action").GetString() != "manual")
-                    throw new InvalidDataException("Неизвестное окно или диалог вне своего открытия.");
-            var result = Contract.ReadJson<SessionResult>(Path.Combine(logs, "session-1.result.json"));
-            if (result.RunId != m.RunId || result.SessionIndex != 1 || result.Outcome != "uiDefaultObserved" || result.Error != null || result.OutputPath != null || result.FinishedUtc < done.TimestampUtc ||
-                es.Any(e => e.Type is "apiStarting" or "apiReturned")) throw new InvalidDataException("Нет полного результата или есть API-открытие/сохранение, подменяющее наблюдение UI.");
-            return new(true, [], matching);
+            });
+            if (samples.Length > 128 || !stable) issues.Add("Нет двух согласованных снимков выбранного файла и поля «Все» перед открытием; структура UI приведена для диагностики.");
+            DiagnosticEvent? snapshot = null;
+            Check(() =>
+            {
+                var e = One("uiDefaultSnapshot"); var state = e.Data.Deserialize<UiDefaultSnapshot>(Contract.Json)!;
+                if (opened == null || e.Sequence <= opened.Sequence || !VerificationTarget.SamePath(opened.Data.GetProperty("pathName").GetString()!, state.PathName) || !VerificationTarget.SamePath(state.CentralPath, model.OutputPath))
+                    throw new InvalidDataException("Снимок не связан с собственным открытым результатом.");
+                snapshot = e; documentOpened = true; modified = state.IsModified;
+                allOpen = SnapshotIssues(model, state with { IsModified = false }).Length == 0;
+                issues.AddRange(SnapshotIssues(model, state));
+            });
+            Check(() =>
+            {
+                var before = One("uiDefaultFileBefore"); var after = One("uiDefaultFileAfter"); var source = One("uiDefaultSourceValidated");
+                if (!(begin.Sequence < before.Sequence && before.Sequence < requested.Sequence && opened != null && opened.Sequence < after.Sequence && after.Sequence < source.Sequence) || snapshot != null && snapshot.Sequence >= after.Sequence ||
+                    source.Data.GetProperty("sourceRunId").GetString() != target.RunId || source.Data.GetProperty("modelsValidated").GetInt32() != target.Models.Length)
+                    throw new InvalidDataException("Завершающие хеши/проверка источника вне своих фаз.");
+                foreach (var file in new[] { before, after })
+                    if (!VerificationTarget.SamePath(file.Data.GetProperty("outputPath").GetString()!, model.OutputPath) || file.Data.GetProperty("length").GetInt64() != model.Length || file.Data.GetProperty("sha256").GetString() != model.Sha256)
+                        throw new InvalidDataException("Исходный RVT изменился или хеш не соответствует выбранному результату.");
+                hashUnchanged = true;
+            });
+            Check(() =>
+            {
+                var states = es.Where(e => e.Type == "uiDefaultDocumentState").ToArray(); var initial = states.Single(e => e.Data.GetProperty("phase").GetString() == "DocumentOpened");
+                if (opened == null || snapshot == null || initial.Sequence <= opened.Sequence || initial.Sequence >= snapshot.Sequence ||
+                    !VerificationTarget.SamePath(initial.Data.GetProperty("pathName").GetString()!, opened.Data.GetProperty("pathName").GetString()!) || initial.Data.GetProperty("linked").GetBoolean() || !initial.Data.GetProperty("matchesOpened").GetBoolean())
+                    throw new InvalidDataException("Нет привязанного начального состояния DocumentOpened.");
+                foreach (var e in es.Where(e => e.Type is "uiDefaultDocumentState" or "uiDefaultDocumentChanged"))
+                {
+                    if (opening.Length == 0 || e.Sequence <= opening[0].Sequence || e.Sequence >= snapshot.Sequence ||
+                        !e.Data.GetProperty("linked").GetBoolean() && !VerificationTarget.SamePath(e.Data.GetProperty("pathName").GetString()!, opened.Data.GetProperty("pathName").GetString()!))
+                        throw new InvalidDataException("Состояние/изменение документа вне собственного открытия.");
+                    if (e.Type == "uiDefaultDocumentChanged" && e.Data.GetProperty("truncated").GetBoolean()) issues.Add("Список изменений при открытии усечён; причина изменения полностью не установлена.");
+                }
+            });
+            foreach (var e in es.Where(e => e.Type is "uiDefaultDialog" or "uiDefaultLinkedOpened" or "uiDefaultLinkedFailureSkipped")) Check(() =>
+            {
+                if (snapshot == null || e.Sequence <= posted.Sequence || e.Sequence >= snapshot.Sequence) throw new InvalidDataException("Диалог/связанное наблюдение вне своего открытия.");
+                if (e.Type == "uiDefaultDialog" && (e.Data.GetProperty("dialogId").GetString() is not ("TaskDialog_Unresolved_References" or "TaskDialog_Confirm_Create_New_Local") || e.Data.GetProperty("action").GetString() != "manual"))
+                    throw new InvalidDataException("Неизвестное окно или немануальное действие.");
+                if (e.Type != "uiDefaultDialog" && (opening.Length == 0 || opened == null || e.Sequence <= opening[0].Sequence || e.Sequence >= opened.Sequence || e.Type == "uiDefaultLinkedFailureSkipped" && (!e.Data.GetProperty("linked").GetBoolean() || e.Data.GetProperty("action").GetString() != "manual")))
+                    throw new InvalidDataException("Связанное наблюдение вне собственной фазы.");
+            });
+            Check(() =>
+            {
+                var validation = One("uiDefaultValidation"); var after = One("uiDefaultFileAfter");
+                if (validation.Sequence <= after.Sequence || validation.Sequence <= One("uiDefaultSourceValidated").Sequence || validation.Data.GetProperty("issues").GetArrayLength() != 0 || !validation.Data.GetProperty("documentLeftOpen").GetBoolean())
+                    throw new InvalidDataException("Проверка завершения содержит ошибки; документ сохранён открытым для разбора.");
+                var done = One("uiDefaultCompleted");
+                if (done.Sequence <= validation.Sequence || !done.Data.GetProperty("documentLeftOpen").GetBoolean() || done.Data.GetProperty("storedDefaultValueRead").GetBoolean()) throw new InvalidDataException("Нет полного завершения UI-наблюдения.");
+                var result = Contract.ReadJson<SessionResult>(Path.Combine(logs, "session-1.result.json"));
+                if (result.RunId != m.RunId || result.SessionIndex != 1 || result.Outcome != "uiDefaultObserved" || result.Error != null || result.OutputPath != null || result.FinishedUtc < done.TimestampUtc)
+                    throw new InvalidDataException("Нет успешного связанного результата наблюдения.");
+            });
         }
-        catch (Exception ex) { return new(false, [ex.Message], matching); }
+        catch (Exception ex) { issues.Add(ex.Message); }
+        return new(issues.Count == 0, issues.Distinct().ToArray(), matching, samplesObserved, documentOpened, allOpen, modified, hashUnchanged);
+    }
+    public static void CheckInventory(UiDefaultSample sample)
+    {
+        if (sample.Controls is { } controls && (controls.Length > 512 || controls.Any(c => c.Pid != sample.Pid || c.Handle <= 0 || c.Text.Length > 512 || c.ClassName.Length > 128 || c.Text != "" && c.ClassName is not ("Static" or "Button"))))
+            throw new InvalidDataException("Чужой или чрезмерный список нативных элементов окна.");
+        if (sample.Accessibility is not { } a) return;
+        if (a.Pid != sample.Pid || a.WindowHandle != sample.WindowHandle || a.Status is not ("pending" or "complete" or "truncated" or "error") || a.Nodes.Length > 256 ||
+            a.Nodes.Where((n, i) => n.Index != i || n.Parent >= i || n.Parent < -1 || n.Pid != sample.Pid || n.Password && (n.Name != "" || n.Value != null) ||
+                n.Name.Length > 512 || n.AutomationId.Length > 512 || n.ClassName.Length > 512 || n.Value?.Length > 512 || n.Value != null && n.ControlType != "ControlType.ComboBox").Any())
+            throw new InvalidDataException("Чужое, парольное или некорректное дерево доступности; оно не является доказательством выбора.");
     }
 }

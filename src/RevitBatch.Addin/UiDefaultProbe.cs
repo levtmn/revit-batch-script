@@ -15,12 +15,14 @@ namespace RevitBatch.Addin;
 internal sealed class UiDefaultProbe(UIApplication ui, SessionManifest manifest, EventWriter log, Action wake) : IDisposable
 {
     private readonly object gate = new();
+    private readonly UiDefaultDialogReader reader = new();
     private Timer? timer;
     private int sampling;
     private bool disposed, opening, started, sawDialog, cancelled;
     private int emptyPolls;
     private Document? opened;
     private int mains;
+    private int changeRecords;
     private string? error;
     private readonly Dictionary<string, int> fingerprints = [];
     public bool Ready { get { lock (gate) return opened != null || cancelled || error != null; } }
@@ -38,6 +40,7 @@ internal sealed class UiDefaultProbe(UIApplication ui, SessionManifest manifest,
         FileState("uiDefaultFileBefore");
         ui.Application.DocumentOpening += Opening; ui.Application.DocumentOpened += Opened;
         ui.Application.FailuresProcessing += Failures; ui.DialogBoxShowing += Dialog;
+        ui.Application.DocumentChanged += Changed; ui.ViewActivated += ViewActivated;
         started = true;
         Required("uiDefaultOpenRequested", new { command = "OpenProject", Model.OutputPath, commandId = command.Name });
         ui.PostCommand(command);
@@ -50,7 +53,7 @@ internal sealed class UiDefaultProbe(UIApplication ui, SessionManifest manifest,
         try
         {
             lock (gate) if (disposed || opening || opened != null || cancelled || error != null) return;
-            var samples = UiDefaultDialogReader.Capture(); var shouldWake = false;
+            var samples = reader.Capture(); var shouldWake = false;
             lock (gate)
             {
                 if (disposed || opening || opened != null || cancelled || error != null) return;
@@ -96,8 +99,35 @@ internal sealed class UiDefaultProbe(UIApplication ui, SessionManifest manifest,
             {
                 mains++; opened = doc;
                 Required("uiDefaultOpened", new { pathName = doc.PathName, isLinked = false, status = e.Status.ToString() });
+                DocumentState("DocumentOpened", doc);
             }
             wake();
+        }
+        catch (Exception ex) { Fail(ex); }
+    }
+    private void DocumentState(string phase, Document doc)
+    {
+        if (++changeRecords > 64) throw new IOException("Превышен предел записей изменений при открытии.");
+        Required("uiDefaultDocumentState", new { phase, pathName = doc.PathName, linked = doc.IsLinked,
+            matchesOpened = opened?.Equals(doc) == true, isModified = doc.IsModified, isReadOnly = doc.IsReadOnly });
+    }
+    private void ViewActivated(object? sender, ViewActivatedEventArgs e)
+    {
+        try { if (e.CurrentActiveView?.Document is Document doc) DocumentState("ViewActivated", doc); }
+        catch (Exception ex) { Fail(ex); }
+    }
+    private void Changed(object? sender, DocumentChangedEventArgs e)
+    {
+        try
+        {
+            if (++changeRecords > 64) throw new IOException("Превышен предел записей изменений при открытии.");
+            var doc = e.GetDocument(); var added = e.GetAddedElementIds(); var modified = e.GetModifiedElementIds(); var deleted = e.GetDeletedElementIds();
+            var names = e.GetTransactionNames();
+            Required("uiDefaultDocumentChanged", new { pathName = doc.PathName, linked = doc.IsLinked, matchesOpened = opened?.Equals(doc) == true,
+                isModified = doc.IsModified, operation = e.Operation.ToString(), transactionNames = names.Take(32).Select(n => n.Length <= 512 ? n : n[..512]).ToArray(),
+                transactionCount = names.Count, addedCount = added.Count, modifiedCount = modified.Count, deletedCount = deleted.Count,
+                addedIds = added.Take(128).Select(i => i.Value).ToArray(), modifiedIds = modified.Take(128).Select(i => i.Value).ToArray(), deletedIds = deleted.Take(128).Select(i => i.Value).ToArray(),
+                truncated = names.Count > 32 || names.Any(n => n.Length > 512) || added.Count > 128 || modified.Count > 128 || deleted.Count > 128 });
         }
         catch (Exception ex) { Fail(ex); }
     }
@@ -119,18 +149,27 @@ internal sealed class UiDefaultProbe(UIApplication ui, SessionManifest manifest,
     }
     public void Complete()
     {
-        Document doc;
+        Document? doc; var issues = new List<string>();
         lock (gate)
         {
-            if (error != null || cancelled || opened == null || mains != 1) throw new InvalidOperationException(error ?? "Нет одного завершённого UI-открытия; модель не закрывается автоматически.");
+            if (error != null || cancelled || opened == null || mains != 1) issues.Add(error ?? "Нет одного завершённого UI-открытия; модель не закрывается автоматически.");
             doc = opened;
         }
-        if (!doc.IsValidObject) throw new InvalidOperationException("Документ уже закрыт; верните частичный TXT.");
-        var snapshot = new UiDefaultSnapshot(doc.PathName, doc.IsWorkshared && !doc.IsDetached ? ModelPathUtils.ConvertModelPathToUserVisiblePath(doc.GetWorksharingCentralModelPath()) : "",
-            doc.IsWorkshared, doc.IsDetached, doc.IsModified, doc.IsReadOnly, ui.Application.Documents.Cast<Document>().Count(d => !d.IsLinked), ui.ActiveUIDocument?.Document.Equals(doc) == true,
-            new FilteredWorksetCollector(doc).OfKind(WorksetKind.UserWorkset).OrderBy(w => w.Id.IntegerValue).Select(w => new WorksetSnapshot(w.Id.IntegerValue, w.Name, w.IsOpen, w.Owner, w.IsEditable, null)).ToArray());
-        Required("uiDefaultSnapshot", snapshot); UiDefault.CheckSnapshot(Model, snapshot);
-        FileState("uiDefaultFileAfter"); manifest.SavedFailures!.Validate();
+        try
+        {
+            if (doc == null || !doc.IsValidObject) throw new InvalidOperationException("Нет доступного открытого документа для снимка.");
+            var snapshot = new UiDefaultSnapshot(doc.PathName, doc.IsWorkshared && !doc.IsDetached ? ModelPathUtils.ConvertModelPathToUserVisiblePath(doc.GetWorksharingCentralModelPath()) : "",
+                doc.IsWorkshared, doc.IsDetached, doc.IsModified, doc.IsReadOnly, ui.Application.Documents.Cast<Document>().Count(d => !d.IsLinked), ui.ActiveUIDocument?.Document.Equals(doc) == true,
+                new FilteredWorksetCollector(doc).OfKind(WorksetKind.UserWorkset).OrderBy(w => w.Id.IntegerValue).Select(w => new WorksetSnapshot(w.Id.IntegerValue, w.Name, w.IsOpen, w.Owner, w.IsEditable, null)).ToArray());
+            Required("uiDefaultSnapshot", snapshot); issues.AddRange(UiDefault.SnapshotIssues(Model, snapshot));
+        }
+        catch (Exception ex) { issues.Add("Снимок документа: " + ex.Message); }
+        // File evidence survives a dirty/invalid document or observer failure. No Save/Close is attempted.
+        try { FileState("uiDefaultFileAfter"); } catch (Exception ex) { issues.Add("Завершающий хеш: " + ex.Message); }
+        try { manifest.SavedFailures!.Validate(); Required("uiDefaultSourceValidated", new { sourceRunId = manifest.SavedFailures.RunId, modelsValidated = manifest.SavedFailures.Models.Length }); }
+        catch (Exception ex) { issues.Add("Повторная проверка источника: " + ex.Message); }
+        Required("uiDefaultValidation", new { issues = issues.ToArray(), documentLeftOpen = doc?.IsValidObject == true });
+        if (issues.Count != 0) throw new InvalidDataException(string.Join("; ", issues));
         Required("uiDefaultCompleted", new { documentLeftOpen = true, storedDefaultValueRead = false, note = "Наблюдаются UI и фактическая загрузка; прямого чтения сохранённого параметра и доказательства отсутствия любых ручных действий нет." });
     }
     private void FileState(string type)
@@ -144,9 +183,11 @@ internal sealed class UiDefaultProbe(UIApplication ui, SessionManifest manifest,
     public void Dispose()
     {
         lock (gate) { disposed = true; timer?.Dispose(); timer = null; }
+        reader.Dispose();
         if (!started) return;
         ui.Application.DocumentOpening -= Opening; ui.Application.DocumentOpened -= Opened;
         ui.Application.FailuresProcessing -= Failures; ui.DialogBoxShowing -= Dialog;
+        ui.Application.DocumentChanged -= Changed; ui.ViewActivated -= ViewActivated;
         started = false;
     }
 }

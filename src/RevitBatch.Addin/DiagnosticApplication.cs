@@ -201,6 +201,7 @@ public sealed class DiagnosticApplication : IExternalApplication
             }
             if (manifest.Operation == UiDefault.Operation)
             {
+                stage = "uiDefault";
                 if (uiDefaultProbe == null)
                 {
                     uiDefaultProbe = new UiDefaultProbe(ui, manifest, log, Schedule);
@@ -208,6 +209,7 @@ public sealed class DiagnosticApplication : IExternalApplication
                     return;
                 }
                 if (!uiDefaultProbe.Ready) return;
+                stage = "uiDefaultCompletion";
                 uiDefaultProbe.Complete();
                 outputPath = null;
                 Finish("uiDefaultObserved", null);

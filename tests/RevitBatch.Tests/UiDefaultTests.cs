@@ -60,6 +60,72 @@ internal static class UiDefaultTests
             es.Insert(i + 1, es[i] with { Type = "uiDefaultDialog", Data = JsonSerializer.SerializeToElement(new { dialogId = "TaskDialog_Unresolved_References", action = "manual" }, Contract.Json) });
             Write(file, es); var r = UiDefault.Review(m.RunDirectory); Check(r.Passed, string.Join(";", r.Issues));
         });
+        yield return Case("UI field29 unsupported controls and dirty local retain bound facts and after hashes without passing", dir =>
+        {
+            var m = Seed(dir, true); var file = Path.Combine(m.LogsDirectory, "session-1.events.jsonl"); var es = EventReader.Read(file).Events;
+            for (var i = 0; i < es.Count; i++)
+            {
+                if (es[i].Type == "uiDefaultSample") es[i] = es[i] with { Data = JsonSerializer.SerializeToElement(new UiDefaultSample(197740, 2001, "#32770", "",
+                    [new(132192, 13006, "ComboBox", -1, ["old-family.rfa"]), new(132244, 13002, "ComboBox", 0, ["Файлы проектов (*.rvt, *.rte)"]), new(197656, 13001, "ComboBox", 0, ["Документы"])], false), Contract.Json) };
+                if (es[i].Type == "uiDefaultSnapshot") es[i] = es[i] with { Data = JsonSerializer.SerializeToElement(es[i].Data.Deserialize<UiDefaultSnapshot>(Contract.Json)! with { IsModified = true }, Contract.Json) };
+            }
+            es.RemoveAll(e => e.Type == "uiDefaultCompleted");
+            es.Add(es.Last() with { Type = "probeFailed", Stage = "uiDefaultCompletion", Data = JsonSerializer.SerializeToElement(new { exception = "IsModified=true" }, Contract.Json) });
+            Write(file, es); Contract.WriteJson(Path.Combine(m.LogsDirectory, "session-1.result.json"), new SessionResult(m.RunId, 1, "failed", null, "IsModified=true", DateTimeOffset.UtcNow.AddDays(1)));
+            var r = UiDefault.Review(m.RunDirectory);
+            Check(!r.Passed && r.SamplesObserved == 2 && r.MatchingSamples == 0 && r.DocumentOpened && r.AllWorksetsOpen && r.IsModified == true && r.SourceHashUnchanged);
+            Check(r.Issues.Any(s => s.Contains("IsModified=true")) && r.Issues.Any(s => s.Contains("Нет двух согласованных")) && !r.Issues.Any(s => s == "Есть ошибка, чужое доказательство или автоматическое действие."));
+            var txt = File.ReadAllText(ReportExporter.Export(m.RunDirectory)); Check(txt.Contains("sourceHashUnchanged") && txt.Contains("IsModified=true"));
+        });
+        foreach (var mutation in new[] { "missingAfter", "wrongSourceValidation", "missingInitialState", "foreignChange", "lateChange", "truncatedChange", "validationError", "wrongCommand", "afterBeforeOpen", "lateSourceValidation" })
+            yield return Case("UI completion/change evidence rejects " + mutation, dir =>
+            {
+                var m = Seed(dir); var file = Path.Combine(m.LogsDirectory, "session-1.events.jsonl"); var es = EventReader.Read(file).Events;
+                var snapshot = es.FindIndex(e => e.Type == "uiDefaultSnapshot");
+                if (mutation == "missingAfter") es.RemoveAll(e => e.Type == "uiDefaultFileAfter");
+                else if (mutation == "missingInitialState") es.RemoveAll(e => e.Type == "uiDefaultDocumentState");
+                else if (mutation == "afterBeforeOpen") { var e = es.Single(e => e.Type == "uiDefaultFileAfter"); es.Remove(e); es.Insert(1, e); }
+                else if (mutation == "lateSourceValidation") { var e = es.Single(e => e.Type == "uiDefaultSourceValidated"); es.Remove(e); es.Add(e); }
+                else if (mutation is "foreignChange" or "lateChange" or "truncatedChange")
+                {
+                    var e = es[snapshot] with { Type = "uiDefaultDocumentChanged", Data = JsonSerializer.SerializeToElement(new { pathName = mutation == "foreignChange" ? dir : m.SavedFailures!.Models[0].OutputPath, linked = false, truncated = mutation == "truncatedChange" }, Contract.Json) };
+                    es.Insert(mutation == "lateChange" ? es.Count : snapshot, e);
+                }
+                else
+                {
+                    var type = mutation == "wrongSourceValidation" ? "uiDefaultSourceValidated" : mutation == "validationError" ? "uiDefaultValidation" : "uiDefaultOpenPosted";
+                    var i = es.FindIndex(e => e.Type == type); var n = JsonNode.Parse(es[i].Data.GetRawText())!;
+                    if (mutation == "wrongSourceValidation") n["sourceRunId"] = "wrong";
+                    else if (mutation == "validationError") n["issues"] = new JsonArray("rejected");
+                    else n["commandId"] = "other";
+                    es[i] = es[i] with { Data = JsonSerializer.SerializeToElement(n, Contract.Json) };
+                }
+                Write(file, es); Check(!UiDefault.Review(m.RunDirectory).Passed, mutation);
+            });
+        foreach (var mutation in new[] { "foreignNative", "foreignAccessible", "passwordName", "parentCycle", "tooMany", "wrongWindow", "nativeEditText" })
+            yield return Case("UI accessibility inventory cannot import " + mutation, dir =>
+            {
+                var node = new UiAccessibleNode(0, -1, 2001, 101, "ControlType.ComboBox", "13006", "ComboBox", "Имя файла", null, null, false, false);
+                var s = Sample(dir) with { Controls = [new(101, 100, 2001, 13006, "ComboBox", true, true, "")], Accessibility = new(100, 2001, "complete", [node], null) };
+                UiDefault.CheckInventory(s);
+                var a = s.Accessibility!;
+                s = mutation switch
+                {
+                    "foreignNative" => s with { Controls = [s.Controls![0] with { Pid = 999 }] },
+                    "nativeEditText" => s with { Controls = [s.Controls![0] with { ClassName = "Edit", Text = "excluded value" }] },
+                    "foreignAccessible" => s with { Accessibility = a with { Nodes = [node with { Pid = 999 }] } },
+                    "passwordName" => s with { Accessibility = a with { Nodes = [node with { Password = true }] } },
+                    "parentCycle" => s with { Accessibility = a with { Nodes = [node with { Parent = 0 }] } },
+                    "tooMany" => s with { Accessibility = a with { Nodes = Enumerable.Repeat(node, 257).ToArray() } },
+                    _ => s with { Accessibility = a with { WindowHandle = 999 } }
+                };
+                Throws(() => UiDefault.CheckInventory(s));
+            });
+        yield return Case("UI accessible All text is diagnostic only and cannot replace missing native selector proof", dir =>
+        {
+            var s = Sample(dir) with { Combos = [], Accessibility = new(100, 2001, "complete", [new(0, -1, 2001, 101, "ControlType.ComboBox", "unknown", "custom", "Рабочие наборы", "Все", null, false, false)], null) };
+            UiDefault.CheckInventory(s); Throws(() => UiDefault.SelectedAll(s, dir, 2001));
+        });
     }
     private static UiDefaultSample Sample(string path) => new(100, 2001, "#32770", path, [new(101, 702, "ComboBox", 0, ["Все", "Редактируемые", "Последние открытые", "Указать..."])], true);
     private static SessionManifest Seed(string dir, bool local = false)
@@ -76,14 +142,18 @@ internal static class UiDefaultTests
         log.Write("ready", "execute", new { pid = id.Pid, buildId = m.BuildId, versionBuild = Contract.RevitVersion, username = t.RevitUser, journalPath = Path.Combine(dir, "journal.txt") });
         log.Write("uiDefaultStarted", "ui", new { sourceRunId = t.RunId, outputPath = model.OutputPath, documentsBefore = 0, expectedUiValue = "Все", automaticResponses = false, saveOrSynchronize = false, apiOpenOptionsUsed = false, storedDefaultValueRead = false });
         var data = new { model.OutputPath, model.Length, model.Sha256 }; log.Write("uiDefaultFileBefore", "ui", data);
-        log.Write("uiDefaultOpenRequested", "ui", new { command = "OpenProject" }); log.Write("uiDefaultOpenPosted", "ui", new { command = "OpenProject" });
+        log.Write("uiDefaultOpenRequested", "ui", new { command = "OpenProject", commandId = "ID_APPMENU_PROJECT_OPEN", model.OutputPath }); log.Write("uiDefaultOpenPosted", "ui", new { command = "OpenProject", commandId = "ID_APPMENU_PROJECT_OPEN" });
         log.Write("uiDefaultSample", "ui", Sample(model.OutputPath)); log.Write("uiDefaultSample", "ui", Sample(model.OutputPath));
         log.Write("uiDefaultOpening", "ui", new { pathName = model.OutputPath });
         var openedPath = local ? Path.Combine(dir, "native-created-local.rvt") : model.OutputPath;
         log.Write("uiDefaultOpened", "ui", new { pathName = openedPath, isLinked = false, status = "Succeeded" });
+        log.Write("uiDefaultDocumentState", "ui", new { phase = "DocumentOpened", pathName = openedPath, linked = false, matchesOpened = true, isModified = false, isReadOnly = false });
         log.Write("externalEventRaised", "scheduler", new { result = "Accepted" });
         log.Write("uiDefaultSnapshot", "ui", new UiDefaultSnapshot(openedPath, model.OutputPath, true, false, false, false, 1, true, model.Worksets));
-        log.Write("uiDefaultFileAfter", "ui", data); log.Write("uiDefaultCompleted", "ui", new { documentLeftOpen = true, storedDefaultValueRead = false });
+        log.Write("uiDefaultFileAfter", "ui", data);
+        log.Write("uiDefaultSourceValidated", "ui", new { sourceRunId = t.RunId, modelsValidated = t.Models.Length });
+        log.Write("uiDefaultValidation", "ui", new { issues = Array.Empty<string>(), documentLeftOpen = true });
+        log.Write("uiDefaultCompleted", "ui", new { documentLeftOpen = true, storedDefaultValueRead = false });
         Write(log.PrimaryPath, EventReader.Read(log.PrimaryPath).Events.Select(e => e with { Pid = id.Pid }).ToList());
         Contract.WriteJson(Path.Combine(m.LogsDirectory, "session-1.result.json"), new SessionResult(m.RunId, 1, "uiDefaultObserved", null, null, DateTimeOffset.UtcNow.AddDays(1)));
         new EventWriter(m.LogsDirectory, m.RunId, "launcher").Write("launcherStarting", "startup", new { command = "--inspect-ui-default" });
