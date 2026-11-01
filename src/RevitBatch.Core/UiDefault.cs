@@ -1,13 +1,14 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace RevitBatch.Core;
 
 public sealed record UiComboState(long Handle, int ControlId, string ClassName, int SelectedIndex, string[] Items, string? CurrentText = null, bool? Visible = null);
 public sealed record UiNativeControl(long Handle, long ParentHandle, int Pid, int ControlId, string ClassName, bool Visible, bool Enabled, string Text);
-public sealed record UiAccessibleNode(int Index, int Parent, int Pid, long Handle, string ControlType, string AutomationId, string ClassName, string Name, string? Value, bool? Selected, bool Password, bool Offscreen);
-public sealed record UiAccessibleSnapshot(long WindowHandle, int Pid, string Status, UiAccessibleNode[] Nodes, string? Error);
+public sealed record UiAccessibleNode(int Index, int Parent, int Pid, long Handle, string ControlType, string AutomationId, string ClassName, string Name, string? Value, bool? Selected, [property: JsonRequired] bool ContentExcluded, bool Offscreen);
+public sealed record UiAccessibleSnapshot(long WindowHandle, int Pid, string Status, UiAccessibleNode[] Nodes, string? Error, string Scope = "fullTree");
 public sealed record UiDefaultSample(long WindowHandle, int Pid, string ClassName, string FilePath, UiComboState[] Combos, bool Complete,
-    UiNativeControl[]? Controls = null, UiAccessibleSnapshot? Accessibility = null, string? FilePathSource = null);
+    UiNativeControl[]? Controls = null, UiAccessibleSnapshot? Accessibility = null, string? FilePathSource = null, string? FileNameText = null);
 public sealed record UiDefaultSnapshot(string PathName, string CentralPath, bool IsWorkshared, bool IsDetached, bool IsModified,
     bool IsReadOnly, int MainDocuments, bool ActiveDocumentMatches, WorksetSnapshot[] Worksets);
 public sealed record UiDefaultReview(bool Passed, string[] Issues, int MatchingSamples, int SamplesObserved = 0, bool DocumentOpened = false,
@@ -16,7 +17,7 @@ public sealed record UiDefaultReview(bool Passed, string[] Issues, int MatchingS
 public static class UiDefault
 {
     public const string Operation = "inspect-ui-default";
-    public static bool IsSavedOperation(string operation) => operation is Operation or UiSelection.Operation or SavedFailures.Operation;
+    public static bool IsSavedOperation(string operation) => operation is Operation or UiSelection.Operation or UiChoice.Operation or SavedFailures.Operation;
     private static string Label(string text) => text.Replace("&", "", StringComparison.Ordinal).Trim();
     public static UiComboState SelectedAll(UiDefaultSample sample, string path, int pid)
     {
@@ -188,8 +189,8 @@ public static class UiDefault
         if (sample.Controls is { } controls && (controls.Length > 512 || controls.Any(c => c.Pid != sample.Pid || c.Handle <= 0 || c.Text.Length > 512 || c.ClassName.Length > 128 || c.Text != "" && c.ClassName is not ("Static" or "Button"))))
             throw new InvalidDataException("Чужой или чрезмерный список нативных элементов окна.");
         if (sample.Accessibility is not { } a) return;
-        if (a.Pid != sample.Pid || a.WindowHandle != sample.WindowHandle || a.Status is not ("pending" or "complete" or "truncated" or "error") || a.Nodes.Length > 256 ||
-            a.Nodes.Where((n, i) => n.Index != i || n.Parent >= i || n.Parent < -1 || n.Pid != sample.Pid || n.Password && (n.Name != "" || n.Value != null) ||
+        if (a.Scope is not ("fullTree" or "dialogControls") || a.Pid != sample.Pid || a.WindowHandle != sample.WindowHandle || a.Status is not ("pending" or "complete" or "truncated" or "error") || a.Nodes.Length > 256 ||
+            a.Nodes.Where((n, i) => n.Index != i || n.Parent >= i || n.Parent < -1 || n.Pid != sample.Pid || n.ContentExcluded && (n.Name != "" || n.Value != null) ||
                 n.Name.Length > 512 || n.AutomationId.Length > 512 || n.ClassName.Length > 512 || n.Value?.Length > 512 || n.Value != null && n.ControlType != "ControlType.ComboBox").Any())
             throw new InvalidDataException("Чужое, парольное или некорректное дерево доступности; оно не является доказательством выбора.");
     }

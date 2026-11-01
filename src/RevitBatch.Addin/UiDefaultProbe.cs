@@ -53,14 +53,14 @@ internal sealed class UiDefaultProbe(UIApplication ui, SessionManifest manifest,
         try
         {
             lock (gate) if (disposed || opening || opened != null || cancelled || error != null) return;
-            var samples = reader.Capture(); var shouldWake = false;
+            var samples = reader.Capture(manifest.Operation == UiChoice.Operation ? Model.OutputPath : null); var shouldWake = false;
             lock (gate)
             {
                 if (disposed || opening || opened != null || cancelled || error != null) return;
                 if (samples.Length > 0) { sawDialog = true; emptyPolls = 0; }
                 else if (sawDialog && ++emptyPolls >= 3)
                 {
-                    cancelled = true; Required(manifest.Operation == UiSelection.Operation ? "uiSelectionCancelled" : "uiDefaultCancelled", new { reason = "Диалог закрыт без наблюдаемого открытия модели." }); shouldWake = true;
+                    cancelled = true; Required(manifest.Operation is UiSelection.Operation or UiChoice.Operation ? "uiSelectionCancelled" : "uiDefaultCancelled", new { reason = "Диалог закрыт без наблюдаемого открытия модели." }); shouldWake = true;
                 }
                 foreach (var sample in samples)
                 {
@@ -149,7 +149,7 @@ internal sealed class UiDefaultProbe(UIApplication ui, SessionManifest manifest,
     }
     public void Complete()
     {
-        if (manifest.Operation == UiSelection.Operation)
+        if (manifest.Operation is UiSelection.Operation or UiChoice.Operation)
         {
             // No new local is created by this recipe. Existing files are never removed/renamed/overwritten.
             FileState("uiDefaultFileAfter"); manifest.SavedFailures!.Validate();

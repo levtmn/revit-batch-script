@@ -6,6 +6,55 @@ internal static class UiDefaultTests
 {
     public static IEnumerable<(string Name, Func<Task> Run)> Cases()
     {
+        yield return Case("UI metadata round-trips through redaction while actual secrets stay excluded", dir =>
+        {
+            foreach (var protectedContent in new[] { false, true })
+            {
+                var node = new UiAccessibleNode(0, -1, 2001, 101, "ControlType.ComboBox", "2389", "ComboBox", "", null, null, protectedContent, false);
+                var json = JsonSerializer.Serialize(new { node, password = "real-secret", token = "real-token", authorization = "real-header" }, Contract.Json);
+                var exported = ReportExporter.Redact(json); Check(!exported.Contains("real-secret") && !exported.Contains("real-token") && !exported.Contains("real-header"));
+                var parsed = JsonNode.Parse(exported)!; Check(parsed["node"]!.Deserialize<UiAccessibleNode>(Contract.Json) == node);
+                var legacy = JsonNode.Parse(JsonSerializer.Serialize(node, Contract.Json))!.AsObject(); legacy.Remove("contentExcluded"); legacy["password"] = "[excluded]";
+                var rejected = false; try { _ = legacy.Deserialize<UiAccessibleNode>(Contract.Json); } catch (JsonException) { rejected = true; }
+                Check(rejected, "Missing typed exclusion flag must never silently become false.");
+            }
+        });
+        foreach (var mutation in new[] { "valid", "wrongDrive", "wrongAncestor", "wrongLeaf", "ambiguousDrive", "wrongFilename", "traversal", "hidden", "wrongIndex", "extraChild" })
+            yield return Case("Choice basename binding requires exact drive and entire breadcrumb: " + mutation, dir =>
+            {
+                const string expected = @"C:\revittest\Run\File.rvt"; var text = "File.rvt";
+                var folder = new UiComboState(90, 13001, "ComboBox", 4, ["Рабочий стол", "Этот компьютер", "ssd (C:)", "revittest", "Run"], "Run", true);
+                folder = mutation switch
+                {
+                    "wrongDrive" => folder with { Items = ["Desktop", "PC", "ssd (D:)", "revittest", "Run"] },
+                    "wrongAncestor" => folder with { Items = ["Desktop", "PC", "ssd (C:)", "other", "Run"] },
+                    "wrongLeaf" => folder with { Items = ["Desktop", "PC", "ssd (C:)", "revittest", "Other"] },
+                    "ambiguousDrive" => folder with { Items = ["ssd (C:)", "PC", "ssd (C:)", "revittest", "Run"] },
+                    "hidden" => folder with { Visible = false }, "wrongIndex" => folder with { SelectedIndex = 3 },
+                    "extraChild" => folder with { Items = [..folder.Items, "child"] }, _ => folder
+                };
+                if (mutation == "wrongFilename") text = "Other.rvt"; if (mutation == "traversal") text = @"..\File.rvt";
+                Check((UiChoice.ResolveFile(text, folder, expected) == expected) == (mutation == "valid"));
+            });
+        foreach (var mutation in new[] { "valid", "hidden", "wrongId", "disabled", "differentText", "differentHandle", "missingControl", "editable", "differentCatalog", "relativeWithoutProof" })
+            yield return Case("Workset choice proof stays scoped and stable: " + mutation, dir =>
+            {
+                var m = SeedSelection(dir) with { Operation = UiChoice.Operation }; Contract.WriteJson(Path.Combine(m.LogsDirectory, "session-1.manifest.json"), m);
+                Contract.WriteJson(Path.Combine(m.LogsDirectory, "run-plan.json"), new { m.RunId, m.BuildId, m.RunDirectory, m.Operation, source = m.SourcePath, m.Mode, m.Audit, m.OpenAllWorksets, savedFailures = m.SavedFailures });
+                var file = Path.Combine(m.LogsDirectory, "session-1.events.jsonl"); var es = EventReader.Read(file).Events; var last = es.FindLastIndex(e => e.Type == "uiDefaultSample");
+                for (var i = 0; i < es.Count; i++) if (es[i].Type == "uiDefaultSample")
+                {
+                    var s = es[i].Data.Deserialize<UiDefaultSample>(Contract.Json)!;
+                    var c = s.Combos[0] with { ControlId = 2389, Visible = true, CurrentText = "Все" };
+                    if (i == last) c = mutation switch { "hidden" => c with { Visible = false }, "wrongId" => c with { ControlId = 777 }, "differentText" => c with { CurrentText = "Редактируемые" }, "differentHandle" => c with { Handle = 999 }, "editable" => c with { SelectedIndex = 1 }, "differentCatalog" => c with { Items = ["Все", "Редактируемые", "Other"] }, _ => c };
+                    s = s with { Combos = [c], Controls = [new(c.Handle, s.WindowHandle, 2001, c.ControlId, "ComboBox", true, mutation != "disabled", "")] };
+                    if (mutation == "missingControl") s = s with { Controls = [] };
+                    if (mutation == "relativeWithoutProof") s = s with { FilePathSource = "revitFilename13006.edit1001+folder13001", FileNameText = "File.rvt" };
+                    es[i] = es[i] with { Data = JsonSerializer.SerializeToElement(s, Contract.Json) };
+                }
+                Write(file, es); var r = UiSelection.Review(m.RunDirectory, true); Check(r.Passed == (mutation == "valid"), string.Join(";", r.Issues)); Check(!r.DefaultValueVerified && r.ProposedAllObserved == (mutation == "valid"));
+                Check(!UiSelection.Review(m.RunDirectory).Passed, "Old route cannot inherit new choice permissions.");
+            });
         foreach (var local in new[] { false, true }) yield return Case("UI default binds native selection to actual central/local load: " + local, dir =>
         {
             var m = Seed(dir, local); var review = UiDefault.Review(m.RunDirectory); Check(review.Passed && review.MatchingSamples == 2, string.Join(";", review.Issues));
@@ -114,7 +163,7 @@ internal static class UiDefaultTests
                     "foreignNative" => s with { Controls = [s.Controls![0] with { Pid = 999 }] },
                     "nativeEditText" => s with { Controls = [s.Controls![0] with { ClassName = "Edit", Text = "excluded value" }] },
                     "foreignAccessible" => s with { Accessibility = a with { Nodes = [node with { Pid = 999 }] } },
-                    "passwordName" => s with { Accessibility = a with { Nodes = [node with { Password = true }] } },
+                    "passwordName" => s with { Accessibility = a with { Nodes = [node with { ContentExcluded = true }] } },
                     "parentCycle" => s with { Accessibility = a with { Nodes = [node with { Parent = 0 }] } },
                     "tooMany" => s with { Accessibility = a with { Nodes = Enumerable.Repeat(node, 257).ToArray() } },
                     _ => s with { Accessibility = a with { WindowHandle = 999 } }

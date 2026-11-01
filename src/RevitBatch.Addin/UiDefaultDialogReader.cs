@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using RevitBatch.Core;
@@ -14,7 +15,7 @@ internal sealed class UiDefaultDialogReader : IDisposable
 {
     private readonly UiDefaultAccessReader accessibility = new();
     private const uint CdmGetFilePath = 0x465, CbGetCount = 0x146, CbGetCurSel = 0x147, CbGetLbText = 0x148, CbGetLbTextLen = 0x149, WmGetText = 0x0D;
-    public UiDefaultSample[] Capture()
+    public UiDefaultSample[] Capture(string? expectedChoice = null)
     {
         var result = new List<UiDefaultSample>(); var watch = Stopwatch.StartNew(); var pid = Environment.ProcessId;
         EnumWindows((window, _) =>
@@ -33,20 +34,22 @@ internal sealed class UiDefaultDialogReader : IDisposable
             var fileOk = false;
             var file = fileLayout ? Text(window, CdmGetFilePath, 1024, pid, out fileOk) : "";
             var source = fileLayout ? "standardCommonDialog" : "unsupported";
+            var filenameText = ""; var filenameRead = false; var guardedEdit = false;
             if (!fileOk && custom)
             {
                 // The real .29 Revit filename field is 13006. Read its current text, never its history as a path.
                 var filename = FindControl(window, 13006, pid);
                 var edit = GetDlgItem(filename, 1001);
                 // .30 identifies this filename-only child. Do not read unrelated or password edits.
-                var guardedEdit = Owned(edit, pid) && Class(edit) == "Edit" && (GetWindowLong(edit, -16) & 0x20) == 0;
+                guardedEdit = Owned(edit, pid) && Class(edit) == "Edit" && (GetWindowLong(edit, -16) & 0x20) == 0;
                 file = Text(guardedEdit ? edit : filename, WmGetText, 1024, pid, out fileOk).Trim();
                 if (file.Length > 1 && file[0] == '"' && file[^1] == '"') file = file[1..^1];
+                filenameText = file; filenameRead = fileOk;
                 fileOk &= Path.IsPathFullyQualified(file) && file.EndsWith(".rvt", StringComparison.OrdinalIgnoreCase);
                 if (!fileOk) file = "";
                 source = guardedEdit ? "revitFilename13006.edit1001" : "revitFilename13006";
             }
-            var combos = new List<UiComboState>(); var controls = new List<UiNativeControl>(); var complete = fileOk; var visited = 0;
+            var combos = new List<UiComboState>(); var controls = new List<UiNativeControl>(); var complete = true; var visited = 0;
             EnumChildWindows(window, (child, _) =>
             {
                 if (++visited > 512 || watch.ElapsedMilliseconds > 1500) { complete = false; return false; }
@@ -66,12 +69,19 @@ internal sealed class UiDefaultDialogReader : IDisposable
                     if (!ok || text.Length != length) { complete = false; break; }
                     items.Add(text);
                 }
-                var current = custom ? Text(child, WmGetText, 512, pid, out var currentRead) : "";
+                var currentRead = true;
+                var current = custom ? Text(child, WmGetText, 512, pid, out currentRead) : "";
+                if (!currentRead) complete = false;
                 combos.Add(new(child.ToInt64(), GetDlgCtrlID(child), "ComboBox", selected, items.ToArray(), current, IsWindowVisible(child)));
                 return true;
             }, 0);
-            result.Add(new(window.ToInt64(), pid, "#32770", file, combos.ToArray(), complete, controls.ToArray(),
-                custom ? accessibility.Capture(window, pid) : null, source));
+            if (expectedChoice != null && custom && guardedEdit && filenameRead && !fileOk && combos.SingleOrDefault(c => c.ControlId == 13001) is { } folder)
+            {
+                file = UiChoice.ResolveFile(filenameText, folder, expectedChoice); fileOk = file.Length != 0;
+                source = "revitFilename13006.edit1001+folder13001";
+            }
+            result.Add(new(window.ToInt64(), pid, "#32770", file, combos.ToArray(), complete && fileOk, controls.ToArray(),
+                custom ? accessibility.Capture(window, pid) : null, source, custom && guardedEdit && filenameRead ? filenameText : null));
             return true;
         }, 0);
         return result.ToArray();
