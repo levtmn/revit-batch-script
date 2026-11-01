@@ -1,5 +1,7 @@
 # Diagnostic .31 release
 
+**Current field status:** [9a3bc9a7](field-test-2026-11-01-selection35.md) passes the selected cancel/no-open/current-path/hash gate. Five stable native path samples and native IDCANCEL corroborate zero documents. No repeat/install/export is needed. Stored-default acceptance and exported flag typing remain open; UIA was pending/truncated. The historical recipe below is complete. No binary/asset/tag change is delivered by this review.
+
 **Field status:** [8f7d2a7a](field-test-2026-11-01-selection34.md) is a pending collision export after native IDOK, not a cancel-only pass. Input causality is unknown; no answer/local creation/open/terminal/after hash is recorded at export. Do not repeat the historical handoff. A future correction must address flow and exported boolean type loss; no new binary/asset/tag change is delivered by this review.
 
 [Prerelease](https://github.com/levtmn/revit-batch-script/releases/tag/v0.1.0-diagnostic.31). [Design](ui-selection-inspection.md); owner guide `ПРОВЕРКА выбора без открытия.txt`.

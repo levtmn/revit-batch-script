@@ -1,5 +1,7 @@
 # Diagnostic .31: inspect selection, then cancel
 
+**Current field status:** [9a3bc9a7](field-test-2026-11-01-selection35.md) passes the selected cancel/no-open/current-path/hash gate. Five stable native path samples and native IDCANCEL corroborate zero documents. No repeat/install/export is needed. Stored-default acceptance and exported flag typing remain open; UIA was pending/truncated. The historical recipe below is complete. No binary/asset/tag change is delivered by this review.
+
 **Field status:** [8f7d2a7a](field-test-2026-11-01-selection34.md) is a pending collision export after native IDOK, not a cancel-only pass. Input causality is unknown; no answer/local creation/open/terminal/after hash is recorded at export. Do not repeat the historical handoff. A future correction must address flow and exported boolean type loss; no new binary/asset/tag change is delivered by this review.
 
 After .30/c86ce9b5, this bounded increment separates proposed selection inspection from document opening. **Inspect-UI-Selection.cmd / --inspect-ui-selection / menu29** uses a distinct inspect-ui-selection operation, pinned .27 target and independent review. The owner enters the full existing Test_ALL RVT path, pauses five seconds, tabs out, pauses five seconds again and clicks Cancel. No model is intentionally opened and no local-file collision is intentionally reached. Source originals, existing locals and preferences are not removed/renamed to force a clean run. Older opening routes retain their document-state/default acceptance gates.
