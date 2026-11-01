@@ -199,7 +199,7 @@ public sealed class DiagnosticApplication : IExternalApplication
                 });
                 readyRecorded = true;
             }
-            if (manifest.Operation == UiDefault.Operation)
+            if (manifest.Operation is UiDefault.Operation or UiSelection.Operation)
             {
                 stage = "uiDefault";
                 if (uiDefaultProbe == null)
@@ -212,7 +212,7 @@ public sealed class DiagnosticApplication : IExternalApplication
                 stage = "uiDefaultCompletion";
                 uiDefaultProbe.Complete();
                 outputPath = null;
-                Finish("uiDefaultObserved", null);
+                Finish(manifest.Operation == UiSelection.Operation ? "uiSelectionInspected" : "uiDefaultObserved", null);
                 return;
             }
             if (backgroundPause != null) { stage = "backgroundHeartbeat"; BackgroundHeartbeat(ui); return; }

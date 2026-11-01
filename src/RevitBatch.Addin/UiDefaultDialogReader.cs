@@ -36,11 +36,15 @@ internal sealed class UiDefaultDialogReader : IDisposable
             if (!fileOk && custom)
             {
                 // The real .29 Revit filename field is 13006. Read its current text, never its history as a path.
-                file = Text(FindControl(window, 13006, pid), WmGetText, 1024, pid, out fileOk).Trim();
+                var filename = FindControl(window, 13006, pid);
+                var edit = GetDlgItem(filename, 1001);
+                // .30 identifies this filename-only child. Do not read unrelated or password edits.
+                var guardedEdit = Owned(edit, pid) && Class(edit) == "Edit" && (GetWindowLong(edit, -16) & 0x20) == 0;
+                file = Text(guardedEdit ? edit : filename, WmGetText, 1024, pid, out fileOk).Trim();
                 if (file.Length > 1 && file[0] == '"' && file[^1] == '"') file = file[1..^1];
                 fileOk &= Path.IsPathFullyQualified(file) && file.EndsWith(".rvt", StringComparison.OrdinalIgnoreCase);
                 if (!fileOk) file = "";
-                source = "revitFilename13006";
+                source = guardedEdit ? "revitFilename13006.edit1001" : "revitFilename13006";
             }
             var combos = new List<UiComboState>(); var controls = new List<UiNativeControl>(); var complete = fileOk; var visited = 0;
             EnumChildWindows(window, (child, _) =>
@@ -51,7 +55,7 @@ internal sealed class UiDefaultDialogReader : IDisposable
                 controls.Add(new(child.ToInt64(), GetParent(child).ToInt64(), pid, GetDlgCtrlID(child), cls, IsWindowVisible(child), IsWindowEnabled(child), label));
                 if (cls != "ComboBox") return true;
                 if (!Number(child, CbGetCount, 0, pid, out var count)) { complete = false; return true; }
-                if (count <= 0 || count > 32) return true;
+                if (count < 0 || count > 32) { complete = false; return true; }
                 if (!Number(child, CbGetCurSel, 0, pid, out var selected)) { complete = false; return true; }
                 var items = new List<string>();
                 for (var i = 0; i < count; i++)
@@ -62,7 +66,8 @@ internal sealed class UiDefaultDialogReader : IDisposable
                     if (!ok || text.Length != length) { complete = false; break; }
                     items.Add(text);
                 }
-                combos.Add(new(child.ToInt64(), GetDlgCtrlID(child), "ComboBox", selected, items.ToArray()));
+                var current = custom ? Text(child, WmGetText, 512, pid, out var currentRead) : "";
+                combos.Add(new(child.ToInt64(), GetDlgCtrlID(child), "ComboBox", selected, items.ToArray(), current, IsWindowVisible(child)));
                 return true;
             }, 0);
             result.Add(new(window.ToInt64(), pid, "#32770", file, combos.ToArray(), complete, controls.ToArray(),
@@ -119,6 +124,7 @@ internal sealed class UiDefaultDialogReader : IDisposable
     [DllImport("user32.dll")] private static extern nint GetDlgItem(nint handle, int id);
     [DllImport("user32.dll")] private static extern int GetDlgCtrlID(nint handle);
     [DllImport("user32.dll")] private static extern nint GetParent(nint handle);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(nint handle, int index);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsWindowEnabled(nint handle);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint handle, StringBuilder name, int maxCount);
     [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")] private static extern nint SendNumber(nint handle, uint message, nint wParam, nint lParam, uint flags, uint timeout, out nint result);

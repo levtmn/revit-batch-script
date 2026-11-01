@@ -126,6 +126,54 @@ internal static class UiDefaultTests
             var s = Sample(dir) with { Combos = [], Accessibility = new(100, 2001, "complete", [new(0, -1, 2001, 101, "ControlType.ComboBox", "unknown", "custom", "Рабочие наборы", "Все", null, false, false)], null) };
             UiDefault.CheckInventory(s); Throws(() => UiDefault.SelectedAll(s, dir, 2001));
         });
+        yield return Case("UI default skips empty navigation paths without a generic path exception", dir =>
+        {
+            var m = Seed(dir); var file = Path.Combine(m.LogsDirectory, "session-1.events.jsonl"); var es = EventReader.Read(file).Events;
+            var i = es.FindIndex(e => e.Type == "uiDefaultSample"); es.Insert(i, es[i] with { Data = JsonSerializer.SerializeToElement(Sample("") with { Complete = false }, Contract.Json) });
+            Write(file, es); var r = UiDefault.Review(m.RunDirectory); Check(r.Passed && r.SamplesObserved == 3 && r.MatchingSamples == 2, string.Join(";", r.Issues));
+        });
+        foreach (var mutation in new[] { "valid", "opened", "collision", "automatic", "foreign", "defaultClaim", "localWrite", "documents", "hash", "noCancel", "oneSample", "lateSample", "historyPath", "wrongVersion", "wrongRoot", "api" })
+            yield return Case("Cancel-only selection evidence: " + mutation, dir =>
+            {
+                var m = SeedSelection(dir); var file = Path.Combine(m.LogsDirectory, "session-1.events.jsonl"); var es = EventReader.Read(file).Events;
+                if (mutation is "opened" or "collision" or "automatic" or "api") es.Insert(es.Count - 1, es[^1] with { Type = mutation switch { "opened" => "uiDefaultOpening", "collision" => "uiDefaultDialog", "automatic" => "dialogActionRequested", _ => "apiStarting" } });
+                else if (mutation == "foreign") es[0] = es[0] with { Pid = 999 };
+                else if (mutation == "noCancel") es.RemoveAll(e => e.Type == "uiSelectionCancelled");
+                else if (mutation == "oneSample") es.RemoveAt(es.FindIndex(e => e.Type == "uiDefaultSample"));
+                else if (mutation == "lateSample") { var i = es.FindIndex(e => e.Type == "uiDefaultSample"); var e = es[i]; es.RemoveAt(i); es.Add(e); }
+                else if (mutation == "historyPath")
+                {
+                    for (var i = 0; i < es.Count; i++) if (es[i].Type == "uiDefaultSample") es[i] = es[i] with { Data = JsonSerializer.SerializeToElement(es[i].Data.Deserialize<UiDefaultSample>(Contract.Json)! with { FilePathSource = "history" }, Contract.Json) };
+                }
+                else if (mutation == "wrongRoot") { var p = Contract.ReadJson<JsonObject>(Path.Combine(m.LogsDirectory, "run-plan.json")); p["operation"] = UiDefault.Operation; File.WriteAllText(Path.Combine(m.LogsDirectory, "run-plan.json"), p.ToJsonString()); }
+                else if (mutation != "valid")
+                {
+                    var i = es.FindIndex(e => e.Type == (mutation == "hash" ? "uiDefaultFileAfter" : mutation == "wrongVersion" ? "ready" : "uiSelectionCompleted")); var p = JsonNode.Parse(es[i].Data.GetRawText())!;
+                    if (mutation == "hash") p["sha256"] = "wrong"; else if (mutation == "wrongVersion") p["versionBuild"] = "wrong";
+                    else if (mutation == "documents") p["documentsAfter"] = 1; else p[mutation == "defaultClaim" ? "defaultValueVerified" : "localFileOperation"] = true;
+                    es[i] = es[i] with { Data = JsonSerializer.SerializeToElement(p, Contract.Json) };
+                }
+                Write(file, es); var r = UiSelection.Review(m.RunDirectory); Check(r.Passed == (mutation == "valid"), string.Join(";", r.Issues)); Check(!r.DefaultValueVerified);
+                if (mutation == "valid")
+                {
+                    m.Validate(m.Token, Contract.BuildId); Check(!UiDefault.Review(m.RunDirectory).Passed);
+                    var text = File.ReadAllText(ReportExporter.Export(m.RunDirectory)); Check(text.Contains("ОСМОТР ВЫБОРА БЕЗ ОТКРЫТИЯ") && !text.Contains(m.Token));
+                }
+            });
+    }
+    private static SessionManifest SeedSelection(string dir)
+    {
+        var m = Seed(dir) with { Operation = UiSelection.Operation }; Contract.WriteJson(Path.Combine(m.LogsDirectory, "session-1.manifest.json"), m);
+        Contract.WriteJson(Path.Combine(m.LogsDirectory, "run-plan.json"), new { m.RunId, m.BuildId, m.RunDirectory, m.Operation, source = m.SourcePath, m.Mode, m.Audit, m.OpenAllWorksets, savedFailures = m.SavedFailures });
+        var file = Path.Combine(m.LogsDirectory, "session-1.events.jsonl"); var all = EventReader.Read(file).Events; var es = all.TakeWhile(e => e.Type != "uiDefaultOpening").ToList();
+        for (var i = 0; i < es.Count; i++) if (es[i].Type == "uiDefaultSample") es[i] = es[i] with { Data = JsonSerializer.SerializeToElement(es[i].Data.Deserialize<UiDefaultSample>(Contract.Json)! with { FilePathSource = "revitFilename13006.edit1001" }, Contract.Json) };
+        es.Add(es[^1] with { Type = "uiSelectionCancelled", Data = JsonSerializer.SerializeToElement(new { reason = "manual Cancel" }, Contract.Json) });
+        es.Add(all.First(e => e.Type == "externalEventRaised")); es.Add(all.Single(e => e.Type == "uiDefaultFileAfter")); es.Add(all.Single(e => e.Type == "uiDefaultSourceValidated"));
+        es.Add(es[^1] with { Type = "uiSelectionCompleted", Data = JsonSerializer.SerializeToElement(new { documentsAfter = 0, defaultValueVerified = false, localFileOperation = false }, Contract.Json) }); Write(file, es);
+        Contract.WriteJson(Path.Combine(m.LogsDirectory, "session-1.result.json"), new SessionResult(m.RunId, 1, "uiSelectionInspected", null, null, DateTimeOffset.UtcNow.AddDays(1)));
+        var launcherFile = Path.Combine(m.LogsDirectory, "launcher.events.jsonl"); var launcher = EventReader.Read(launcherFile).Events;
+        File.WriteAllLines(launcherFile, launcher.Select(e => JsonSerializer.Serialize(e with { Data = JsonSerializer.SerializeToElement(new { command = "--inspect-ui-selection" }, Contract.Json) }, Contract.Json)));
+        return m;
     }
     private static UiDefaultSample Sample(string path) => new(100, 2001, "#32770", path, [new(101, 702, "ComboBox", 0, ["Все", "Редактируемые", "Последние открытые", "Указать..."])], true);
     private static SessionManifest Seed(string dir, bool local = false)

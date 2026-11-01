@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace RevitBatch.Core;
 
-public sealed record UiComboState(long Handle, int ControlId, string ClassName, int SelectedIndex, string[] Items);
+public sealed record UiComboState(long Handle, int ControlId, string ClassName, int SelectedIndex, string[] Items, string? CurrentText = null, bool? Visible = null);
 public sealed record UiNativeControl(long Handle, long ParentHandle, int Pid, int ControlId, string ClassName, bool Visible, bool Enabled, string Text);
 public sealed record UiAccessibleNode(int Index, int Parent, int Pid, long Handle, string ControlType, string AutomationId, string ClassName, string Name, string? Value, bool? Selected, bool Password, bool Offscreen);
 public sealed record UiAccessibleSnapshot(long WindowHandle, int Pid, string Status, UiAccessibleNode[] Nodes, string? Error);
@@ -16,7 +16,7 @@ public sealed record UiDefaultReview(bool Passed, string[] Issues, int MatchingS
 public static class UiDefault
 {
     public const string Operation = "inspect-ui-default";
-    public static bool IsSavedOperation(string operation) => operation is Operation or SavedFailures.Operation;
+    public static bool IsSavedOperation(string operation) => operation is Operation or UiSelection.Operation or SavedFailures.Operation;
     private static string Label(string text) => text.Replace("&", "", StringComparison.Ordinal).Trim();
     public static UiComboState SelectedAll(UiDefaultSample sample, string path, int pid)
     {
@@ -118,7 +118,7 @@ public static class UiDefault
                 if (opening.Length == 0 || e.Sequence <= posted.Sequence || e.Sequence >= opening[0].Sequence || sample.Pid != id.Pid || sample.WindowHandle <= 0 || sample.ClassName != "#32770")
                     throw new InvalidDataException("Чужой диалог или снимок вне своей фазы открытия.");
                 CheckInventory(sample);
-                if (!VerificationTarget.SamePath(sample.FilePath, model.OutputPath)) return;
+                if (string.IsNullOrWhiteSpace(sample.FilePath) || !Path.IsPathFullyQualified(sample.FilePath) || !VerificationTarget.SamePath(sample.FilePath, model.OutputPath)) return;
                 var combo = SelectedAll(sample, model.OutputPath, id.Pid); matching++;
                 if (previous != null && previousEvent != null && previous.WindowHandle == sample.WindowHandle &&
                     JsonSerializer.Serialize(SelectedAll(previous, model.OutputPath, id.Pid), Contract.Json) == JsonSerializer.Serialize(combo, Contract.Json) && e.ElapsedMs - previousEvent.ElapsedMs >= 300) stable = true;

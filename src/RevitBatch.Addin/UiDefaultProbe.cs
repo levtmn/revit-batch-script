@@ -60,7 +60,7 @@ internal sealed class UiDefaultProbe(UIApplication ui, SessionManifest manifest,
                 if (samples.Length > 0) { sawDialog = true; emptyPolls = 0; }
                 else if (sawDialog && ++emptyPolls >= 3)
                 {
-                    cancelled = true; Required("uiDefaultCancelled", new { reason = "Диалог закрыт без наблюдаемого открытия модели." }); shouldWake = true;
+                    cancelled = true; Required(manifest.Operation == UiSelection.Operation ? "uiSelectionCancelled" : "uiDefaultCancelled", new { reason = "Диалог закрыт без наблюдаемого открытия модели." }); shouldWake = true;
                 }
                 foreach (var sample in samples)
                 {
@@ -149,6 +149,16 @@ internal sealed class UiDefaultProbe(UIApplication ui, SessionManifest manifest,
     }
     public void Complete()
     {
+        if (manifest.Operation == UiSelection.Operation)
+        {
+            // No new local is created by this recipe. Existing files are never removed/renamed/overwritten.
+            FileState("uiDefaultFileAfter"); manifest.SavedFailures!.Validate();
+            Required("uiDefaultSourceValidated", new { sourceRunId = manifest.SavedFailures.RunId, modelsValidated = manifest.SavedFailures.Models.Length });
+            if (error != null || !cancelled || opening || opened != null || mains != 0 || ui.ActiveUIDocument != null || ui.Application.Documents.Size != 0)
+                throw new InvalidDataException("Требуется «Отмена» без открытия документа; верните частичный TXT.");
+            Required("uiSelectionCompleted", new { documentsAfter = 0, defaultValueVerified = false, localFileOperation = false });
+            return;
+        }
         Document? doc; var issues = new List<string>();
         lock (gate)
         {
