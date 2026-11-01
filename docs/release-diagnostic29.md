@@ -1,6 +1,6 @@
 # Diagnostic .29 release
 
-New bounded route: Inspect-UI-Default.cmd / --inspect-ui-default / menu28 observes the native proposed AllWorksets value and actual UI-loaded worksets for the existing .27 Test_ALL result. [Design](ui-workset-default.md), owner guide `ПРОВЕРКА UI наборов.txt`. Old .27/.28 native gates are complete and are not repeated. Native .29 remains pending one install/one command/one native file selection/one TXT; no full acceptance or direct persisted-value read is claimed.
+New bounded route: Inspect-UI-Default.cmd / --inspect-ui-default / menu28 observes the native proposed AllWorksets value and actual UI-loaded worksets for the existing .27 Test_ALL result. [Design](ui-workset-default.md), owner guide `ПРОВЕРКА UI наборов.txt`. Old .27/.28 native gates are complete and are not repeated. Native .29/ea817326 returned incomplete; no repeat/install/export is prescribed and a bounded observer correction must precede another field handoff; no full acceptance or direct persisted-value read is claimed.
 
 Published prerelease: [v0.1.0-diagnostic.29](https://github.com/levtmn/revit-batch-script/releases/tag/v0.1.0-diagnostic.29).
 
@@ -18,4 +18,6 @@ Published source tag, both asset sizes/SHA-256 digests and release notes match t
 
 Ignored evidence: `artifacts/diagnostic29-build.log`, `diagnostic29-clean.log`, `diagnostic29-focused.log`, `diagnostic29-api-build.log`; `artifacts/api29-metadata/` for exact public member/enum availability; `artifacts/validate-diagnostic29.py`, `diagnostic29-cli-smoke.py` and its validation/app; `artifacts/diagnostic29-handoff/` for ZIP/sidecar, inventory/build info, source/package/publication validation, notes and published metadata. Superseded pre-publication validation remains separately ignored and is not a downloadable asset.
 
-Native .29 is pending one new installation, one wrapper, one native file selection with workset controls unchanged and one TXT. Unsupported/ambiguous/partial controls cannot certify success. This is AllWorksets UI observation, not a direct persisted-parameter getter or proof of absent unobserved human input. AllEditable/default contrast, full geometry/content and remaining acceptance gates stay open. Requirements remain v1.4.
+Native .29 has returned incomplete by [ea817326](field-test-2026-11-01-ui-default32.md): the correct native local opens with All, but custom controls are not recognized and IsModified=true rejects the snapshot before after-hash collection. Do not repeat the unchanged recipe. Unsupported/ambiguous/partial controls cannot certify success. This is AllWorksets UI observation, not a direct persisted-parameter getter or proof of absent unobserved human input. AllEditable/default contrast, full geometry/content and remaining acceptance gates stay open. Requirements remain v1.4.
+
+Field review is documentation-only: release assets/source tag remain unchanged. Release-note BuildId prefix 080243bcd051 was a text error; it is corrected to 570b3b087cdb, matching the original package and returned installed BuildId. No superseded binary was delivered.
