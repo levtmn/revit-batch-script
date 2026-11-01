@@ -1,5 +1,7 @@
 # Diagnostic .33 release
 
+**Current field status:** [8b5092fb](field-test-2026-11-01-replacement37.md) is incomplete after manual replacement and native local opening. The no-open guard rejects; original .27 hashes/source validation agree. New UIA selection-container errors remain unexplained; no visible proposal is proved. Close the test instance without saving; no repeat/install/export/new owner run is requested. The historical handoff below is inactive. No binary/asset/tag/rule change is delivered by this review.
+
 [Prerelease](https://github.com/levtmn/revit-batch-script/releases/tag/v0.1.0-diagnostic.33). [Design](selection-observation-repair.md); owner guide `ПРОВЕРКА предложения наборов.txt`.
 
 - Source: `a4c4c09bc352bb400432890b562d70dc5611dad7`

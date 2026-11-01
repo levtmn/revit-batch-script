@@ -1,5 +1,7 @@
 # Diagnostic .33: selected-file identity and independent partial facts
 
+**Current field status:** [8b5092fb](field-test-2026-11-01-replacement37.md) is incomplete after manual replacement and native local opening. The no-open guard rejects; original .27 hashes/source validation agree. New UIA selection-container errors remain unexplained; no visible proposal is proved. Close the test instance without saving; no repeat/install/export/new owner run is requested. The historical handoff below is inactive. No binary/asset/tag/rule change is delivered by this review.
+
 This is a bounded repair after .32/1d399cc7, reusing **Inspect-Workset-Choice.cmd / --inspect-workset-choice / menu30**. The passed .31 route is not repeated. It adds no automatic response, UI input, source rewrite, local-copy cleanup, document opening API, save/sync or close. Requirements remain v1.4. A hidden/unselected2389 remains insufficient, and DefaultValueVerified stays false. Native new selection delivery remains pending one .33 handoff; the .32 evidence is not upgraded retroactively.
 
 ## Exact selection when Windows hides the extension
