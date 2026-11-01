@@ -96,7 +96,7 @@ internal static class SavedFailuresTests
                 WriteEvents(file, es); Check(!SavedFailures.Review(m.RunDirectory).Passed, kind);
             });
     }
-    private static SavedFailureTarget Source(string dir)
+    internal static SavedFailureTarget Source(string dir)
     {
         var p = BatchFailuresTests.Setup(Path.Combine(dir, "source"), single: true); BatchFailuresTests.Seed(p);
         foreach (var model in BatchLocal.Models(p, 1, "Ewg"))

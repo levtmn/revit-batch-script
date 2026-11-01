@@ -43,6 +43,7 @@ public sealed class DiagnosticApplication : IExternalApplication
     private DialogRuleDispatcher? dialogDispatcher;
     private MessageInspectionProbe? messageInspection;
     private SavedFailureVerification? savedVerification;
+    private UiDefaultProbe? uiDefaultProbe;
     private string stage = "bootstrap";
     private string? outputPath;
 
@@ -115,7 +116,7 @@ public sealed class DiagnosticApplication : IExternalApplication
     {
         lock (schedulerGate)
         {
-            if (finished || !initialized || executing || backgroundPause != null) return;
+            if (finished || !initialized || executing || backgroundPause != null || uiDefaultProbe != null && !uiDefaultProbe.Ready) return;
             e.SetRaiseWithoutDelay();
             if (!scheduled) Schedule();
         }
@@ -180,6 +181,7 @@ public sealed class DiagnosticApplication : IExternalApplication
             executing = true;
             scheduled = false;
         }
+        var observersAttached = false;
         try
         {
             var app = ui.Application;
@@ -197,7 +199,22 @@ public sealed class DiagnosticApplication : IExternalApplication
                 });
                 readyRecorded = true;
             }
+            if (manifest.Operation == UiDefault.Operation)
+            {
+                if (uiDefaultProbe == null)
+                {
+                    uiDefaultProbe = new UiDefaultProbe(ui, manifest, log, Schedule);
+                    uiDefaultProbe.Start();
+                    return;
+                }
+                if (!uiDefaultProbe.Ready) return;
+                uiDefaultProbe.Complete();
+                outputPath = null;
+                Finish("uiDefaultObserved", null);
+                return;
+            }
             if (backgroundPause != null) { stage = "backgroundHeartbeat"; BackgroundHeartbeat(ui); return; }
+            observersAttached = true;
             ui.DialogBoxShowing += Dialog;
             app.FailuresProcessing += Failures;
             active = true;
@@ -330,8 +347,11 @@ public sealed class DiagnosticApplication : IExternalApplication
         {
             lock (schedulerGate) executing = false;
             active = false;
-            ui.DialogBoxShowing -= Dialog;
-            ui.Application.FailuresProcessing -= Failures;
+            if (observersAttached)
+            {
+                ui.DialogBoxShowing -= Dialog;
+                ui.Application.FailuresProcessing -= Failures;
+            }
             if (finished) Unsubscribe();
         }
     }
@@ -563,6 +583,7 @@ public sealed class DiagnosticApplication : IExternalApplication
             catch (Exception ex) { log?.Write("rejectionWriteFailed", "bootstrap", new { exception = ex.ToString() }); }
             return; // An unclaimed process cannot overwrite the owning process's result.
         }
+        uiDefaultProbe?.Dispose();
         if (manifest == null) return;
         try { Contract.WriteJson(Path.Combine(manifest.LogsDirectory, manifest.SessionName + ".result.json"), new SessionResult(manifest.RunId, manifest.SessionIndex, outcome, outputPath, error, DateTimeOffset.UtcNow)); }
         catch (Exception ex) { log?.Write("resultWriteFailed", "finished", new { exception = ex.ToString(), outcome, outputPath }); }
@@ -578,6 +599,7 @@ public sealed class DiagnosticApplication : IExternalApplication
     {
         if (!finished && manifest != null) log?.Write("shutdownBeforeResult", stage);
         lock (schedulerGate) { finished = true; backgroundTimer?.Dispose(); backgroundTimer = null; }
+        uiDefaultProbe?.Dispose();
         Unsubscribe();
         lock (schedulerGate) external?.Dispose();
         return Result.Succeeded;

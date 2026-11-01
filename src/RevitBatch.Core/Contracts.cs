@@ -76,7 +76,7 @@ public sealed record SessionManifest
         if (!Guid.TryParseExact(RunId, "N", out _) || (ParallelProbePlan.IsParallelOperation(Operation) ? SessionIndex < 1 || !BatchLocal.IsOperation(Operation) && SessionIndex > (Operation is ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation ? 3 : 2) : SessionIndex != 1)) throw new InvalidDataException("Неверный идентификатор задания или сеанса.");
         if (Token.Length != 64 || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(Token), Encoding.UTF8.GetBytes(token))) throw new InvalidDataException("Неверный токен задания.");
         if (Mode is not ("local" or "detach")) throw new InvalidDataException("Неизвестный режим.");
-        if (Operation is not ("probe" or "verify-detach" or RevitBatch.Core.SavedFailures.Operation or "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or "probe-parallel" or "probe-parallel-queue" or MessageInspection.Operation or DimensionResolution.Operation or CoordinationResolution.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation or BatchLocal.RulesOperation or BatchFailures.Operation)) throw new InvalidDataException("Неизвестная операция задания.");
+        if (Operation is not ("probe" or "verify-detach" or RevitBatch.Core.SavedFailures.Operation or UiDefault.Operation or "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or "probe-parallel" or "probe-parallel-queue" or MessageInspection.Operation or DimensionResolution.Operation or CoordinationResolution.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation or BatchLocal.RulesOperation or BatchFailures.Operation)) throw new InvalidDataException("Неизвестная операция задания.");
         MessageInspection.Validate(this);
         if ((DimensionRules != null) != (Operation is DimensionResolution.Operation or CoordinationResolution.Operation or BatchFailures.Operation)) throw new InvalidDataException("Правило размеров передано другой операции.");
         if (DimensionRules != null) DimensionResolution.Parse(DimensionRules);
@@ -113,7 +113,7 @@ public sealed record SessionManifest
             if (VerificationTarget.SamePath(RunDirectory, Verification.RunDirectory)) throw new InvalidDataException("Проверка требует отдельной папки журналов.");
         }
         else if (Verification != null) throw new InvalidDataException("Проверочные данные переданы обычному Probe.");
-        if (Operation == RevitBatch.Core.SavedFailures.Operation)
+        if (UiDefault.IsSavedOperation(Operation))
         {
             if (SavedFailures == null || Mode != "detach" || Audit || !OpenAllWorksets || SourcePath != SavedFailures.Models.FirstOrDefault()?.SourcePath ||
                 VerificationTarget.SamePath(RunDirectory, SavedFailures.RunDirectory)) throw new InvalidDataException("Неполные данные повторного открытия результатов.");
