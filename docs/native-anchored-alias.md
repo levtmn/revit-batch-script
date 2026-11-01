@@ -1,5 +1,7 @@
 # Diagnostic .35: native-anchored UIA alias and control presentation
 
+Native field update: [87eb5643](field-test-2026-11-01-anchor39.md) verifies the anchored alias, both row-read phases, candidate scan and control metadata. Two selected-file samples are999ms apart. This run has a full .rvt name, so hidden-extension recovery is unexercised; the visible proposal remains incomplete. No repeat/install/export is requested. The one-run recipe below is historical.
+
 Native .34/5afe23f2 identifies an own DataGrid container with HWND0 and SameElement=true against the real SysListView32. This increment adds an explicit **anchoredAlias** selected-file adapter through the same Inspect-Workset-Choice.cmd/--inspect-workset-choice/menu30. It does not remove the existing native-handle branch or accept zero HWND alone. The new adapter identifies a selected file only; two visible selected/current native All observations remain required for the proposal gate. Requirements stay v1.4/full acceptance open. No new automatic answer/input/document-open API/save/sync/close/cleanup is introduced.
 
 ## Positive native binding
@@ -27,4 +29,4 @@ Existing .34 trees already show the owned Open/Cancel buttons and hidden2389, bu
 
 Focused adversarial tests cover native frames, runtime/reference comparisons, root/list changes, foreign/protected/missing IDs, phase/window/method isolation, current sample binding, structured redaction and additional control-state bounds. Existing hash/cancel/default/IsModified/rule tests remain. Exact API/package/managed tests do not exercise the Windows provider.
 
-One new .35 install/same wrapper/directory-only navigation/single click/10seconds/mouse Cancel/one TXT. No Open button or workset popup action is requested. Unsupported/partial evidence is returned without retry. Passed .31/.34 cancel/metadata recipes are not repeated unchanged; this is a distinct native anchor/selected-row/presentation handoff. Native anchor/afterRowRead/disk-scan/hidden-extension delivery, actual visible proposal/default loading, AllEditable/IsModified cause/full geometry and complete acceptance remain open.
+One new .35 install/same wrapper/directory-only navigation/single click/10seconds/mouse Cancel/one TXT. No Open button or workset popup action is requested. Unsupported/partial evidence is returned without retry. Passed .31/.34 cancel/metadata recipes are not repeated unchanged; this is a distinct native anchor/selected-row/presentation handoff. Native anchor/afterRowRead/disk-scan delivery is now verified by87eb5643. Hidden-extension recovery, actual visible proposal/default loading, AllEditable/IsModified cause/full geometry and complete acceptance remain open.

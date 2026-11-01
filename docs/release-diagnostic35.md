@@ -1,5 +1,7 @@
 # Diagnostic .35 release
 
+Native field update: [87eb5643](field-test-2026-11-01-anchor39.md) verifies the new anchored selected-file identity, beforeRowName/afterRowRead phases, candidate scan and presentation metadata. The overall visible proposal remains incomplete, and hidden-extension recovery is unexercised. No repeat/install/export/new package is needed. Publication details below describe the unchanged release.
+
 [Prerelease](https://github.com/levtmn/revit-batch-script/releases/tag/v0.1.0-diagnostic.35). [Design](native-anchored-alias.md); owner guide `ПРОВЕРКА предложения наборов.txt`.
 
 - Source: `1dfa6557957587da7b66c2403a6b2a15139ac0c3`
@@ -16,6 +18,6 @@ The same choice route adds an explicit anchoredAlias method for the observed own
 
 SelectedFileSamples/StableSelectedFileObserved/AnchoredAliasSamples separately describe selected-file proof delivery. Native Button style/BM_GETSTATE and UIA Button/ComboBox ExpandCollapseState record presentation metadata without click/expand/select/value mutation. They cannot replace two visible selected/current native All observations or certify a stored default. DefaultValueVerified remains false. No new automatic answer/open API/save/sync/close/cleanup is introduced.
 
-Native anchor/provider/afterRowRead/disk/hidden-extension/control-presentation delivery remains pending one .35 install/same wrapper/directory navigation/single click/10seconds/mouse Cancel/one TXT. No additional menu/popup or Open action is requested. Return partial evidence without retry if unsupported. Passed old recipes are not repeated unchanged. Actual visible proposal/default loading/direct persisted value, AllEditable/post-open IsModified cause/full geometry and full v1.4 acceptance remain open.
+The original one-run handoff is now complete by87eb5643 for native anchor/provider/afterRowRead/disk/control-presentation delivery. Hidden-extension recovery was not exercised. No additional menu/popup or Open action is requested. Return partial evidence without retry if unsupported. Passed old recipes are not repeated unchanged. Actual visible proposal/default loading/direct persisted value, AllEditable/post-open IsModified cause/full geometry and full v1.4 acceptance remain open.
 
 Ignored evidence: artifacts/diagnostic35-build.log, diagnostic35-clean.log, diagnostic35-focused.log, validate-diagnostic35.py, diagnostic35-cli-smoke.py and its validation; artifacts/diagnostic35-handoff/ contains final ZIP/sidecar/build/source/package/publication checks. Native field results are not synthesized.
