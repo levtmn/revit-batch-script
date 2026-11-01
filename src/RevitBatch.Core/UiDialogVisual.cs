@@ -61,7 +61,7 @@ public static class UiDialogVisualProof
     public static bool Bound(UiDialogVisual image, UiDefaultSample sample, string expected, int pid)
     {
         Validate(image, pid, sample.WindowHandle);
-        if (image.Status != "complete" || !sample.Complete || sample.ClassName != "#32770" || !Path.IsPathFullyQualified(sample.FilePath) || !VerificationTarget.SamePath(sample.FilePath, expected) ||
+        if (image.Status != "complete" || !sample.Complete || sample.ClassName != "#32770" || !VerificationTarget.SamePath(sample.FilePath, expected) ||
             sample.Accessibility?.Status != "complete" || sample.Accessibility.Nodes.Any(n => n.ContentExcluded) ||
             UiFileSelectionProof.FromSample(sample, expected, pid) != expected || image.Before!.Anchor.List.Handle != sample.Accessibility.FileSelection!.ListHandle ||
             UiFileSelectionProof.Resolve(sample.Accessibility.FileSelection, image.ContextBefore!, expected, pid) != expected ||
