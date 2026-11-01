@@ -1,5 +1,7 @@
 # Diagnostic .36 release
 
+Native field update: [abfbd8f7](field-test-2026-11-01-visual40.md) verifies two readable bound PNGs, six selected-file proofs and cancel/hash completion. The overall proposal remains incomplete: the arrow beside Open is visible, but its menu/workset value is not observed. No repeat/install/export/new package is needed. Publication details below describe the unchanged release.
+
 [Prerelease](https://github.com/levtmn/revit-batch-script/releases/tag/v0.1.0-diagnostic.36). [Design and limitations](owned-dialog-visual.md); owner guide `ПРОВЕРКА предложения наборов.txt`.
 
 - Executable/source/tag: `3ac5aa6c911c1a86bb7d8dd74261f97104a0ecd4`
@@ -18,6 +20,6 @@ The same choice route can render the exact owned selected-file Open window into 
 
 PrintWindow is synchronous and sends rendering messages to the owner; it runs only on the existing single MTA task. The1500ms budget is cooperative and cannot interrupt a stuck native renderer. There is no callback join, replacement worker, desktop/screen-copy fallback, new input/expand/selection/default rule, document API open/save/sync/close or cleanup. Blank/magenta/clipped/unsupported rendering remains possible and must be inspected in returned evidence. An image or hidden2389 catalog cannot replace visible selected/current native All. DefaultValueVerified remains false.
 
-Native image/geometry/render quality/current-sample delivery awaits **one new .36 install/same wrapper/single click/10seconds/mouse Cancel/one TXT**. No menu/popup/Open action is requested. Preserve partial TXT and analyze before retry. This is a new visual-artifact handoff after passed .35 file-identity delivery, not an unchanged repeat. Visible workset proposal/default loading, hidden-extension recovery, AllEditable/post-open IsModified cause/full geometry and complete v1.4 acceptance remain open.
+The original one-run .36 handoff is now complete byabfbd8f7 for native image/geometry/readable rendering/current-sample delivery. No menu/popup/Open action is requested. Preserve partial TXT and analyze before retry. This is a new visual-artifact handoff after passed .35 file-identity delivery, not an unchanged repeat. Visible workset proposal/default loading, hidden-extension recovery, AllEditable/post-open IsModified cause/full geometry and complete v1.4 acceptance remain open.
 
 Ignored evidence: artifacts/diagnostic36-build.log, diagnostic36-clean.log, diagnostic36-focused.log, validate-diagnostic36.py, diagnostic36-cli-smoke.py and validation, diagnostic36-export-check/ synthetic fixture/check log/PNG; artifacts/diagnostic36-handoff/ contains final ZIP/sidecar/build/package/source/publication checks. No native field result is synthesized.
