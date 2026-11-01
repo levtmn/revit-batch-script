@@ -36,7 +36,7 @@ internal sealed class UiDefaultDialogReader : IDisposable
             if (!fileOk && custom)
             {
                 // The real .29 Revit filename field is 13006. Read its current text, never its history as a path.
-                file = Text(GetDlgItem(window, 13006), WmGetText, 1024, pid, out fileOk).Trim();
+                file = Text(FindControl(window, 13006, pid), WmGetText, 1024, pid, out fileOk).Trim();
                 if (file.Length > 1 && file[0] == '"' && file[^1] == '"') file = file[1..^1];
                 fileOk &= Path.IsPathFullyQualified(file) && file.EndsWith(".rvt", StringComparison.OrdinalIgnoreCase);
                 if (!fileOk) file = "";
@@ -76,11 +76,22 @@ internal sealed class UiDefaultDialogReader : IDisposable
         if (!Owned(window, pid) || Class(window) != "#32770" || !IsWindowVisible(window)) return false;
         foreach (var id in new[] { 13001, 13002, 13006 })
         {
-            var child = GetDlgItem(window, id);
+            var child = FindControl(window, id, pid);
             if (!Owned(child, pid) || Class(child) != "ComboBox") return false;
         }
-        var filter = Text(GetDlgItem(window, 13002), WmGetText, 128, pid, out var read);
+        var filter = Text(FindControl(window, 13002, pid), WmGetText, 128, pid, out var read);
         return read && filter.Trim() is "Файлы проектов (*.rvt, *.rte)" or "Project Files (*.rvt, *.rte)";
+    }
+    private static nint FindControl(nint window, int id, int pid)
+    {
+        nint found = 0; var count = 0; var visited = 0;
+        EnumChildWindows(window, (child, _) =>
+        {
+            if (++visited > 512) return false;
+            if (Owned(child, pid) && GetDlgCtrlID(child) == id) { found = child; if (++count > 1) return false; }
+            return true;
+        }, 0);
+        return count == 1 && visited <= 512 ? found : 0;
     }
     public void Dispose() => accessibility.Dispose();
     private static bool Owned(nint handle, int pid) => GetWindowThreadProcessId(handle, out var owner) != 0 && owner == pid;
