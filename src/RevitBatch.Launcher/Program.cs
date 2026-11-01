@@ -15,9 +15,9 @@ try
     if (command == "--menu")
     {
         Console.WriteLine($"Revit Batch — диагностический прототип {Contract.BuildId}");
-        Console.WriteLine("[1] - Проверка среды без открытия моделей\n[2] - Проверка одной тестовой модели\n[3] - Собрать TXT по папке задания\n[4] - Установить add-in\n[5] - Удалить add-in\n[6] - Сравнить сохранённую отсоединённую модель с источником\n[7] - Две тестовые модели по очереди в одном Revit\n[8] - Тест отказа Save первой модели и продолжения второй\n[9] - Тест отказа SaveAs отсоединённой модели и продолжения второй\n[10] - Проверить формат списка и группы без запуска Revit\n[11] - Проверить список и наличие моделей через REST без запуска Revit\n[12] - Предварительный расчёт имён, путей и сводки без запуска Revit\n[13] - Два новых Revit, по одной тестовой модели в каждом\n[14] - Два новых Revit, по две тестовые модели в каждом\n[15] - Три новых Revit, по две тестовые модели в каждом\n[16] - Три Revit: десять минут в фоне между моделями\n[17] - Подготовить задание по списку с REST и подтверждением без запуска Revit\n[18] - Запустить локальные копии по списку (Audit: Нет; наборы закрыты)\n[19] - Запустить по списку с выбором режима, Audit и рабочих наборов\n[20] - Запустить список с правилами автоответов\n[21] - Опыт удаления правила и работы второго сеанса\n[22] - Автоответы о недоступных связях в двух сеансах\n[23] - Исследовать сообщения модели без сохранения\n[24] - Проверить автоисправление размеров без сохранения\n[25] - Проверить автообработку размеров и координаций без сохранения\n[26] - Запустить список с правилами связей, размеров и координаций\n[27] - Проверить сохранённые результаты .27 повторным открытием\n[28] - Наблюдать рабочие наборы в стандартном окне открытия\n[29] - Осмотреть выбор файла и отменить без открытия\n[30] - Осмотреть предложенный режим наборов и отменить\n[0] - Выход");
-        command = ReadChoice("Выберите действие:", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30") switch
-        { "1" => "--diagnose", "2" => "--probe", "3" => "--export-report", "4" => "--install-addin", "5" => "--uninstall-addin", "6" => "--verify-detach", "7" => "--probe-sequence", "8" => "--probe-save-failure", "9" => "--probe-saveas-failure", "10" => "--validate-list", "11" => "--check-list-server", "12" => "--preview-plan", "13" => "--probe-parallel", "14" => "--probe-parallel-queue", "15" => "--probe-three-queues", "16" => "--probe-background", "17" => "--prepare-run", "18" => "--batch-local", "19" => "--batch", "20" => "--batch-rules", "21" => "--probe-rule-removal", "22" => "--probe-parallel-rules", "23" => "--inspect-messages", "24" => "--probe-dimension", "25" => "--probe-coordination", "26" => "--batch-failures", "27" => "--verify-saved-failures", "30" => "--inspect-workset-choice", "29" => "--inspect-ui-selection", "28" => "--inspect-ui-default", _ => "--exit" };
+        Console.WriteLine("[1] - Проверка среды без открытия моделей\n[2] - Проверка одной тестовой модели\n[3] - Собрать TXT по папке задания\n[4] - Установить add-in\n[5] - Удалить add-in\n[6] - Сравнить сохранённую отсоединённую модель с источником\n[7] - Две тестовые модели по очереди в одном Revit\n[8] - Тест отказа Save первой модели и продолжения второй\n[9] - Тест отказа SaveAs отсоединённой модели и продолжения второй\n[10] - Проверить формат списка и группы без запуска Revit\n[11] - Проверить список и наличие моделей через REST без запуска Revit\n[12] - Предварительный расчёт имён, путей и сводки без запуска Revit\n[13] - Два новых Revit, по одной тестовой модели в каждом\n[14] - Два новых Revit, по две тестовые модели в каждом\n[15] - Три новых Revit, по две тестовые модели в каждом\n[16] - Три Revit: десять минут в фоне между моделями\n[17] - Подготовить задание по списку с REST и подтверждением без запуска Revit\n[18] - Запустить локальные копии по списку (Audit: Нет; наборы закрыты)\n[19] - Запустить по списку с выбором режима, Audit и рабочих наборов\n[20] - Запустить список с правилами автоответов\n[21] - Опыт удаления правила и работы второго сеанса\n[22] - Автоответы о недоступных связях в двух сеансах\n[23] - Исследовать сообщения модели без сохранения\n[24] - Проверить автоисправление размеров без сохранения\n[25] - Проверить автообработку размеров и координаций без сохранения\n[26] - Запустить список с правилами связей, размеров и координаций\n[27] - Проверить сохранённые результаты .27 повторным открытием\n[28] - Наблюдать рабочие наборы в стандартном окне открытия\n[29] - Осмотреть выбор файла и отменить без открытия\n[30] - Осмотреть предложенный режим наборов и отменить\n[31] - Осмотреть меню маленькой стрелки без открытия\n[0] - Выход");
+        command = ReadChoice("Выберите действие:", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31") switch
+        { "31" => "--inspect-open-menu", "1" => "--diagnose", "2" => "--probe", "3" => "--export-report", "4" => "--install-addin", "5" => "--uninstall-addin", "6" => "--verify-detach", "7" => "--probe-sequence", "8" => "--probe-save-failure", "9" => "--probe-saveas-failure", "10" => "--validate-list", "11" => "--check-list-server", "12" => "--preview-plan", "13" => "--probe-parallel", "14" => "--probe-parallel-queue", "15" => "--probe-three-queues", "16" => "--probe-background", "17" => "--prepare-run", "18" => "--batch-local", "19" => "--batch", "20" => "--batch-rules", "21" => "--probe-rule-removal", "22" => "--probe-parallel-rules", "23" => "--inspect-messages", "24" => "--probe-dimension", "25" => "--probe-coordination", "26" => "--batch-failures", "27" => "--verify-saved-failures", "30" => "--inspect-workset-choice", "29" => "--inspect-ui-selection", "28" => "--inspect-ui-default", _ => "--exit" };
     }
     if (command == "--exit") return 0;
     if (command is "--probe-parallel" or "--probe-parallel-queue" or "--probe-three-queues" or "--probe-background") return await ParallelProbeCommand.Run(Console.In, Console.Out, startedLocal, command != "--probe-parallel", command is "--probe-three-queues" or "--probe-background", command == "--probe-background");
@@ -34,7 +34,7 @@ try
         Console.WriteLine("Отчёт: " + ReportExporter.Export(Unquote(path)));
         return 0;
     }
-    if (command is not ("--diagnose" or "--probe" or "--verify-detach" or "--probe-sequence" or "--probe-save-failure" or "--probe-saveas-failure" or "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice")) throw new ArgumentException("Неизвестный режим. Используйте --inspect-workset-choice, --inspect-ui-selection, --inspect-ui-default, --verify-saved-failures, --probe-coordination, --probe-dimension, --inspect-messages, --probe-parallel-rules, --probe-rule-removal, --batch-rules, --batch, --batch-local, --prepare-run, --probe-background, --probe-three-queues, --probe-parallel-queue, --probe-parallel, --preview-plan, --check-list-server, --validate-list, --diagnose, --probe, --probe-sequence, --probe-save-failure, --probe-saveas-failure, --verify-detach, --export-report, --install-addin или --uninstall-addin.");
+    if (command is not ("--diagnose" or "--probe" or "--verify-detach" or "--probe-sequence" or "--probe-save-failure" or "--probe-saveas-failure" or "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu")) throw new ArgumentException("Неизвестный режим. Используйте --inspect-open-menu, --inspect-workset-choice, --inspect-ui-selection, --inspect-ui-default, --verify-saved-failures, --probe-coordination, --probe-dimension, --inspect-messages, --probe-parallel-rules, --probe-rule-removal, --batch-rules, --batch, --batch-local, --prepare-run, --probe-background, --probe-three-queues, --probe-parallel-queue, --probe-parallel, --preview-plan, --check-list-server, --validate-list, --diagnose, --probe, --probe-sequence, --probe-save-failure, --probe-saveas-failure, --verify-detach, --export-report, --install-addin или --uninstall-addin.");
     var runId = Guid.NewGuid().ToString("N");
     runDirectory = Path.Combine(Contract.LocalLogs, runId);
     var logs = Path.Combine(runDirectory, "_logs");
@@ -48,7 +48,7 @@ try
     var buildInfo = Path.Combine(AppContext.BaseDirectory, "build-info.json");
     if (File.Exists(buildInfo)) File.Copy(buildInfo, Path.Combine(logs, "build-info.json"));
     Console.WriteLine("Папка диагностического задания: " + runDirectory);
-    if (command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice")
+    if (command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu")
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Исследование сообщений выполняется на Windows с Revit 2025.1.");
         if (!EnvironmentProbe.IsTarget(EnvironmentProbe.FindRevit(settings))) throw new InvalidOperationException("Требуется Revit 2025.1 (сборка 25.1.0.44).");
@@ -69,7 +69,7 @@ try
     RsnPath source;
     string mode;
     bool audit, all;
-    if (command is "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice")
+    if (command is "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu")
     {
         savedFailures = ReadSavedFailureTarget(args.Length > 1 ? args[1] : null);
         source = RsnPath.Parse(savedFailures.Models[0].SourcePath); mode = "detach"; audit = false; all = true;
@@ -139,7 +139,11 @@ try
     if (checks.Any(c => c.Value == "missing")) throw new InvalidOperationException("Модель отсутствует в успешно прочитанном списке Models сервера. Revit не запущен.\n" + string.Join('\n', checks.Where(c => c.Value == "missing").Select(c => c.Key)));
     if (checks.Any(c => c.Value == "unverified") && ReadChoice("Наличие модели не подтверждено REST.\n[1] - Продолжить без проверки\n[2] - Отмена", "1", "2") == "2")
     { log.Write("cancelled", "confirmation"); Console.WriteLine("Отчёт: " + ReportExporter.Export(runDirectory)); return 0; }
-    if (command == "--inspect-workset-choice")
+    if (command == "--inspect-open-menu")
+    {
+        Console.WriteLine($"Осмотр МЕНЮ без открытия модели.\n1. В окне «Открыть» перейдите в папку {savedFailures!.RunDirectory}.\n2. ОДИН РАЗ щёлкните {Path.GetFileName(savedFailures.Models[0].OutputPath)}, подождите 3 секунды.\n3. ОДИН РАЗ нажмите только маленькую стрелку ВНИЗ справа от «Открыть».\n4. Оставьте меню раскрытым 10 секунд; пункты не выбирайте.\n5. Нажмите Esc ОДИН РАЗ, чтобы закрыть меню; затем МЫШЬЮ «Отмена» в окне «Открыть».\nЕсли Esc закрыл всё окно, повторно ничего не нажимайте — дождитесь отчёта.\nПри неизвестном окне/замене: Export-Diagnostics.cmd, затем «Отмена». Замену/штемпель не выбирать. Инструкция: ПРОВЕРКА меню открытия.txt.");
+    }
+    else if (command == "--inspect-workset-choice")
     {
         Console.WriteLine("Новый TXT включает до двух PNG только окна «Открыть» с выбранным файлом. Захват рабочего стола не выполняется. При отказе захвата верните частичный TXT без повтора.");
         Console.WriteLine($"Осмотр окна без открытия модели.\n1. В окне «Открыть» перейдите в папку {savedFailures!.RunDirectory}.\n2. ОДИН РАЗ щёлкните {Path.GetFileName(savedFailures.Models[0].OutputPath)}.\n3. Подождите 10 секунд.\n4. МЫШЬЮ нажмите «Отмена» в окне «Открыть».\nПри окне существующей копии: Export-Diagnostics.cmd, затем «Отмена». ЗАМЕНУ/ШТЕМПЕЛЬ НЕ ВЫБИРАТЬ. Подробности — ПРОВЕРКА предложения наборов.txt.");
@@ -170,7 +174,7 @@ try
         Console.WriteLine($"Модель: {source.Normalized}\nРежим: {mode}; Audit: {audit}; все рабочие наборы: {all}\nПапка результатов: {output}\\Revit_Batch_<время>\nСинхронизация с исходной моделью не выполняется.");
     if (ReadChoice("Начать обработку?\n[1] - Да\n[2] - Нет", "1", "2") == "2")
     { log.Write("cancelled", "confirmation"); Console.WriteLine("Отчёт: " + ReportExporter.Export(runDirectory)); return 0; }
-    if (command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice")
+    if (command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu")
     {
         Installer.RequireCurrentBuild();
         if (!EnvironmentProbe.IsTarget(EnvironmentProbe.FindRevit(settings))) throw new InvalidOperationException("Сборка Revit изменилась после подтверждения; исследование отменено.");
@@ -183,7 +187,7 @@ try
     logs = targetLogs;
     log = new EventWriter(logs, runId, "session-launcher");
     log.Write("confirmed", "launch", new { originalDirectory, runDirectory });
-    var manifest = new SessionManifest { RunId = runId, RunDirectory = runDirectory, SourcePath = source.Normalized, Mode = mode, Audit = audit, OpenAllWorksets = all, DimensionRules=dimensionRules, CoordinationRules=coordinationRules, Operation = command=="--inspect-workset-choice" ? UiChoice.Operation : command=="--inspect-ui-selection" ? UiSelection.Operation : command=="--inspect-ui-default" ? UiDefault.Operation : command=="--verify-saved-failures" ? SavedFailures.Operation : command=="--probe-coordination" ? CoordinationResolution.Operation : command=="--probe-dimension" ? DimensionResolution.Operation : command == "--inspect-messages" ? MessageInspection.Operation : command == "--probe-saveas-failure" ? "probe-saveas-failure" : command == "--probe-save-failure" ? "probe-save-failure" : command == "--probe-sequence" ? "probe-sequence" : verification == null ? "probe" : "verify-detach", Verification = verification, SavedFailures = savedFailures, SequenceSources = sequenceSources, SaveFailureModelIndex = command is "--probe-save-failure" or "--probe-saveas-failure" ? 1 : null };
+    var manifest = new SessionManifest { RunId = runId, RunDirectory = runDirectory, SourcePath = source.Normalized, Mode = mode, Audit = audit, OpenAllWorksets = all, DimensionRules=dimensionRules, CoordinationRules=coordinationRules, Operation = command=="--inspect-open-menu" ? UiOpenMenu.Operation : command=="--inspect-workset-choice" ? UiChoice.Operation : command=="--inspect-ui-selection" ? UiSelection.Operation : command=="--inspect-ui-default" ? UiDefault.Operation : command=="--verify-saved-failures" ? SavedFailures.Operation : command=="--probe-coordination" ? CoordinationResolution.Operation : command=="--probe-dimension" ? DimensionResolution.Operation : command == "--inspect-messages" ? MessageInspection.Operation : command == "--probe-saveas-failure" ? "probe-saveas-failure" : command == "--probe-save-failure" ? "probe-save-failure" : command == "--probe-sequence" ? "probe-sequence" : verification == null ? "probe" : "verify-detach", Verification = verification, SavedFailures = savedFailures, SequenceSources = sequenceSources, SaveFailureModelIndex = command is "--probe-save-failure" or "--probe-saveas-failure" ? 1 : null };
     var manifestPath = Path.Combine(logs, "session-1.manifest.json");
     Contract.WriteJson(manifestPath, manifest);
     Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId, buildId = Contract.BuildId, sessionIndex = 1, source = source.Normalized, mode, audit, openAllWorksets = all, operation = manifest.Operation, sequenceSources, manifest.SaveFailureModelIndex, verification, savedFailures, runDirectory, initialDiagnosticDirectory = originalDirectory, manifest.DimensionRules, manifest.CoordinationRules });
@@ -199,7 +203,8 @@ try
     Contract.WriteJson(Path.Combine(logs, "session-1.pid.json"), identity);
     log.Write("processStarted", "Process.Start", identity);
     Console.WriteLine($"[Сеанс 1] Revit запущен, PID {revit.Id}\nПапка задания: {runDirectory}\nЗакрытие Launcher оставляет этот Revit работающим. Для отчёта позже используйте Export-Diagnostics.cmd.");
-    if (command == "--inspect-workset-choice") Console.WriteLine("ОСМОТР: папка → один щелчок Test_ALL → 10 секунд → МЫШЬЮ «Отмена». При окне замены: Export-Diagnostics.cmd, затем «Отмена». ЗАМЕНУ НЕ ВЫБИРАТЬ.");
+    if (command == "--inspect-open-menu") Console.WriteLine("МЕНЮ: один щелчок Test_ALL → 3с → только маленькая стрелка ВНИЗ → 10с без выбора пунктов → один Esc → мышью «Отмена». При неожиданном окне — частичный TXT без повтора.");
+    else if (command == "--inspect-workset-choice") Console.WriteLine("ОСМОТР: папка → один щелчок Test_ALL → 10 секунд → МЫШЬЮ «Отмена». При окне замены: Export-Diagnostics.cmd, затем «Отмена». ЗАМЕНУ НЕ ВЫБИРАТЬ.");
     else if (command == "--inspect-ui-selection") Console.WriteLine($"ДЕЙСТВИЕ: поле «Имя файла» → {savedFailures!.Models[0].OutputPath} → пять секунд → Tab → пять секунд → «Отмена».");
     else if (command == "--inspect-ui-default") Console.WriteLine($"ДЕЙСТВИЕ В REVIT: выберите файл {Path.GetFileName(savedFailures!.Models[0].OutputPath)}.\nПапка для перехода в окне «Открыть»: {savedFailures.RunDirectory}\nПоле рабочих наборов не меняйте; после выбора файла подождите три секунды и нажмите «Открыть».");
     var resultPath = Path.Combine(logs, "session-1.result.json");
@@ -224,9 +229,9 @@ try
                     selectionHintShown = true;
                 }
             }
-            if (command is not ("--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice") && e.Type is ("probeCompleted" or "probeFailed" or "verificationCompleted" or "verificationFailed" or "sequenceCompleted" or "sequenceFailed" or "failedToStart")) terminalType = e.Type;
+            if (command is not ("--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu") && e.Type is ("probeCompleted" or "probeFailed" or "verificationCompleted" or "verificationFailed" or "sequenceCompleted" or "sequenceFailed" or "failedToStart")) terminalType = e.Type;
             // Inspection completion is published before its result file: wait for the file, or an explicit write failure.
-            if ((command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice") && e.Type == "resultWriteFailed") terminalType = e.Type;
+            if ((command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu") && e.Type == "resultWriteFailed") terminalType = e.Type;
         }
         if (!warned && clock.Elapsed.TotalSeconds > settings.ReadinessWarningSeconds)
         { Console.WriteLine("Ожидание продолжается. Проверьте диалоги и запрос загрузки add-in в Revit. Процесс по таймеру не завершается."); warned = true; }
@@ -286,10 +291,10 @@ try
     }
     if (savedFailures != null)
     {
-        if (command is "--inspect-ui-selection" or "--inspect-workset-choice")
+        if (command is "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu")
         {
-            var selectionCheck = UiSelection.Review(runDirectory, command == "--inspect-workset-choice");
-            Console.WriteLine(selectionCheck.Passed ? selectionCheck.ProposedAllObserved ? "Предложенный вариант «Все» подтверждён снимками; верните TXT для нативного разбора." : "Осмотр выбранного пути без открытия завершён. Значение наборов по умолчанию не подтверждено; верните TXT." : "Осмотр неполный: " + string.Join("; ", selectionCheck.Issues));
+            var selectionCheck = UiSelection.Review(runDirectory, command == "--inspect-workset-choice", command == "--inspect-open-menu");
+            Console.WriteLine(command == "--inspect-open-menu" ? selectionCheck.Passed ? "Меню собственного окна осмотрено. Это не проверка сохранённого значения рабочих наборов; верните TXT." : "Осмотр меню неполный: " + string.Join("; ", selectionCheck.Issues) : selectionCheck.Passed ? selectionCheck.ProposedAllObserved ? "Предложенный вариант «Все» подтверждён снимками; верните TXT для нативного разбора." : "Осмотр выбранного пути без открытия завершён. Значение наборов по умолчанию не подтверждено; верните TXT." : "Осмотр неполный: " + string.Join("; ", selectionCheck.Issues));
             Console.WriteLine("Отчёт: " + ReportExporter.Export(runDirectory));
             return selectionCheck.Passed ? 0 : 1;
         }

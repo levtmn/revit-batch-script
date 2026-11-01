@@ -12,6 +12,7 @@ public sealed record UiDialogVisualFrame(UiNativeListAnchor Anchor, UiNativeCont
 public sealed record UiDialogVisual(string Status, string Method, UiDialogVisualFrame? Before, UiDialogVisualFrame? After,
     UiChoiceContext? ContextBefore, UiChoiceContext? ContextAfter, int Width, int Height, int ByteLength,
     string? Sha256, string? PngBase64, string? Error);
+public sealed record UiPngPayload(int Width, int Height, int ByteLength, string Sha256, string PngBase64);
 
 // Diagnostic pixels only. No image, geometry or button style can certify a workset choice.
 public static class UiDialogVisualProof
@@ -52,6 +53,12 @@ public static class UiDialogVisualProof
             image.Width != image.Before.Bounds.Right - image.Before.Bounds.Left || image.Height != image.Before.Bounds.Bottom - image.Before.Bounds.Top ||
             image.ByteLength is < 57 or > MaxBytes || image.PngBase64 == null || image.PngBase64.Length > (MaxBytes + 2) / 3 * 4)
             throw new InvalidDataException("Нет устойчивых границ/контекста/ограниченного PNG окна.");
+        ValidatePng(new(image.Width, image.Height, image.ByteLength, image.Sha256!, image.PngBase64));
+    }
+    public static void ValidatePng(UiPngPayload image)
+    {
+        if (image.Width is < 1 or > MaxWidth || image.Height is < 1 or > MaxHeight || image.ByteLength is < 57 or > MaxBytes ||
+            image.PngBase64 == null || image.PngBase64.Length > (MaxBytes + 2) / 3 * 4) throw new InvalidDataException("Превышены границы PNG окна.");
         byte[] bytes;
         try { bytes = Convert.FromBase64String(image.PngBase64); }
         catch (FormatException) { throw new InvalidDataException("Неверная кодировка PNG окна."); }

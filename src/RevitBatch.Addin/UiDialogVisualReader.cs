@@ -24,23 +24,12 @@ internal sealed partial class UiDefaultDialogReader
             if (UiFileSelectionProof.Resolve(selection, contextBefore, expected, pid) != expected)
                 throw new InvalidOperationException("Selected file is not bound before window rendering.");
             before = VisualFrame(window, (nint)selection.ListHandle, pid, watch, stop);
-            var width = before.Bounds.Right - before.Bounds.Left; var height = before.Bounds.Bottom - before.Bounds.Top;
-            using var bitmap = new Bitmap(width, height, PixelFormat.Format24bppRgb);
-            using (var graphics = Graphics.FromImage(bitmap))
-            {
-                graphics.Clear(Color.Magenta); // Untouched pixels diagnose unsupported rendering; never a UI mutation.
-                var dc = graphics.GetHdc();
-                try { Budget(); if (!PrintWindow(window, dc, 0)) throw new InvalidOperationException("PrintWindow did not render the owned dialog."); }
-                finally { graphics.ReleaseHdc(dc); }
-            }
+            var png = RenderPng(window, before.Bounds, watch, stop);
             Budget();
             after = VisualFrame(window, (nint)selection.ListHandle, pid, watch, stop);
             contextAfter = ReadChoiceContext(window, pid, watch, stop);
-            using var stream = new MemoryStream(); bitmap.Save(stream, ImageFormat.Png); Budget();
-            if (stream.Length > UiDialogVisualProof.MaxBytes) throw new InvalidOperationException("Dialog PNG exceeds the one MiB bound.");
-            var bytes = stream.ToArray();
-            var image = new UiDialogVisual("complete", "PrintWindow", before, after, contextBefore, contextAfter, width, height,
-                bytes.Length, Convert.ToHexString(SHA256.HashData(bytes)), Convert.ToBase64String(bytes), null);
+            var image = new UiDialogVisual("complete", "PrintWindow", before, after, contextBefore, contextAfter, png.Width, png.Height,
+                png.ByteLength, png.Sha256, png.PngBase64, null);
             UiDialogVisualProof.Validate(image, pid, window.ToInt64());
             Budget();
             return image;
@@ -52,6 +41,23 @@ internal sealed partial class UiDefaultDialogReader
             return new("error", "PrintWindow", before, after, contextBefore, contextAfter, 0, 0, 0, null, null, error.Length <= 512 ? error : error[..512]);
         }
         void Budget() { stop.ThrowIfCancellationRequested(); if (watch.ElapsedMilliseconds > 1500) throw new InvalidOperationException("Dialog image exceeded the shared worker budget."); }
+    }
+    private static UiPngPayload RenderPng(nint window, UiPixelRect bounds, Stopwatch watch, CancellationToken stop)
+    {
+        void Budget() { stop.ThrowIfCancellationRequested(); if (watch.ElapsedMilliseconds > 1500) throw new InvalidOperationException("Rendering exceeded the shared worker budget."); }
+        Budget(); var width = bounds.Right - bounds.Left; var height = bounds.Bottom - bounds.Top;
+        if (width is < 1 or > UiDialogVisualProof.MaxWidth || height is < 1 or > UiDialogVisualProof.MaxHeight) throw new InvalidOperationException("Window image bounds exceeded.");
+        using var bitmap = new Bitmap(width, height, PixelFormat.Format24bppRgb);
+        using (var graphics = Graphics.FromImage(bitmap))
+        {
+            graphics.Clear(Color.Magenta);
+            var dc = graphics.GetHdc();
+            try { Budget(); if (!PrintWindow(window, dc, 0)) throw new InvalidOperationException("PrintWindow did not render the owned window."); }
+            finally { graphics.ReleaseHdc(dc); }
+        }
+        Budget(); using var stream = new MemoryStream(); bitmap.Save(stream, ImageFormat.Png); Budget();
+        if (stream.Length > UiDialogVisualProof.MaxBytes) throw new InvalidOperationException("PNG exceeds the one MiB bound.");
+        var bytes = stream.ToArray(); return new(width, height, bytes.Length, Convert.ToHexString(SHA256.HashData(bytes)), Convert.ToBase64String(bytes));
     }
     private static UiDialogVisualFrame VisualFrame(nint window, nint list, int pid, Stopwatch watch, CancellationToken stop)
     {

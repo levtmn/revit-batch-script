@@ -15,7 +15,7 @@ internal sealed partial class UiDefaultDialogReader : IDisposable
 {
     private readonly UiDefaultAccessReader accessibility = new();
     private const uint CdmGetFilePath = 0x465, CbGetCount = 0x146, CbGetCurSel = 0x147, CbGetLbText = 0x148, CbGetLbTextLen = 0x149, WmGetText = 0x0D;
-    public UiDefaultSample[] Capture(string? expectedChoice = null)
+    public UiDefaultSample[] Capture(string? expectedChoice = null, bool inspectMenu = false)
     {
         var result = new List<UiDefaultSample>(); var watch = Stopwatch.StartNew(); var pid = Environment.ProcessId;
         EnumWindows((window, _) =>
@@ -86,7 +86,7 @@ internal sealed partial class UiDefaultDialogReader : IDisposable
                 file = UiChoice.ResolveFile(filenameText, folder, expectedChoice); fileOk = file.Length != 0;
                 source = "revitFilename13006.edit1001+folder13001";
             }
-            var access = custom ? accessibility.Capture(window, pid, expectedChoice) : null;
+            var access = custom ? accessibility.Capture(window, pid, expectedChoice, inspectMenu) : null;
             if (expectedChoice != null && custom && guardedEdit && filenameRead && !fileOk && combos.SingleOrDefault(c => c.ControlId == 13001) is { } selectedFolder)
             {
                 var selected = access?.FileSelection;

@@ -17,7 +17,8 @@ internal sealed class UiDefaultAccessReader : IDisposable
     private Task<UiAccessibleSnapshot>? pending;
     private long window;
     private int visualAttempts;
-    public UiAccessibleSnapshot Capture(nint handle, int pid, string? expectedChoice = null)
+    private int menuAttempts;
+    public UiAccessibleSnapshot Capture(nint handle, int pid, string? expectedChoice = null, bool inspectMenu = false)
     {
         if (stop.IsCancellationRequested) return new(handle.ToInt64(), pid, "truncated", [], "Observer disposed.");
         if (pending != null)
@@ -27,10 +28,10 @@ internal sealed class UiDefaultAccessReader : IDisposable
             if (window == handle.ToInt64()) return completed;
         }
         window = handle.ToInt64();
-        pending = Task.Run(() => Read(handle, pid, stop.Token, expectedChoice));
+        pending = Task.Run(() => Read(handle, pid, stop.Token, expectedChoice, inspectMenu));
         return new(window, pid, "pending", [], null, "dialogControls");
     }
-    private UiAccessibleSnapshot Read(nint handle, int pid, CancellationToken stop, string? expectedChoice)
+    private UiAccessibleSnapshot Read(nint handle, int pid, CancellationToken stop, string? expectedChoice, bool inspectMenu)
     {
         var nodes = new List<UiAccessibleNode>(); UiFileSelection? fileSelection = null; var watch = Stopwatch.StartNew();
         try
@@ -88,12 +89,18 @@ internal sealed class UiDefaultAccessReader : IDisposable
             if (!UiDefaultDialogReader.CustomFileDialog(handle, pid)) throw new InvalidOperationException("Native dialog identity changed during UIA reading.");
             if (watch.ElapsedMilliseconds > 1500 || stop.IsCancellationRequested) return new(handle.ToInt64(), pid, "truncated", nodes.ToArray(), "UIA completion exceeded budget.", "dialogControls", fileSelection);
             UiDialogVisual? visual = null;
-            if (expectedChoice != null && fileSelection is { Status: "complete" } && visualAttempts < 2 && !nodes.Any(n => n.ContentExcluded))
+            if (!inspectMenu && expectedChoice != null && fileSelection is { Status: "complete" } && visualAttempts < 2 && !nodes.Any(n => n.ContentExcluded))
             {
                 visualAttempts++;
                 visual = UiDefaultDialogReader.CaptureVisual(handle, pid, expectedChoice, fileSelection, watch, stop);
             }
-            return new(handle.ToInt64(), pid, "complete", nodes.ToArray(), null, "dialogControls", fileSelection, visual);
+            UiOpenMenuObservation? menu = null;
+            if (inspectMenu && expectedChoice != null && fileSelection is { Status: "complete" } && menuAttempts < 2 && !nodes.Any(n => n.ContentExcluded))
+            {
+                menu = UiDefaultDialogReader.CaptureOpenMenu(handle, pid, expectedChoice, fileSelection, watch, stop);
+                if (menu.Status != "absent") menuAttempts++;
+            }
+            return new(handle.ToInt64(), pid, "complete", nodes.ToArray(), null, "dialogControls", fileSelection, visual, menu);
         }
         catch (Exception ex) { return new(handle.ToInt64(), pid, "error", nodes.ToArray(), ex.GetType().Name + ": " + ex.Message, "dialogControls", fileSelection); }
     }

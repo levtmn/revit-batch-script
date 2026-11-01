@@ -4,21 +4,25 @@ namespace RevitBatch.Core;
 
 public sealed record UiSelectionReview(bool Passed, string[] Issues, int TargetSamples, bool DefaultValueVerified = false, bool ProposedAllObserved = false,
     int SamplesObserved = 0, bool StableTargetObserved = false, int ProposedAllSamples = 0, bool SourceHashUnchanged = false,
-    int SourceModelsValidated = 0, int? DocumentsAfter = null, bool CollectionCompleted = false, bool SourceHashCompared = false, bool AfterHashPhaseValid = false, int SelectedFileSamples = 0, bool StableSelectedFileObserved = false, int AnchoredAliasSamples = 0, int BoundDialogImages = 0);
+    int SourceModelsValidated = 0, int? DocumentsAfter = null, bool CollectionCompleted = false, bool SourceHashCompared = false, bool AfterHashPhaseValid = false, int SelectedFileSamples = 0, bool StableSelectedFileObserved = false, int AnchoredAliasSamples = 0, int BoundDialogImages = 0,
+    int BoundMenuSamples = 0, bool StableMenuObserved = false, int BoundMenuImages = 0);
 public static class UiSelection
 {
     public const string Operation = "inspect-ui-selection";
-    public static UiSelectionReview Review(string directory, bool choice = false)
+    public static UiSelectionReview Review(string directory, bool choice = false, bool menu = false)
     {
+        choice |= menu;
         var samples = 0; var observed = 0; var proposals = 0; var stable = false; var proposalStable = false; var hash = false; var models = 0; int? documents = null; var complete = false; var hashCompared = false; var hashPhase = false; var selectedFiles = 0; var selectedStable = false; var aliases = 0;
         var issues = new List<string>();
         var images = 0; var imageAttempts = 0;
+        var menuSamples = 0; var menuImages = 0; var menuAttempts = 0; var menuStable = false;
+        DiagnosticEvent? previousMenu = null; string? menuIdentity = null;
         void Check(Action check) { try { check(); } catch (Exception ex) { issues.Add(ex.Message); } }
         try
         {
             var logs = Path.Combine(directory, "_logs"); var m = Contract.ReadJson<SessionManifest>(Path.Combine(logs, "session-1.manifest.json"));
             m.Validate(m.Token, Contract.BuildId, Path.Combine(logs, "session-1.manifest.json"));
-            var operation = choice ? UiChoice.Operation : Operation;
+            var operation = menu ? UiOpenMenu.Operation : choice ? UiChoice.Operation : Operation;
             if (m.Operation != operation || !VerificationTarget.SamePath(directory, m.RunDirectory)) throw new InvalidDataException("Другая операция/папка осмотра выбора.");
             var p = Contract.ReadJson<JsonElement>(Path.Combine(logs, "run-plan.json")); var t = m.SavedFailures!; var model = t.Models[0];
             if (p.GetProperty("operation").GetString() != operation || p.GetProperty("runId").GetString() != m.RunId || p.GetProperty("buildId").GetString() != m.BuildId ||
@@ -26,7 +30,7 @@ public static class UiSelection
                 p.GetProperty("mode").GetString() != "detach" || p.GetProperty("audit").GetBoolean() || !p.GetProperty("openAllWorksets").GetBoolean() ||
                 p.GetProperty("savedFailures").GetRawText() != JsonSerializer.SerializeToElement(t, Contract.Json).GetRawText()) throw new InvalidDataException("План осмотра не связан с источником.");
             var launcher = ParallelProbeReview.Events(directory, m.RunId, "launcher");
-            if (launcher.Count(e => e.Type == "launcherStarting") != 1 || launcher.Single(e => e.Type == "launcherStarting").Data.GetProperty("command").GetString() != (choice ? "--inspect-workset-choice" : "--inspect-ui-selection")) throw new InvalidDataException("Команда запуска не соответствует осмотру.");
+            if (launcher.Count(e => e.Type == "launcherStarting") != 1 || launcher.Single(e => e.Type == "launcherStarting").Data.GetProperty("command").GetString() != (menu ? "--inspect-open-menu" : choice ? "--inspect-workset-choice" : "--inspect-ui-selection")) throw new InvalidDataException("Команда запуска не соответствует осмотру.");
             var es = ParallelProbeReview.Events(directory, m.RunId, "session-1");
             DiagnosticEvent One(string type)
             {
@@ -47,7 +51,7 @@ public static class UiSelection
             var start = One("uiDefaultStarted"); var before = One("uiDefaultFileBefore"); var request = One("uiDefaultOpenRequested"); var posted = One("uiDefaultOpenPosted");
             if (!(ready.Sequence < start.Sequence && start.Sequence < before.Sequence && before.Sequence < request.Sequence && request.Sequence < posted.Sequence) ||
                 start.Data.GetProperty("sourceRunId").GetString() != t.RunId || !VerificationTarget.SamePath(start.Data.GetProperty("outputPath").GetString()!, model.OutputPath) ||
-                start.Data.GetProperty("documentsBefore").GetInt32() != 0 || start.Data.GetProperty("expectedUiValue").GetString() != "Все" || start.Data.GetProperty("automaticResponses").GetBoolean() ||
+                start.Data.GetProperty("documentsBefore").GetInt32() != 0 || start.Data.GetProperty("expectedUiValue").GetString() != (menu ? "menuInspection" : "Все") || start.Data.GetProperty("automaticResponses").GetBoolean() ||
                 start.Data.GetProperty("saveOrSynchronize").GetBoolean() || start.Data.GetProperty("apiOpenOptionsUsed").GetBoolean() || start.Data.GetProperty("storedDefaultValueRead").GetBoolean()) throw new InvalidDataException("Начальные условия/фазы осмотра не подтверждены.");
             foreach (var e in new[] { request, posted }) if (e.Data.GetProperty("command").GetString() != "OpenProject" || e.Data.GetProperty("commandId").GetString() != "ID_APPMENU_PROJECT_OPEN") throw new InvalidDataException("Другая команда UI.");
             if (!VerificationTarget.SamePath(request.Data.GetProperty("outputPath").GetString()!, model.OutputPath)) throw new InvalidDataException("Другая цель UI.");
@@ -79,9 +83,22 @@ public static class UiSelection
                 UiDefault.CheckInventory(s);
                 if (s.Accessibility?.DialogVisual is { } visual)
                 {
-                    if (!choice || ++imageAttempts > 2) throw new InvalidDataException("Изображение окна вне своего режима или превышен предел двух попыток.");
+                    if (menu || !choice || ++imageAttempts > 2) throw new InvalidDataException("Изображение окна вне своего режима или превышен предел двух попыток.");
                     if (UiDialogVisualProof.Bound(visual, s, model.OutputPath, id.Pid)) images++;
                     else if (visual.Status == "complete") throw new InvalidDataException("Изображение не связано с текущим выбранным файлом/окном.");
+                }
+                if (s.Accessibility?.OpenMenu is { } popup)
+                {
+                    if (!menu || popup.Status != "absent" && ++menuAttempts > 2) throw new InvalidDataException("Сведения меню вне своего режима или превышен предел двух попыток.");
+                    if (UiOpenMenu.Bound(popup, s, model.OutputPath, id.Pid))
+                    {
+                        menuSamples++; menuImages++;
+                        var identity = JsonSerializer.Serialize(new { popup.Before, popup.DialogBefore, popup.ContextBefore,
+                            runtimeId = s.Accessibility.FileSelection?.ContainerChecks?.FirstOrDefault()?.List?.RuntimeId }, Contract.Json);
+                        if (previousMenu != null && identity == menuIdentity && e.ElapsedMs - previousMenu.ElapsedMs >= 300) menuStable = true;
+                        previousMenu = e; menuIdentity = identity;
+                    }
+                    else if (popup.Status == "complete") throw new InvalidDataException("Меню не связано с текущим выбранным файлом/окном.");
                 }
                 if (!s.Complete || string.IsNullOrWhiteSpace(s.FilePath) || !Path.IsPathFullyQualified(s.FilePath) || !VerificationTarget.SamePath(s.FilePath, model.OutputPath)) return;
                 if (s.FilePathSource is not ("standardCommonDialog" or "revitFilename13006.edit1001") && !(choice && s.FilePathSource is "revitFilename13006.edit1001+folder13001" or "revitFilename13006.edit1001+selectedFile")) throw new InvalidDataException("Путь не получен из текущего поля/выбранной строки.");
@@ -99,6 +116,7 @@ public static class UiSelection
                     if (previousSelected != null && identity == selectedIdentity && e.ElapsedMs - previousSelected.ElapsedMs >= 300) selectedStable = true;
                     previousSelected = e; selectedIdentity = identity;
                 }
+                if (menu) return;
                 if (!UiChoice.ProposedAll(s, model.OutputPath, id.Pid)) throw new InvalidDataException("Нет видимого выбранного «Все» в поле рабочих наборов 2389.");
                 var currentChoice = JsonSerializer.Serialize(UiDefault.SelectedAll(s, model.OutputPath, id.Pid), Contract.Json);
                 proposals++;
@@ -106,7 +124,8 @@ public static class UiSelection
                 previousChoice = currentChoice; previousProposal = e;
             });
             if (observed > 128 || !stable) issues.Add("Нет двух устойчивых собственных снимков полного пути выбранного RVT.");
-            if (choice && !proposalStable) issues.Add("Нет двух устойчивых наблюдений видимого предложенного «Все».");
+            if (choice && !menu && !proposalStable) issues.Add("Нет двух устойчивых наблюдений видимого предложенного «Все».");
+            if (menu && (!menuStable || !selectedStable)) issues.Add("Нет двух устойчивых снимков собственного меню и выбранного файла; верните частичный TXT без повтора.");
             Check(() =>
             {
                 var cancel = One("uiSelectionCancelled"); var after = One("uiDefaultFileAfter"); var validated = One("uiDefaultSourceValidated"); var done = One("uiSelectionCompleted");
@@ -117,11 +136,11 @@ public static class UiSelection
                 documents = done.Data.GetProperty("documentsAfter").GetInt32();
                 if (documents != 0) throw new InvalidDataException("После осмотра остались открытые документы.");
                 var r = Contract.ReadJson<SessionResult>(Path.Combine(logs, "session-1.result.json"));
-                if (r.RunId != m.RunId || r.SessionIndex != 1 || r.Outcome != "uiSelectionInspected" || r.OutputPath != null || r.Error != null || r.FinishedUtc < done.TimestampUtc) throw new InvalidDataException("Нет связанного результата осмотра.");
+                if (r.RunId != m.RunId || r.SessionIndex != 1 || r.Outcome != (menu ? "uiOpenMenuInspected" : "uiSelectionInspected") || r.OutputPath != null || r.Error != null || r.FinishedUtc < done.TimestampUtc) throw new InvalidDataException("Нет связанного результата осмотра.");
                 complete = true;
             });
         }
         catch (Exception ex) { issues.Add(ex.Message); }
-        return new(issues.Count == 0, issues.Distinct().ToArray(), samples, false, choice && proposalStable, observed, stable, proposals, hash, models, documents, complete, hashCompared, hashPhase, selectedFiles, selectedStable, aliases, images);
+        return new(issues.Count == 0, issues.Distinct().ToArray(), samples, false, choice && !menu && proposalStable, observed, stable, proposals, hash, models, documents, complete, hashCompared, hashPhase, selectedFiles, selectedStable, aliases, images, menuSamples, menuStable, menuImages);
     }
 }

@@ -36,7 +36,7 @@ internal sealed class UiDefaultProbe(UIApplication ui, SessionManifest manifest,
         var command = RevitCommandId.LookupPostableCommandId(PostableCommand.OpenProject);
         if (!ui.CanPostCommand(command)) throw new InvalidOperationException("Стандартная команда «Открыть» сейчас недоступна.");
         Required("uiDefaultStarted", new { sourceRunId = manifest.SavedFailures.RunId, outputPath = Model.OutputPath, documentsBefore = 0,
-            expectedUiValue = "Все", automaticResponses = false, saveOrSynchronize = false, apiOpenOptionsUsed = false, storedDefaultValueRead = false });
+            expectedUiValue = manifest.Operation == UiOpenMenu.Operation ? "menuInspection" : "Все", automaticResponses = false, saveOrSynchronize = false, apiOpenOptionsUsed = false, storedDefaultValueRead = false });
         FileState("uiDefaultFileBefore");
         ui.Application.DocumentOpening += Opening; ui.Application.DocumentOpened += Opened;
         ui.Application.FailuresProcessing += Failures; ui.DialogBoxShowing += Dialog;
@@ -53,14 +53,14 @@ internal sealed class UiDefaultProbe(UIApplication ui, SessionManifest manifest,
         try
         {
             lock (gate) if (disposed || opening || opened != null || cancelled || error != null) return;
-            var samples = reader.Capture(manifest.Operation == UiChoice.Operation ? Model.OutputPath : null); var shouldWake = false;
+            var samples = reader.Capture(manifest.Operation is UiChoice.Operation or UiOpenMenu.Operation ? Model.OutputPath : null, manifest.Operation == UiOpenMenu.Operation); var shouldWake = false;
             lock (gate)
             {
                 if (disposed || opening || opened != null || cancelled || error != null) return;
                 if (samples.Length > 0) { sawDialog = true; emptyPolls = 0; }
                 else if (sawDialog && ++emptyPolls >= 3)
                 {
-                    cancelled = true; Required(manifest.Operation is UiSelection.Operation or UiChoice.Operation ? "uiSelectionCancelled" : "uiDefaultCancelled", new { reason = "Диалог закрыт без наблюдаемого открытия модели." }); shouldWake = true;
+                    cancelled = true; Required(manifest.Operation is UiSelection.Operation or UiChoice.Operation or UiOpenMenu.Operation ? "uiSelectionCancelled" : "uiDefaultCancelled", new { reason = "Диалог закрыт без наблюдаемого открытия модели." }); shouldWake = true;
                 }
                 foreach (var sample in samples)
                 {
@@ -149,7 +149,7 @@ internal sealed class UiDefaultProbe(UIApplication ui, SessionManifest manifest,
     }
     public void Complete()
     {
-        if (manifest.Operation is UiSelection.Operation or UiChoice.Operation)
+        if (manifest.Operation is UiSelection.Operation or UiChoice.Operation or UiOpenMenu.Operation)
         {
             // No new local is created by this recipe. Existing files are never removed/renamed/overwritten.
             FileState("uiDefaultFileAfter"); manifest.SavedFailures!.Validate();
