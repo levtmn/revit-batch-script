@@ -1,5 +1,7 @@
 # Diagnostic .32 release
 
+**Current field status:** [1d399cc7](field-test-2026-11-01-workset-choice36.md) verifies scoped UIA/typed metadata delivery but leaves the proposal gate incomplete. Native IDOK leads to a collision, later cancelled; no document opens and final hashes/revalidation agree. Only one exact target sample and a hidden unselected2389 catalog are present. No repeat/install/export/new owner run is requested. The historical handoff below is not an active instruction. No binary/asset/tag change is delivered by this review.
+
 [Prerelease](https://github.com/levtmn/revit-batch-script/releases/tag/v0.1.0-diagnostic.32). [Design](workset-choice-inspection.md); owner guide `ПРОВЕРКА предложения наборов.txt`.
 
 - Source: `92a17afc44eb82da85d6ca743ae96352717a7721`
