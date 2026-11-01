@@ -54,6 +54,13 @@ internal static class UiDefaultTests
                 }
                 Write(file, es); var r = UiSelection.Review(m.RunDirectory, true); Check(r.Passed == (mutation == "valid"), string.Join(";", r.Issues)); Check(!r.DefaultValueVerified && r.ProposedAllObserved == (mutation == "valid"));
                 Check(!UiSelection.Review(m.RunDirectory).Passed, "Old route cannot inherit new choice permissions.");
+                if (mutation == "valid")
+                {
+                    var launcherFile = Path.Combine(m.LogsDirectory, "launcher.events.jsonl"); var launcher = EventReader.Read(launcherFile).Events;
+                    File.WriteAllLines(launcherFile, launcher.Select(e => JsonSerializer.Serialize(e with { Data = JsonSerializer.SerializeToElement(new { command = "--inspect-workset-choice" }, Contract.Json) }, Contract.Json)));
+                    var report = File.ReadAllText(ReportExporter.Export(m.RunDirectory));
+                    Check(report.Contains("Предложенный вариант «Все» подтверждён") && report.Contains("\"proposedAllObserved\":true") && report.Contains("\"defaultValueVerified\":false") && !report.Contains(m.Token));
+                }
             });
         foreach (var local in new[] { false, true }) yield return Case("UI default binds native selection to actual central/local load: " + local, dir =>
         {
