@@ -35,3 +35,9 @@ The original instruction did not produce the intended cancel-only outcome on thi
 No repeat, installation or additional export is requested for this snapshot. If the collision dialog remains, choose **Cancel**; do not replace or timestamp a local for this inspection. Do not request a repeat of the same uncertain input sequence. Keep the original .27 folder/_logs. This export is sufficient to analyze the pending branch; final cancellation is not silently asserted.
 
 Ignored reproducible audit **artifacts/field-8f7d2a7a/audit.py** and **validation.json** verifies package/API/provenance/events/journal and the incomplete verdict. Extracted customer data stays ignored; release assets/source tag remain unchanged.
+
+## Subsequent owner clarification
+
+The owner now explicitly reports double-clicking the file and supplies `/home/jinger/qwdqwd.png`. The screenshot shows the same duplicate-name dialog, existing Test_ALL_R25_отсоединено_EkaterinaII.rvt in Documents, replace/timestamp choices and Cancel. Double-click is consistent with the native IDOK sequence; the input cause is no longer wholly unknown after incorporating this human evidence. The screenshot does not prove a subsequent answer or local/file outcome.
+
+For this flow clarification no executable change/reinstall is indicated. One corrected inspection may use the already installed .31: cancel the pending collision, close the empty test Revit, start Inspect-UI-Selection.cmd once, click only inside the filename field, Ctrl+A/paste the full target path, wait5s, Tab, wait5s, Cancel. Do not activate a file-list entry or confirm Open. Return one TXT; the old interrupted job need not be exported again. This is a clarified input recipe, not a repeat of a passed gate or authorization to overwrite. The empty-path/selector and typed-export-flag limitations remain open; no native success is claimed.
