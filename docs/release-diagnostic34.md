@@ -1,5 +1,7 @@
 # Diagnostic .34 release
 
+**Current field status:** [5afe23f2](field-test-2026-11-01-container38.md) verifies native container-metadata and correct cancel/hash delivery. Own-PID DataGrid alias reports HWND0/SameElement=true and is strictly rejected; no visible All proposal exists. Native IDCANCEL/no opening/zero documents/hashes/source validation agree. No repeat/install/export/new owner run is requested; empty Revit may close. The historical handoff below is inactive. No binary/asset/tag/rule change is delivered by this review.
+
 [Prerelease](https://github.com/levtmn/revit-batch-script/releases/tag/v0.1.0-diagnostic.34). [Design](container-observation-repair.md); owner guide `ПРОВЕРКА предложения наборов.txt`.
 
 - Source: `abb0be36464eec775cb2049b565c97e4729d7232`

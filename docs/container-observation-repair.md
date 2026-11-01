@@ -1,5 +1,7 @@
 # Diagnostic .34: selection-container metadata and independent hash equality
 
+**Current field status:** [5afe23f2](field-test-2026-11-01-container38.md) verifies native container-metadata and correct cancel/hash delivery. Own-PID DataGrid alias reports HWND0/SameElement=true and is strictly rejected; no visible All proposal exists. Native IDCANCEL/no opening/zero documents/hashes/source validation agree. No repeat/install/export/new owner run is requested; empty Revit may close. The historical handoff below is inactive. No binary/asset/tag/rule change is delivered by this review.
+
 After .33/8b5092fb, this bounded repair keeps **Inspect-Workset-Choice.cmd / --inspect-workset-choice / menu30**, the pinned .27 source and v1.4 requirements. No automatic response/input/document-open API/save/sync/close/local-copy cleanup is added. Native selected-file container PID/HWND and two visible selected/current All observations remain strict. No full acceptance or retroactive .33 pass is claimed.
 
 ## Read-only container identity on the existing MTA task
