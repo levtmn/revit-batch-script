@@ -6,6 +6,7 @@ internal static partial class UiDefaultTests
 {
     public static IEnumerable<(string Name, Func<Task> Run)> Cases()
     {
+        foreach (var test in VisualCases()) yield return test;
         foreach (var test in AliasCases()) yield return test;
         foreach (var test in ContainerCases()) yield return test;
         foreach (var test in SelectionRepairCases()) yield return test;

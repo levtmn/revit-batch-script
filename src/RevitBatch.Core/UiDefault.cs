@@ -6,7 +6,7 @@ namespace RevitBatch.Core;
 public sealed record UiComboState(long Handle, int ControlId, string ClassName, int SelectedIndex, string[] Items, string? CurrentText = null, bool? Visible = null);
 public sealed record UiNativeControl(long Handle, long ParentHandle, int Pid, int ControlId, string ClassName, bool Visible, bool Enabled, string Text, long? Style = null, long? ButtonState = null);
 public sealed record UiAccessibleNode(int Index, int Parent, int Pid, long Handle, string ControlType, string AutomationId, string ClassName, string Name, string? Value, bool? Selected, [property: JsonRequired] bool ContentExcluded, bool Offscreen, string? ExpandCollapseState = null);
-public sealed record UiAccessibleSnapshot(long WindowHandle, int Pid, string Status, UiAccessibleNode[] Nodes, string? Error, string Scope = "fullTree", UiFileSelection? FileSelection = null);
+public sealed record UiAccessibleSnapshot(long WindowHandle, int Pid, string Status, UiAccessibleNode[] Nodes, string? Error, string Scope = "fullTree", UiFileSelection? FileSelection = null, UiDialogVisual? DialogVisual = null);
 public sealed record UiDefaultSample(long WindowHandle, int Pid, string ClassName, string FilePath, UiComboState[] Combos, bool Complete,
     UiNativeControl[]? Controls = null, UiAccessibleSnapshot? Accessibility = null, string? FilePathSource = null, string? FileNameText = null);
 public sealed record UiDefaultSnapshot(string PathName, string CentralPath, bool IsWorkshared, bool IsDetached, bool IsModified,
@@ -116,6 +116,7 @@ public static class UiDefault
             foreach (var e in samples) Check(() =>
             {
                 var sample = e.Data.Deserialize<UiDefaultSample>(Contract.Json)!;
+                if (sample.Accessibility?.DialogVisual != null) throw new InvalidDataException("Снимки изображения разрешены только в осмотре выбора наборов.");
                 if (opening.Length == 0 || e.Sequence <= posted.Sequence || e.Sequence >= opening[0].Sequence || sample.Pid != id.Pid || sample.WindowHandle <= 0 || sample.ClassName != "#32770")
                     throw new InvalidDataException("Чужой диалог или снимок вне своей фазы открытия.");
                 CheckInventory(sample);
@@ -189,6 +190,7 @@ public static class UiDefault
         if (sample.Controls is { } controls && (controls.Length > 512 || controls.Any(c => c.Pid != sample.Pid || c.Handle <= 0 || c.Style is < 0 or > uint.MaxValue || c.ButtonState is < 0 or > uint.MaxValue || (c.Style != null || c.ButtonState != null) && c.ClassName != "Button" || c.Text.Length > 512 || c.ClassName.Length > 128 || c.Text != "" && c.ClassName is not ("Static" or "Button"))))
             throw new InvalidDataException("Чужой или чрезмерный список нативных элементов окна.");
         if (sample.Accessibility is not { } a) return;
+        UiDialogVisualProof.Validate(a.DialogVisual, sample.Pid, sample.WindowHandle);
         if (a.FileSelection is { } f && (f.Pid != sample.Pid || f.ListHandle <= 0 || f.Status is not ("complete" or "unbound" or "unsupported" or "noSingleSelection" or "excluded" or "error") ||
             f.IdentityMethod is not ("native" or "anchoredAlias") || f.Name?.Length > 512 || f.ItemType?.Length > 128 || f.Error?.Length > 2048 || f.CandidateNames.Length > 513 || f.CandidateNames.Any(n => n.Length > 512) ||
             new[] { f.Before, f.After }.Any(c => c != null && (c.FileName.Length > 512 || c.Folder.Items.Length > 32 || c.Folder.Items.Any(n => n.Length > 512)))))

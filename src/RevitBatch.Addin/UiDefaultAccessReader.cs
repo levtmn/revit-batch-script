@@ -16,6 +16,7 @@ internal sealed class UiDefaultAccessReader : IDisposable
     private readonly CancellationTokenSource stop = new();
     private Task<UiAccessibleSnapshot>? pending;
     private long window;
+    private int visualAttempts;
     public UiAccessibleSnapshot Capture(nint handle, int pid, string? expectedChoice = null)
     {
         if (stop.IsCancellationRequested) return new(handle.ToInt64(), pid, "truncated", [], "Observer disposed.");
@@ -29,7 +30,7 @@ internal sealed class UiDefaultAccessReader : IDisposable
         pending = Task.Run(() => Read(handle, pid, stop.Token, expectedChoice));
         return new(window, pid, "pending", [], null, "dialogControls");
     }
-    private static UiAccessibleSnapshot Read(nint handle, int pid, CancellationToken stop, string? expectedChoice)
+    private UiAccessibleSnapshot Read(nint handle, int pid, CancellationToken stop, string? expectedChoice)
     {
         var nodes = new List<UiAccessibleNode>(); UiFileSelection? fileSelection = null; var watch = Stopwatch.StartNew();
         try
@@ -86,7 +87,13 @@ internal sealed class UiDefaultAccessReader : IDisposable
             }
             if (!UiDefaultDialogReader.CustomFileDialog(handle, pid)) throw new InvalidOperationException("Native dialog identity changed during UIA reading.");
             if (watch.ElapsedMilliseconds > 1500 || stop.IsCancellationRequested) return new(handle.ToInt64(), pid, "truncated", nodes.ToArray(), "UIA completion exceeded budget.", "dialogControls", fileSelection);
-            return new(handle.ToInt64(), pid, "complete", nodes.ToArray(), null, "dialogControls", fileSelection);
+            UiDialogVisual? visual = null;
+            if (expectedChoice != null && fileSelection is { Status: "complete" } && visualAttempts < 2 && !nodes.Any(n => n.ContentExcluded))
+            {
+                visualAttempts++;
+                visual = UiDefaultDialogReader.CaptureVisual(handle, pid, expectedChoice, fileSelection, watch, stop);
+            }
+            return new(handle.ToInt64(), pid, "complete", nodes.ToArray(), null, "dialogControls", fileSelection, visual);
         }
         catch (Exception ex) { return new(handle.ToInt64(), pid, "error", nodes.ToArray(), ex.GetType().Name + ": " + ex.Message, "dialogControls", fileSelection); }
     }

@@ -101,6 +101,7 @@ public static class ReportExporter
                 ? "Записанные размер и SHA-256 исходного RVT до/после совпадают." : "Записанные размер или SHA-256 исходного RVT до/после различаются."
                 : "Сравнение размера и SHA-256 исходного RVT не подтверждено.");
             b.AppendLine(selectionReview.AfterHashPhaseValid ? "Порядок завершающего хеша после отмены подтверждён." : "Порядок завершающего хеша после отмены не подтверждён; это не означает различие хешей.");
+            if (selectionReview.BoundDialogImages > 0) b.AppendLine($"Снимков собственного окна с подтверждённым выбранным файлом: {selectionReview.BoundDialogImages}. PNG встроены в события TXT; изображение не подтверждает режим наборов автоматически.");
         }
         if (uiReview != null) b.AppendLine("\n=== НАБЛЮДЕНИЕ UI РАБОЧИХ НАБОРОВ ===\n" + JsonSerializer.Serialize(uiReview, Contract.Json));
         if (savedReview != null) b.AppendLine("\n=== ПОВТОРНОЕ ОТКРЫТИЕ РЕЗУЛЬТАТОВ ===\n" + JsonSerializer.Serialize(savedReview, Contract.Json));

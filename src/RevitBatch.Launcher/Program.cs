@@ -140,7 +140,10 @@ try
     if (checks.Any(c => c.Value == "unverified") && ReadChoice("Наличие модели не подтверждено REST.\n[1] - Продолжить без проверки\n[2] - Отмена", "1", "2") == "2")
     { log.Write("cancelled", "confirmation"); Console.WriteLine("Отчёт: " + ReportExporter.Export(runDirectory)); return 0; }
     if (command == "--inspect-workset-choice")
+    {
+        Console.WriteLine("Новый TXT включает до двух PNG только окна «Открыть» с выбранным файлом. Захват рабочего стола не выполняется. При отказе захвата верните частичный TXT без повтора.");
         Console.WriteLine($"Осмотр окна без открытия модели.\n1. В окне «Открыть» перейдите в папку {savedFailures!.RunDirectory}.\n2. ОДИН РАЗ щёлкните {Path.GetFileName(savedFailures.Models[0].OutputPath)}.\n3. Подождите 10 секунд.\n4. МЫШЬЮ нажмите «Отмена» в окне «Открыть».\nПри окне существующей копии: Export-Diagnostics.cmd, затем «Отмена». ЗАМЕНУ/ШТЕМПЕЛЬ НЕ ВЫБИРАТЬ. Подробности — ПРОВЕРКА предложения наборов.txt.");
+    }
     else if (command == "--inspect-ui-selection")
         Console.WriteLine($"Осмотр выбора без открытия модели. В новом окне вставьте полный путь в поле «Имя файла»:\n{savedFailures!.Models[0].OutputPath}\nПодождите пять секунд, нажмите Tab, подождите ещё пять секунд, затем нажмите «Отмена». Модель открывать и настройки менять не требуется. Инструкция — ПРОВЕРКА выбора без открытия.txt.");
     else if (command == "--inspect-ui-default")

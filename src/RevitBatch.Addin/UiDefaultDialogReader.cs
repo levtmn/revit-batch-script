@@ -11,7 +11,7 @@ namespace RevitBatch.Addin;
 
 // Read-only Win32 messages, confined to visible native dialogs in this exact process.
 // No click, focus, key, selection, value-setting, or Revit document API occurs here.
-internal sealed class UiDefaultDialogReader : IDisposable
+internal sealed partial class UiDefaultDialogReader : IDisposable
 {
     private readonly UiDefaultAccessReader accessibility = new();
     private const uint CdmGetFilePath = 0x465, CbGetCount = 0x146, CbGetCurSel = 0x147, CbGetLbText = 0x148, CbGetLbTextLen = 0x149, WmGetText = 0x0D;

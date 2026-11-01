@@ -4,7 +4,7 @@ namespace RevitBatch.Core;
 
 public sealed record UiSelectionReview(bool Passed, string[] Issues, int TargetSamples, bool DefaultValueVerified = false, bool ProposedAllObserved = false,
     int SamplesObserved = 0, bool StableTargetObserved = false, int ProposedAllSamples = 0, bool SourceHashUnchanged = false,
-    int SourceModelsValidated = 0, int? DocumentsAfter = null, bool CollectionCompleted = false, bool SourceHashCompared = false, bool AfterHashPhaseValid = false, int SelectedFileSamples = 0, bool StableSelectedFileObserved = false, int AnchoredAliasSamples = 0);
+    int SourceModelsValidated = 0, int? DocumentsAfter = null, bool CollectionCompleted = false, bool SourceHashCompared = false, bool AfterHashPhaseValid = false, int SelectedFileSamples = 0, bool StableSelectedFileObserved = false, int AnchoredAliasSamples = 0, int BoundDialogImages = 0);
 public static class UiSelection
 {
     public const string Operation = "inspect-ui-selection";
@@ -12,6 +12,7 @@ public static class UiSelection
     {
         var samples = 0; var observed = 0; var proposals = 0; var stable = false; var proposalStable = false; var hash = false; var models = 0; int? documents = null; var complete = false; var hashCompared = false; var hashPhase = false; var selectedFiles = 0; var selectedStable = false; var aliases = 0;
         var issues = new List<string>();
+        var images = 0; var imageAttempts = 0;
         void Check(Action check) { try { check(); } catch (Exception ex) { issues.Add(ex.Message); } }
         try
         {
@@ -76,6 +77,12 @@ public static class UiSelection
                 observed++; var s = e.Data.Deserialize<UiDefaultSample>(Contract.Json)!;
                 if (e.Sequence <= posted.Sequence || e.Sequence >= cancelSequence || s.Pid != id.Pid || s.WindowHandle <= 0 || s.ClassName != "#32770") throw new InvalidDataException("Чужой или поздний снимок.");
                 UiDefault.CheckInventory(s);
+                if (s.Accessibility?.DialogVisual is { } visual)
+                {
+                    if (!choice || ++imageAttempts > 2) throw new InvalidDataException("Изображение окна вне своего режима или превышен предел двух попыток.");
+                    if (UiDialogVisualProof.Bound(visual, s, model.OutputPath, id.Pid)) images++;
+                    else if (visual.Status == "complete") throw new InvalidDataException("Изображение не связано с текущим выбранным файлом/окном.");
+                }
                 if (!s.Complete || string.IsNullOrWhiteSpace(s.FilePath) || !Path.IsPathFullyQualified(s.FilePath) || !VerificationTarget.SamePath(s.FilePath, model.OutputPath)) return;
                 if (s.FilePathSource is not ("standardCommonDialog" or "revitFilename13006.edit1001") && !(choice && s.FilePathSource is "revitFilename13006.edit1001+folder13001" or "revitFilename13006.edit1001+selectedFile")) throw new InvalidDataException("Путь не получен из текущего поля/выбранной строки.");
                 if (choice && s.FilePathSource == "revitFilename13006.edit1001+folder13001" && (s.FileNameText == null || UiChoice.ResolveFile(s.FileNameText, s.Combos.Single(c => c.ControlId == 13001), model.OutputPath) != s.FilePath)) throw new InvalidDataException("Иерархия папки и текущее имя не подтверждают путь.");
@@ -115,6 +122,6 @@ public static class UiSelection
             });
         }
         catch (Exception ex) { issues.Add(ex.Message); }
-        return new(issues.Count == 0, issues.Distinct().ToArray(), samples, false, choice && proposalStable, observed, stable, proposals, hash, models, documents, complete, hashCompared, hashPhase, selectedFiles, selectedStable, aliases);
+        return new(issues.Count == 0, issues.Distinct().ToArray(), samples, false, choice && proposalStable, observed, stable, proposals, hash, models, documents, complete, hashCompared, hashPhase, selectedFiles, selectedStable, aliases, images);
     }
 }
