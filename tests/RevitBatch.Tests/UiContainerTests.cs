@@ -49,6 +49,10 @@ internal static partial class UiDefaultTests
             Check(UiFileSelectionProof.Resolve(selection,context,expected,2001)=="", "Matching ancestry cannot substitute native HWND.");
             checks = checks.Select(c=>c with { Container=list }).ToArray();selection=selection with { ContainerChecks=checks };
             Check(UiFileSelectionProof.Resolve(selection,context,expected,2001)==expected);
+            selection=selection with { ContainerChecks=checks.Select(c=>c with { Ancestors=[new(999,0,"","","",true,null)] }).ToArray() };
+            Check(UiFileSelectionProof.Resolve(selection,context,expected,2001)=="", "Excluded ancestry cannot certify a complete container check.");
+            selection=selection with { ContainerChecks=checks.Select(c=>c with { Error="provider error" }).ToArray() };
+            Check(UiFileSelectionProof.Resolve(selection,context,expected,2001)=="", "Supplemental error cannot certify a native container check.");
         });
         foreach(var kind in new[]{"valid","changed","malformed","missing","otherFile","noCancel","phase","duplicate","opened","initial"})
             yield return Case("Hash equality is independent of cancel-phase acceptance: "+kind,dir=>

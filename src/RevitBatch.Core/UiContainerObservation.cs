@@ -15,7 +15,7 @@ public static class UiContainerMetadata
         if (checks == null) return true; // Older DTOs have no supplemental identity evidence.
         Validate(checks, pid);
         return checks.Length == 2 && checks[0].Phase == "beforeRowName" && checks[1].Phase == "afterRowRead" &&
-            checks.All(c => c.Status == "complete" && c.List is { ContentExcluded: false } l && l.Pid == pid && l.Handle == handle &&
+            checks.All(c => c.Status == "complete" && c.Error == null && c.Ancestors.All(n => n.Pid == pid && !n.ContentExcluded) && c.List is { ContentExcluded: false } l && l.Pid == pid && l.Handle == handle &&
                 c.Container is { ContentExcluded: false } n && n.Pid == pid && n.Handle == handle);
     }
     public static void Validate(UiContainerObservation[]? checks, int pid)
