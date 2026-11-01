@@ -1,5 +1,7 @@
 # Diagnostic .30: inspect the real Revit Open dialog and initialization
 
+Field c86ce9b5 now verifies new inspection/after-hash delivery while complete default acceptance fails. See [review](field-test-2026-11-01-ui-controls33.md). Do not repeat this historical recipe: manual local overwrite and the missing selector/empty path require a revised handoff after development. No replacement binary is delivered by that review.
+
 This increment follows incomplete .29/[ea817326](field-test-2026-11-01-ui-default32.md). It keeps **Inspect-UI-Default.cmd / --inspect-ui-default / menu28** and the original pinned .27 Test_ALL target, with no new rule or execution permission. Its immediate field purpose is to recover the real custom control structure and opening/change metadata, not to declare the proposed workset default proved by a generic accessible name. Requirements remain v1.4. The .27/.28 recipes remain complete; .29 is not repeated with unchanged binaries.
 
 ## Read-only native and accessible inventory

@@ -1,5 +1,7 @@
 # Diagnostic .30 release
 
+**Field status:** [c86ce9b5](field-test-2026-11-01-ui-controls33.md) returned incomplete, with new UIA/state/hash delivery confirmed but proposed selector/dirty cause unproved and a manual existing-local overwrite. No repeat/install/export or new package is prescribed by the documentation-only review; assets/source tag remain unchanged.
+
 [Prerelease](https://github.com/levtmn/revit-batch-script/releases/tag/v0.1.0-diagnostic.30), [design and limits](ui-observation-repair.md), owner guide `ПРОВЕРКА окна Revit.txt`.
 
 - Source: `9a9c497f13105d411d51a8e0abc8c0fe27e80391`
