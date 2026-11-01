@@ -140,7 +140,7 @@ try
     if (checks.Any(c => c.Value == "unverified") && ReadChoice("Наличие модели не подтверждено REST.\n[1] - Продолжить без проверки\n[2] - Отмена", "1", "2") == "2")
     { log.Write("cancelled", "confirmation"); Console.WriteLine("Отчёт: " + ReportExporter.Export(runDirectory)); return 0; }
     if (command == "--inspect-workset-choice")
-        Console.WriteLine($"Осмотр предложенного режима наборов. В новом окне перейдите в папку {savedFailures!.RunDirectory}, одним щелчком выберите {Path.GetFileName(savedFailures.Models[0].OutputPath)}, после выбора НЕ нажимайте Enter и не делайте второй щелчок. Подождите десять секунд и мышью нажмите «Отмена», даже если поле наборов не появилось. Подробности — ПРОВЕРКА предложения наборов.txt.");
+        Console.WriteLine($"Осмотр окна без открытия модели.\n1. В окне «Открыть» перейдите в папку {savedFailures!.RunDirectory}.\n2. ОДИН РАЗ щёлкните {Path.GetFileName(savedFailures.Models[0].OutputPath)}.\n3. Подождите 10 секунд.\n4. МЫШЬЮ нажмите «Отмена» в окне «Открыть».\nПри окне существующей копии: Export-Diagnostics.cmd, затем «Отмена». ЗАМЕНУ/ШТЕМПЕЛЬ НЕ ВЫБИРАТЬ. Подробности — ПРОВЕРКА предложения наборов.txt.");
     else if (command == "--inspect-ui-selection")
         Console.WriteLine($"Осмотр выбора без открытия модели. В новом окне вставьте полный путь в поле «Имя файла»:\n{savedFailures!.Models[0].OutputPath}\nПодождите пять секунд, нажмите Tab, подождите ещё пять секунд, затем нажмите «Отмена». Модель открывать и настройки менять не требуется. Инструкция — ПРОВЕРКА выбора без открытия.txt.");
     else if (command == "--inspect-ui-default")
@@ -196,7 +196,7 @@ try
     Contract.WriteJson(Path.Combine(logs, "session-1.pid.json"), identity);
     log.Write("processStarted", "Process.Start", identity);
     Console.WriteLine($"[Сеанс 1] Revit запущен, PID {revit.Id}\nПапка задания: {runDirectory}\nЗакрытие Launcher оставляет этот Revit работающим. Для отчёта позже используйте Export-Diagnostics.cmd.");
-    if (command == "--inspect-workset-choice") Console.WriteLine("ДЕЙСТВИЕ: перейти в старую папку → один щелчок по Test_ALL → десять секунд → мышью «Отмена». После выбора Enter/второй щелчок/«Открыть» не нужны. Настройки наборов не менять.");
+    if (command == "--inspect-workset-choice") Console.WriteLine("ОСМОТР: папка → один щелчок Test_ALL → 10 секунд → МЫШЬЮ «Отмена». При окне замены: Export-Diagnostics.cmd, затем «Отмена». ЗАМЕНУ НЕ ВЫБИРАТЬ.");
     else if (command == "--inspect-ui-selection") Console.WriteLine($"ДЕЙСТВИЕ: поле «Имя файла» → {savedFailures!.Models[0].OutputPath} → пять секунд → Tab → пять секунд → «Отмена».");
     else if (command == "--inspect-ui-default") Console.WriteLine($"ДЕЙСТВИЕ В REVIT: выберите файл {Path.GetFileName(savedFailures!.Models[0].OutputPath)}.\nПапка для перехода в окне «Открыть»: {savedFailures.RunDirectory}\nПоле рабочих наборов не меняйте; после выбора файла подождите три секунды и нажмите «Открыть».");
     var resultPath = Path.Combine(logs, "session-1.result.json");

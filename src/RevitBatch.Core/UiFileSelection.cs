@@ -4,7 +4,7 @@ namespace RevitBatch.Core;
 
 public sealed record UiChoiceContext(string FileName, UiComboState Folder);
 public sealed record UiFileSelection(long ListHandle, int Pid, string Status, string? Name, string? ItemType, bool? Selected,
-    bool? Offscreen, UiChoiceContext? Before, UiChoiceContext? After, string[] CandidateNames, bool DirectoryScanComplete, string? Error);
+    bool? Offscreen, UiChoiceContext? Before, UiChoiceContext? After, string[] CandidateNames, bool DirectoryScanComplete, string? Error, UiContainerObservation[]? ContainerChecks = null);
 
 public static class UiFileSelectionProof
 {
@@ -13,7 +13,7 @@ public static class UiFileSelectionProof
     public static string Resolve(UiFileSelection? selection, UiChoiceContext current, string expected, int pid)
     {
         if (selection is not { Status: "complete", Error: null, Selected: true, Offscreen: false, DirectoryScanComplete: true } s ||
-            s.Pid != pid || s.ListHandle <= 0 || s.ItemType is not ("ControlType.DataItem" or "ControlType.ListItem") ||
+            s.Pid != pid || s.ListHandle <= 0 || !UiContainerMetadata.NativeChecksMatch(s.ContainerChecks, pid, s.ListHandle) || s.ItemType is not ("ControlType.DataItem" or "ControlType.ListItem") ||
             s.Before == null || s.After == null || s.Name == null || s.Name.Length > 512 || s.CandidateNames.Length != 1 ||
             JsonSerializer.Serialize(s.Before, Contract.Json) != JsonSerializer.Serialize(s.After, Contract.Json) ||
             JsonSerializer.Serialize(s.After, Contract.Json) != JsonSerializer.Serialize(current, Contract.Json)) return "";

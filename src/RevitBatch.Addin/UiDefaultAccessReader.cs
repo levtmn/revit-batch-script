@@ -41,7 +41,7 @@ internal sealed class UiDefaultAccessReader : IDisposable
             while (queue.Count > 0)
             {
                 if (stop.IsCancellationRequested || watch.ElapsedMilliseconds > 1500 || nodes.Count >= 256)
-                    return new(handle.ToInt64(), pid, "truncated", nodes.ToArray(), "Bounded UIA read stopped; this is not selector proof.", "dialogControls");
+                    return new(handle.ToInt64(), pid, "truncated", nodes.ToArray(), "Bounded UIA read stopped; this is not selector proof.", "dialogControls", fileSelection);
                 var (element, parent, depth) = queue.Dequeue();
                 // Check process and password before any name/value; foreign subtrees are not traversed.
                 if ((int)element.GetCurrentPropertyValue(AutomationElement.ProcessIdProperty) != pid) continue;
@@ -70,29 +70,30 @@ internal sealed class UiDefaultAccessReader : IDisposable
                 }
                 // Read dialog controls first; enumerate no file rows/navigation descendants.
                 if (type is "ControlType.DataGrid" or "ControlType.DataItem" || type == "ControlType.List" && id == "13000") continue;
-                if (depth >= 12) return new(handle.ToInt64(), pid, "truncated", nodes.ToArray(), "UIA depth limit.", "dialogControls");
+                if (depth >= 12) return new(handle.ToInt64(), pid, "truncated", nodes.ToArray(), "UIA depth limit.", "dialogControls", fileSelection);
                 // Siblings are collected before children are visited; both counts and elapsed time are bounded.
                 var children = new List<AutomationElement>();
                 for (var child = TreeWalker.RawViewWalker.GetFirstChild(element); child != null; child = TreeWalker.RawViewWalker.GetNextSibling(child))
                 {
                     if (stop.IsCancellationRequested || watch.ElapsedMilliseconds > 1500 || children.Count + nodes.Count + queue.Count >= 256)
-                        return new(handle.ToInt64(), pid, "truncated", nodes.ToArray(), "UIA child/time limit.", "dialogControls");
+                        return new(handle.ToInt64(), pid, "truncated", nodes.ToArray(), "UIA child/time limit.", "dialogControls", fileSelection);
                     children.Add(child);
                 }
                 foreach (var child in children) queue.Enqueue((child, index, depth + 1));
             }
             if (!UiDefaultDialogReader.CustomFileDialog(handle, pid)) throw new InvalidOperationException("Native dialog identity changed during UIA reading.");
-            if (watch.ElapsedMilliseconds > 1500 || stop.IsCancellationRequested) return new(handle.ToInt64(), pid, "truncated", nodes.ToArray(), "UIA completion exceeded budget.", "dialogControls");
+            if (watch.ElapsedMilliseconds > 1500 || stop.IsCancellationRequested) return new(handle.ToInt64(), pid, "truncated", nodes.ToArray(), "UIA completion exceeded budget.", "dialogControls", fileSelection);
             return new(handle.ToInt64(), pid, "complete", nodes.ToArray(), null, "dialogControls", fileSelection);
         }
-        catch (Exception ex) { return new(handle.ToInt64(), pid, "error", nodes.ToArray(), ex.GetType().Name + ": " + ex.Message, "dialogControls"); }
+        catch (Exception ex) { return new(handle.ToInt64(), pid, "error", nodes.ToArray(), ex.GetType().Name + ": " + ex.Message, "dialogControls", fileSelection); }
     }
     private static UiFileSelection ReadSelected(AutomationElement list, nint window, int pid, string expected, CancellationToken stop, Stopwatch watch)
     {
         var handle = (int)list.GetCurrentPropertyValue(AutomationElement.NativeWindowHandleProperty);
+        var checks = new List<UiContainerObservation>(); UiChoiceContext? before = null, after = null;
         try
         {
-            var before = UiDefaultDialogReader.ReadChoiceContext(window, pid, watch, stop);
+            before = UiDefaultDialogReader.ReadChoiceContext(window, pid, watch, stop);
             var file = System.IO.Path.GetFileName(expected);
             if (UiChoice.ResolveFile(file, before.Folder, expected) != expected) return new(handle, pid, "unbound", null, null, null, null, before, null, [], false, null);
             if (!list.TryGetCurrentPattern(SelectionPattern.Pattern, out var pattern)) return new(handle, pid, "unsupported", null, null, null, null, before, null, [], false, null);
@@ -106,25 +107,74 @@ internal sealed class UiDefaultAccessReader : IDisposable
             if (type is not ("ControlType.DataItem" or "ControlType.ListItem") || !row.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var itemPattern))
                 return new(handle, pid, "unsupported", null, null, null, null, before, null, [], false, null);
             var item = (SelectionItemPattern)itemPattern; var container = item.Current.SelectionContainer;
-            if ((int)container.GetCurrentPropertyValue(AutomationElement.ProcessIdProperty) != pid ||
-                (int)container.GetCurrentPropertyValue(AutomationElement.NativeWindowHandleProperty) != handle) throw new InvalidOperationException("Foreign selection container.");
+            var check = ObserveContainer("beforeRowName", list, container, window, handle, pid, stop, watch); checks.Add(check);
+            RequireNativeContainer(check, handle, pid);
+            if ((int)row.GetCurrentPropertyValue(AutomationElement.ProcessIdProperty) != pid || (bool)row.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty) ||
+                ((ControlType)row.GetCurrentPropertyValue(AutomationElement.ControlTypeProperty)).ProgrammaticName != type)
+                return new(handle, pid, "excluded", null, null, null, null, before, null, [], false, null, checks.ToArray());
             var name = (string)row.GetCurrentPropertyValue(AutomationElement.NameProperty);
             if (name.Length > 512) throw new InvalidOperationException("Selected name exceeds limit.");
             var selected = item.Current.IsSelected; var offscreen = (bool)row.GetCurrentPropertyValue(AutomationElement.IsOffscreenProperty);
             stop.ThrowIfCancellationRequested();
             var candidates = UiFileSelectionProof.Candidates(System.IO.Path.GetDirectoryName(expected)!, name, out var complete, stop);
-            var after = UiDefaultDialogReader.ReadChoiceContext(window, pid, watch, stop);
+            after = UiDefaultDialogReader.ReadChoiceContext(window, pid, watch, stop);
             var finalRows = ((SelectionPattern)pattern).Current.GetSelection();
             var finalContainer = item.Current.SelectionContainer;
+            check = ObserveContainer("afterRowRead", list, finalContainer, window, handle, pid, stop, watch); checks.Add(check);
+            RequireNativeContainer(check, handle, pid);
             if (finalRows.Length != 1 || !Automation.Compare(row, finalRows[0]) ||
-                (int)finalContainer.GetCurrentPropertyValue(AutomationElement.ProcessIdProperty) != pid ||
-                (int)finalContainer.GetCurrentPropertyValue(AutomationElement.NativeWindowHandleProperty) != handle ||
                 (bool)row.GetCurrentPropertyValue(AutomationElement.IsOffscreenProperty) ||(int)row.GetCurrentPropertyValue(AutomationElement.ProcessIdProperty) != pid || (bool)row.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty) ||
                 !item.Current.IsSelected || name != (string)row.GetCurrentPropertyValue(AutomationElement.NameProperty) ||
                 watch.ElapsedMilliseconds > 1500 || stop.IsCancellationRequested) throw new InvalidOperationException("Selection changed or exceeded budget.");
-            return new(handle, pid, "complete", name, type, selected, offscreen, before, after, candidates, complete, null);
+            return new(handle, pid, "complete", name, type, selected, offscreen, before, after, candidates, complete, null, checks.ToArray());
         }
-        catch (Exception ex) { return new(handle, pid, "error", null, null, null, null, null, null, [], false, ex.GetType().Name + ": " + ex.Message); }
+        catch (Exception ex) { return new(handle, pid, "error", null, null, null, null, before, after, [], false, BoundError(ex), checks.ToArray()); }
+    }
+    private static string BoundError(Exception ex)
+    {
+        var text = ex.GetType().Name + ": " + ex.Message; return text.Length <= 512 ? text : text[..512];
+    }
+    private static void RequireNativeContainer(UiContainerObservation check, long handle, int pid)
+    {
+        if (check.Container is { } observed && observed.Pid != pid) throw new InvalidOperationException("Selection container PID does not match the owned process; see ContainerChecks.");
+        if (check.Status != "complete" || check.List is not { ContentExcluded: false } list || list.Pid != pid || list.Handle != handle ||
+            check.Container is not { ContentExcluded: false } container) throw new InvalidOperationException("Selection container metadata is " + check.Status + " or excluded; see ContainerChecks.");
+        if (container.Pid != pid) throw new InvalidOperationException("Selection container PID does not match the owned process.");
+        if (container.Handle != handle) throw new InvalidOperationException("Selection container HWND does not match the native file list; see ContainerChecks.");
+    }
+    private static UiContainerObservation ObserveContainer(string phase, AutomationElement list, AutomationElement container, nint window, long listHandle, int pid, CancellationToken stop, Stopwatch watch)
+    {
+        UiContainerIdentity? expected = null, actual = null; bool? same = null; var ancestors = new List<UiContainerIdentity>();
+        void Budget() { stop.ThrowIfCancellationRequested(); if (watch.ElapsedMilliseconds > 1500) throw new InvalidOperationException("Container observation exceeded budget."); }
+        UiContainerIdentity Identity(AutomationElement element)
+        {
+            Budget(); var owner = (int)element.GetCurrentPropertyValue(AutomationElement.ProcessIdProperty);
+            if (owner != pid || (bool)element.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty)) return new(owner, 0, "", "", "", true, null);
+            string Bound(string value) => value.Length <= 512 ? value : throw new InvalidOperationException("Container metadata exceeds limit.");
+            return new(owner, unchecked((uint)(int)element.GetCurrentPropertyValue(AutomationElement.NativeWindowHandleProperty)),
+                ((ControlType)element.GetCurrentPropertyValue(AutomationElement.ControlTypeProperty)).ProgrammaticName,
+                Bound((string)element.GetCurrentPropertyValue(AutomationElement.AutomationIdProperty)), Bound((string)element.GetCurrentPropertyValue(AutomationElement.ClassNameProperty)),
+                false, (bool)element.GetCurrentPropertyValue(AutomationElement.IsOffscreenProperty));
+        }
+        try
+        {
+            expected = Identity(list); actual = Identity(container);
+            if (expected.ContentExcluded || actual.ContentExcluded) return new(phase, "excluded", expected, actual, [], null, null);
+            Budget(); same = Automation.Compare(list, container);
+            // A virtual/mismatched handle is diagnostic only; ancestry never substitutes the native guard.
+            if (actual.Handle == listHandle) return new(phase, "complete", expected, actual, [], same, null);
+            var current = container;
+            for (var i = 0; i < 8; i++)
+            {
+                Budget(); current = TreeWalker.RawViewWalker.GetParent(current);
+                if (current == null) return new(phase, "complete", expected, actual, ancestors.ToArray(), same, null);
+                var parent = Identity(current); ancestors.Add(parent);
+                if (parent.ContentExcluded) return new(phase, "excluded", expected, actual, ancestors.ToArray(), same, null);
+                if (parent.Handle == listHandle || parent.Handle == window.ToInt64()) return new(phase, "complete", expected, actual, ancestors.ToArray(), same, null);
+            }
+            return new(phase, "truncated", expected, actual, ancestors.ToArray(), same, null);
+        }
+        catch (Exception ex) { return new(phase, "error", expected, actual, ancestors.ToArray(), same, BoundError(ex)); }
     }
     public void Dispose() => stop.Cancel(); // No join/Abort or provider call on the UI thread.
 }

@@ -193,6 +193,7 @@ public static class UiDefault
             f.Name?.Length > 512 || f.ItemType?.Length > 128 || f.Error?.Length > 2048 || f.CandidateNames.Length > 513 || f.CandidateNames.Any(n => n.Length > 512) ||
             new[] { f.Before, f.After }.Any(c => c != null && (c.FileName.Length > 512 || c.Folder.Items.Length > 32 || c.Folder.Items.Any(n => n.Length > 512)))))
             throw new InvalidDataException("Некорректные метаданные выбранной строки файла.");
+        UiContainerMetadata.Validate(a.FileSelection?.ContainerChecks, sample.Pid);
         if (a.Scope is not ("fullTree" or "dialogControls") || a.Pid != sample.Pid || a.WindowHandle != sample.WindowHandle || a.Status is not ("pending" or "complete" or "truncated" or "error") || a.Nodes.Length > 256 ||
             a.Nodes.Where((n, i) => n.Index != i || n.Parent >= i || n.Parent < -1 || n.Pid != sample.Pid || n.ContentExcluded && (n.Name != "" || n.Value != null) ||
                 n.Name.Length > 512 || n.AutomationId.Length > 512 || n.ClassName.Length > 512 || n.Value?.Length > 512 || n.Value != null && n.ControlType != "ControlType.ComboBox").Any())

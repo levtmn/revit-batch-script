@@ -94,7 +94,14 @@ public static class ReportExporter
             : parallel.Batch ? "Обработка списка подтверждена не полностью. Смотрите результаты каждого сеанса; запущенные Revit не закрываются." : "Параллельный Probe подтверждён не полностью. Смотрите отдельную проверку каждого сеанса; запущенные Revit не закрываются.");
         if (parallel != null) b.AppendLine($"\n=== ПРОВЕРКА СЕАНСОВ ({parallel.SessionCount}) ===\n" + Redact(JsonSerializer.Serialize(parallel, Contract.Json)));
         if (inspection != null) b.AppendLine("\n=== ПРОВЕРКА ИССЛЕДОВАНИЯ СООБЩЕНИЙ ===\n" + Redact(JsonSerializer.Serialize(inspection, Contract.Json)));
-        if (selectionReview != null) b.AppendLine("\n=== ОСМОТР ВЫБОРА БЕЗ ОТКРЫТИЯ ===\n" + JsonSerializer.Serialize(selectionReview, Contract.Json));
+        if (selectionReview != null)
+        {
+            b.AppendLine("\n=== ОСМОТР ВЫБОРА БЕЗ ОТКРЫТИЯ ===\n" + JsonSerializer.Serialize(selectionReview, Contract.Json));
+            b.AppendLine(selectionReview.SourceHashCompared ? selectionReview.SourceHashUnchanged
+                ? "Записанные размер и SHA-256 исходного RVT до/после совпадают." : "Записанные размер или SHA-256 исходного RVT до/после различаются."
+                : "Сравнение размера и SHA-256 исходного RVT не подтверждено.");
+            b.AppendLine(selectionReview.AfterHashPhaseValid ? "Порядок завершающего хеша после отмены подтверждён." : "Порядок завершающего хеша после отмены не подтверждён; это не означает различие хешей.");
+        }
         if (uiReview != null) b.AppendLine("\n=== НАБЛЮДЕНИЕ UI РАБОЧИХ НАБОРОВ ===\n" + JsonSerializer.Serialize(uiReview, Contract.Json));
         if (savedReview != null) b.AppendLine("\n=== ПОВТОРНОЕ ОТКРЫТИЕ РЕЗУЛЬТАТОВ ===\n" + JsonSerializer.Serialize(savedReview, Contract.Json));
         var lastCall = events.LastOrDefault(e => e.Type == "apiStarting");

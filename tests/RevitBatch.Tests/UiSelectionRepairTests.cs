@@ -100,7 +100,8 @@ internal static partial class UiDefaultTests
                 Write(file,es);var r=UiSelection.Review(m.RunDirectory);Check(!r.Passed && !r.DefaultValueVerified);
                 if (kind is "dialog" or "unknown" or "result") Check(r.TargetSamples==2 && r.SourceHashUnchanged && r.SourceModelsValidated==2 && r.StableTargetObserved);
                 if (kind=="dialog") Check(r.CollectionCompleted && r.DocumentsAfter==0 && r.Issues.Any(s=>s.Contains("TaskDialog_File_Name_In_Use")));
-                if (kind=="hash" || kind=="phase") Check(!r.SourceHashUnchanged);
+                if (kind=="hash") Check(!r.SourceHashUnchanged && !r.SourceHashCompared);
+                if (kind=="phase") Check(r.SourceHashUnchanged && r.SourceHashCompared && !r.AfterHashPhaseValid);
                 if (kind is "initial" or "command") Check(r.TargetSamples==0 && !r.SourceHashUnchanged);
                 if (kind=="dialog") { var text=File.ReadAllText(ReportExporter.Export(m.RunDirectory));Check(text.Contains("sourceHashUnchanged\":true") && text.Contains("targetSamples\":2")); }
             });

@@ -4,13 +4,13 @@ namespace RevitBatch.Core;
 
 public sealed record UiSelectionReview(bool Passed, string[] Issues, int TargetSamples, bool DefaultValueVerified = false, bool ProposedAllObserved = false,
     int SamplesObserved = 0, bool StableTargetObserved = false, int ProposedAllSamples = 0, bool SourceHashUnchanged = false,
-    int SourceModelsValidated = 0, int? DocumentsAfter = null, bool CollectionCompleted = false);
+    int SourceModelsValidated = 0, int? DocumentsAfter = null, bool CollectionCompleted = false, bool SourceHashCompared = false, bool AfterHashPhaseValid = false);
 public static class UiSelection
 {
     public const string Operation = "inspect-ui-selection";
     public static UiSelectionReview Review(string directory, bool choice = false)
     {
-        var samples = 0; var observed = 0; var proposals = 0; var stable = false; var proposalStable = false; var hash = false; var models = 0; int? documents = null; var complete = false;
+        var samples = 0; var observed = 0; var proposals = 0; var stable = false; var proposalStable = false; var hash = false; var models = 0; int? documents = null; var complete = false; var hashCompared = false; var hashPhase = false;
         var issues = new List<string>();
         void Check(Action check) { try { check(); } catch (Exception ex) { issues.Add(ex.Message); } }
         try
@@ -26,7 +26,13 @@ public static class UiSelection
                 p.GetProperty("savedFailures").GetRawText() != JsonSerializer.SerializeToElement(t, Contract.Json).GetRawText()) throw new InvalidDataException("План осмотра не связан с источником.");
             var launcher = ParallelProbeReview.Events(directory, m.RunId, "launcher");
             if (launcher.Count(e => e.Type == "launcherStarting") != 1 || launcher.Single(e => e.Type == "launcherStarting").Data.GetProperty("command").GetString() != (choice ? "--inspect-workset-choice" : "--inspect-ui-selection")) throw new InvalidDataException("Команда запуска не соответствует осмотру.");
-            var es = ParallelProbeReview.Events(directory, m.RunId, "session-1"); DiagnosticEvent One(string type) => es.Single(e => e.Type == type);
+            var es = ParallelProbeReview.Events(directory, m.RunId, "session-1");
+            DiagnosticEvent One(string type)
+            {
+                var matches = es.Where(e => e.Type == type).ToArray();
+                if (matches.Length != 1) throw new InvalidDataException($"Ожидалось одно событие «{type}», получено: {matches.Length}.");
+                return matches[0];
+            }
             var id = Contract.ReadJson<ProcessIdentity>(Path.Combine(logs, "session-1.pid.json")); var claim = Contract.ReadJson<SessionClaim>(Path.Combine(logs, "session-1.claim.json"));
             var boot = One("bootstrapValidated"); var ready = One("ready");
             if (id.Pid <= 0 || claim != new SessionClaim(m.RunId, 1, m.BuildId, id.Pid, id.StartedUtc) || es.Any(e => e.Pid != id.Pid || e.SessionIndex != 1 || e.SchemaVersion != Contract.SchemaVersion) ||
@@ -48,7 +54,21 @@ public static class UiSelection
             if (!FileMatches(before)) throw new InvalidDataException("Начальный хеш не связан с источником.");
             var cancels = es.Where(e => e.Type == "uiSelectionCancelled").ToArray();
             var cancelSequence = cancels.Length == 1 ? cancels[0].Sequence : long.MaxValue;
-            Check(() => { var after = One("uiDefaultFileAfter"); if (after.Sequence <= cancelSequence || !FileMatches(after)) throw new InvalidDataException("Завершающий хеш отсутствует, изменён или не связан."); hash = true; });
+            Check(() =>
+            {
+                var after = One("uiDefaultFileAfter");
+                if (!VerificationTarget.SamePath(after.Data.GetProperty("outputPath").GetString()!, model.OutputPath)) throw new InvalidDataException("Завершающий хеш относится к другому файлу.");
+                var value = after.Data.GetProperty("sha256").GetString(); var length = after.Data.GetProperty("length").GetInt64();
+                if (value == null || value.Length != 64 || !value.All(Uri.IsHexDigit) || length < 0) throw new InvalidDataException("Завершающий размер или SHA-256 некорректен.");
+                hashCompared = true; hash = FileMatches(after);
+                if (!hash) throw new InvalidDataException("Записанные размер/SHA-256 исходного файла до и после различаются.");
+            });
+            Check(() =>
+            {
+                var cancel = One("uiSelectionCancelled"); var after = One("uiDefaultFileAfter");
+                if (!(posted.Sequence < cancel.Sequence && cancel.Sequence < after.Sequence)) throw new InvalidDataException("Завершающий хеш получен вне требуемой фазы после отмены.");
+                hashPhase = true;
+            });
             Check(() => { var validated = One("uiDefaultSourceValidated"); if (validated.Sequence <= One("uiDefaultFileAfter").Sequence || validated.Data.GetProperty("sourceRunId").GetString() != t.RunId || validated.Data.GetProperty("modelsValidated").GetInt32() != t.Models.Length) throw new InvalidDataException("Повторная проверка источника не подтверждена."); models = t.Models.Length; });
             DiagnosticEvent? previous = null; long previousWindow = 0; DiagnosticEvent? previousProposal = null; string? previousChoice = null;
             foreach (var e in es.Where(e => e.Type == "uiDefaultSample")) Check(() =>
@@ -87,6 +107,6 @@ public static class UiSelection
             });
         }
         catch (Exception ex) { issues.Add(ex.Message); }
-        return new(issues.Count == 0, issues.Distinct().ToArray(), samples, false, choice && proposalStable, observed, stable, proposals, hash, models, documents, complete);
+        return new(issues.Count == 0, issues.Distinct().ToArray(), samples, false, choice && proposalStable, observed, stable, proposals, hash, models, documents, complete, hashCompared, hashPhase);
     }
 }
