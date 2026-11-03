@@ -43,6 +43,7 @@ public sealed class DiagnosticApplication : IExternalApplication
     private DialogRuleDispatcher? dialogDispatcher;
     private MessageInspectionProbe? messageInspection;
     private SavedFailureVerification? savedVerification;
+    private BatchReopenVerification? batchReopenVerification;
     private UiDefaultProbe? uiDefaultProbe;
     private string stage = "bootstrap";
     private string? outputPath;
@@ -239,6 +240,18 @@ public sealed class DiagnosticApplication : IExternalApplication
                 savedVerification.Run();
                 outputPath = null;
                 Finish("savedFailuresVerified", null);
+                return;
+            }
+            if (manifest.Operation == BatchReopenCheck.Operation)
+            {
+                batchReopenVerification = new BatchReopenVerification(ui, manifest, log, Call, model =>
+                {
+                    currentModel = new ProbeQueueModel(model.ModelIndex, model.SourcePath, Path.GetFileName(model.OutputPath));
+                    outputPath = model.OutputPath;
+                });
+                batchReopenVerification.Run();
+                outputPath = null;
+                Finish("batchReopenVerified", null);
                 return;
             }
             if (manifest.Operation == "verify-detach")
@@ -536,6 +549,11 @@ public sealed class DiagnosticApplication : IExternalApplication
         if (!active) return;
         try
         {
+            if (manifest!.Operation == BatchReopenCheck.Operation)
+            {
+                if (batchReopenVerification == null) throw new InvalidOperationException("Нет области проверки пакетных файлов.");
+                batchReopenVerification.Observe(e); return;
+            }
             if (manifest!.Operation == SavedFailures.Operation)
             {
                 if (savedVerification == null) throw new InvalidOperationException("Нет области проверки сохранённых файлов.");

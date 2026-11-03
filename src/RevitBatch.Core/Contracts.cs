@@ -63,6 +63,7 @@ public sealed record SessionManifest
     public int? SaveFailureModelIndex { get; init; }
     public VerificationTarget? Verification { get; init; }
     public SavedFailureTarget? SavedFailures { get; init; }
+    public BatchReopenTarget? BatchReopen { get; init; }
     public DialogRulesSnapshot? DialogRules { get; init; }
     public DialogRulesSnapshot? CoordinationRules { get; init; }
     public DialogRulesSnapshot? DimensionRules { get; init; }
@@ -76,7 +77,7 @@ public sealed record SessionManifest
         if (!Guid.TryParseExact(RunId, "N", out _) || (ParallelProbePlan.IsParallelOperation(Operation) ? SessionIndex < 1 || !BatchLocal.IsOperation(Operation) && SessionIndex > (Operation is ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation ? 3 : 2) : SessionIndex != 1)) throw new InvalidDataException("Неверный идентификатор задания или сеанса.");
         if (Token.Length != 64 || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(Token), Encoding.UTF8.GetBytes(token))) throw new InvalidDataException("Неверный токен задания.");
         if (Mode is not ("local" or "detach")) throw new InvalidDataException("Неизвестный режим.");
-        if (Operation is not ("probe" or "verify-detach" or RevitBatch.Core.SavedFailures.Operation or UiDefault.Operation or UiSelection.Operation or UiChoice.Operation or UiOpenMenu.Operation or "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or "probe-parallel" or "probe-parallel-queue" or MessageInspection.Operation or DimensionResolution.Operation or CoordinationResolution.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation or BatchLocal.RulesOperation or BatchFailures.Operation)) throw new InvalidDataException("Неизвестная операция задания.");
+        if (Operation is not ("probe" or "verify-detach" or RevitBatch.Core.SavedFailures.Operation or BatchReopenCheck.Operation or UiDefault.Operation or UiSelection.Operation or UiChoice.Operation or UiOpenMenu.Operation or "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or "probe-parallel" or "probe-parallel-queue" or MessageInspection.Operation or DimensionResolution.Operation or CoordinationResolution.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation or BatchLocal.Operation or BatchLocal.OptionsOperation or BatchLocal.RulesOperation or BatchFailures.Operation)) throw new InvalidDataException("Неизвестная операция задания.");
         MessageInspection.Validate(this);
         if ((DimensionRules != null) != (Operation is DimensionResolution.Operation or CoordinationResolution.Operation or BatchFailures.Operation)) throw new InvalidDataException("Правило размеров передано другой операции.");
         if (DimensionRules != null) DimensionResolution.Parse(DimensionRules);
@@ -120,6 +121,14 @@ public sealed record SessionManifest
             SavedFailures.Validate();
         }
         else if (SavedFailures != null) throw new InvalidDataException("Цель повторного открытия передана другой операции.");
+        if (Operation == BatchReopenCheck.Operation)
+        {
+            if (BatchReopen == null || BatchReopen.Models.Length == 0 || Mode != BatchReopen.Mode || Audit || OpenAllWorksets != BatchReopen.OpenAllWorksets ||
+                SourcePath != BatchReopen.Models[0].SourcePath || VerificationTarget.SamePath(RunDirectory, BatchReopen.RunDirectory))
+                throw new InvalidDataException("Параметры повторного открытия не соответствуют пакетному заданию.");
+            BatchReopen.Validate();
+        }
+        else if (BatchReopen != null) throw new InvalidDataException("Пакетная цель передана другой операции.");
         _ = RsnPath.Parse(SourcePath);
         if (!Path.IsPathFullyQualified(RunDirectory) || !Directory.Exists(LogsDirectory)) throw new InvalidDataException("Папка задания недоступна.");
         if (!ParallelProbePlan.IsParallelOperation(Operation) && File.Exists(Path.Combine(LogsDirectory, "parallel-plan.json")))

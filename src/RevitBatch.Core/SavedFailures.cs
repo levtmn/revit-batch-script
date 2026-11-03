@@ -26,7 +26,7 @@ public sealed record SavedFailureTarget(string RunDirectory, string RunId, strin
         var manifest = Contract.ReadJson<SessionManifest>(Path.Combine(logs, "session-1.manifest.json"));
         if (manifest.SchemaVersion != Contract.SchemaVersion || manifest.BuildId != plan.BuildId || manifest.RunId != plan.RunId || manifest.SessionIndex != 1 || manifest.Operation != plan.JobOperation ||
             !VerificationTarget.SamePath(manifest.RunDirectory, directory) || manifest.SourcePath != plan.Sources(1)[0] || !manifest.SequenceSources.SequenceEqual(plan.Sources(1)) ||
-            manifest.Mode != "detach" || manifest.Audit || !manifest.OpenAllWorksets || manifest.Verification != null || manifest.SavedFailures != null ||
+            manifest.Mode != "detach" || manifest.Audit || !manifest.OpenAllWorksets || manifest.Verification != null || manifest.SavedFailures != null || manifest.BatchReopen != null ||
             manifest.DialogRules != plan.DialogRules || manifest.DimensionRules != plan.DimensionRules || manifest.CoordinationRules != plan.CoordinationRules ||
             manifest.RuleRemovalSource != null || manifest.ParallelRules || manifest.SaveFailureModelIndex != null || manifest.Token.Length != 64 || manifest.Token.Any(c => !Uri.IsHexDigit(c)))
             throw new InvalidDataException("Манифест исходного задания не соответствует подтверждённому плану .27.");

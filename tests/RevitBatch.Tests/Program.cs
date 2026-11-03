@@ -31,6 +31,12 @@ if (args.FirstOrDefault() == "--saved-failure-tests")
     Console.WriteLine($"{count - failed}/{count} test groups passed.");
     return failed==0?0:1;
 }
+if (args.FirstOrDefault() == "--batch-reopen-tests")
+{
+    foreach (var test in BatchReopenTargetTests.Cases()) await TestAsync(test.Name, test.Run);
+    Console.WriteLine($"{count - failed}/{count} test groups passed.");
+    return failed == 0 ? 0 : 1;
+}
 if (args.FirstOrDefault() == "--batch-failure-tests")
 {
     foreach (var test in BatchFailuresTests.Cases()) await TestAsync(test.Name,test.Run);
@@ -50,7 +56,7 @@ if (args.FirstOrDefault() == "--parallel-rule-tests")
     return failed == 0 ? 0 : 1;
 }
 foreach (var test in BackgroundProbeTests.Cases().Concat(ThreeQueueProbeTests.Cases()).Concat(ParallelQueueProbeTests.Cases()).Concat(ParallelProbeTests.Cases())) await TestAsync(test.Name, test.Run);
-foreach (var test in UiDefaultTests.Cases().Concat(SavedFailuresTests.Cases()).Concat(BatchFailuresTests.Cases()).Concat(ParallelRuleTests.Cases()).Concat(RuleRemovalTests.Cases()).Concat(DialogRulesTests.Cases()).Concat(BatchOptionsTests.Cases()).Concat(BatchLocalTests.Cases())) await TestAsync(test.Name, test.Run);
+foreach (var test in UiDefaultTests.Cases().Concat(SavedFailuresTests.Cases()).Concat(BatchFailuresTests.Cases()).Concat(BatchReopenTargetTests.Cases()).Concat(ParallelRuleTests.Cases()).Concat(RuleRemovalTests.Cases()).Concat(DialogRulesTests.Cases()).Concat(BatchOptionsTests.Cases()).Concat(BatchLocalTests.Cases())) await TestAsync(test.Name, test.Run);
 foreach (var test in PrepareRunTests.Cases()) await TestAsync(test.Name, test.Run);
 foreach (var test in MessageInspectionTests.Cases().Concat(DimensionResolutionTests.Cases()).Concat(CoordinationResolutionTests.Cases())) await Test(test.Name, test.Run);
 foreach (var test in OutputPlanTests.Cases()) await Test(test.Name, test.Run);

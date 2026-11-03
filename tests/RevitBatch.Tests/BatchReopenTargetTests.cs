@@ -1,0 +1,242 @@
+using System.Text.Json.Nodes;
+using System.Text.Json;
+using RevitBatch.Core;
+
+internal static class BatchReopenTargetTests
+{
+    public static IEnumerable<(string Name, Func<Task> Run)> Cases()
+    {
+        foreach (var mode in new[] { "local", "detach" })
+        foreach (var audit in new[] { false, true })
+        foreach (var all in new[] { false, true })
+            yield return Case($"Batch reopen target binds every saved model: {mode}/{audit}/{all}", dir =>
+            {
+                var p = Seed(dir, mode, audit, all);
+                var target = BatchReopenTarget.Load(p.RunDirectory);
+                Check(target.Models.Length == 3 && target.Models.Select(m => m.SessionIndex).SequenceEqual([1, 1, 2]));
+                Check(target.Mode == mode && target.Audit == audit && target.OpenAllWorksets == all && target.RevitUser == "Ewg");
+                Check(target.Models.All(m => m.Length == 1234 && m.Sha256.Length == 64 && m.Worksets.Length == 2 && m.Worksets.All(w => w.WasOpen == all) && m.Worksets[0].Id == 0));
+                target.Validate();
+                foreach (var model in target.Models)
+                {
+                    var snapshot = new BatchReopenSnapshot(model.SessionIndex, model.ModelIndex, model.OutputPath,
+                        mode == "detach" ? model.OutputPath : model.SourcePath, true, false, false, false, 1, false,
+                        model.Worksets.Select(w => new WorksetSnapshot(w.Id, w.Name, all, "", false, null)).ToArray(), model.Length, model.Sha256);
+                    BatchReopenCheck.Check(target, model, snapshot);
+                    foreach (var invalid in new[] { snapshot with { SourceSessionIndex = 99 }, snapshot with { ModelIndex = 99 },
+                        snapshot with { PathName = dir }, snapshot with { CentralPath = mode == "detach" ? dir : "RSN://revit/Other.rvt" },
+                        snapshot with { IsDetached = true }, snapshot with { IsWorkshared = false }, snapshot with { IsModified = true },
+                        snapshot with { IsReadOnly = true }, snapshot with { MainDocuments = 2 }, snapshot with { IsActiveDocument = true },
+                        snapshot with { LengthAfter = model.Length + 1 }, snapshot with { Sha256After = new string('0', 64) },
+                        snapshot with { Worksets = [] }, snapshot with { Worksets = snapshot.Worksets.Select(w => w with { IsOpen = !all }).ToArray() },
+                        snapshot with { Worksets = snapshot.Worksets.Select(w => w with { Name = "wrong" }).ToArray() } })
+                        Throws(() => BatchReopenCheck.Check(target, model, invalid));
+                    if (mode == "detach") Throws(() => BatchReopenCheck.Check(target, model, snapshot with { Worksets = snapshot.Worksets.Select(w => w with { Owner = "other" }).ToArray() }));
+                }
+            });
+        foreach (var kind in new[] { "changedBytes", "changedLength", "missingFile", "changedEvents", "changedModel", "changedWorksets", "missingIdentity", "duplicateId", "missingSnapshot", "wrongBuild", "differentDirectory" })
+            yield return Case("Batch reopen target rejects changed or incomplete evidence: " + kind, dir =>
+            {
+                var p = Seed(dir, "detach", false, true); var target = BatchReopenTarget.Load(p.RunDirectory); var path = target.Models[0].OutputPath;
+                if (kind == "changedBytes") { var bytes = File.ReadAllBytes(path); bytes[0] ^= 1; File.WriteAllBytes(path, bytes); }
+                if (kind == "changedLength") File.AppendAllText(path, "x");
+                if (kind == "missingFile") File.Delete(path);
+                if (kind == "changedEvents") File.AppendAllText(Path.Combine(p.RunDirectory, "_logs", "session-1.events.jsonl"), "broken\n");
+                if (kind == "changedModel") target = target with { Models = [target.Models[0] with { SourcePath = "RSN://revit/Other.rvt" }, .. target.Models.Skip(1)] };
+                if (kind == "changedWorksets") target = target with { Models = [target.Models[0] with { Worksets = [] }, .. target.Models.Skip(1)] };
+                if (kind == "wrongBuild") target = target with { BuildId = "other" };
+                if (kind == "differentDirectory") target = target with { RunDirectory = dir };
+                if (kind is "missingIdentity" or "duplicateId" or "missingSnapshot")
+                    ParallelQueueProbeTests.Edit(p.RunDirectory, 1, events =>
+                    {
+                        var i = events.FindIndex(e => e.Type == "documentSnapshot" && e.Stage == "afterRelinquish");
+                        if (kind == "missingSnapshot") { events.RemoveAt(i); return; }
+                        var node = JsonNode.Parse(events[i].Data.GetRawText())!; var sets = node["worksets"]!.AsArray();
+                        if (kind == "missingIdentity") sets[0]!.AsObject().Remove("name");
+                        else sets.Add(sets[0]!.DeepClone());
+                        events[i] = events[i] with { Data = System.Text.Json.JsonSerializer.SerializeToElement(node, Contract.Json) };
+                    });
+                Throws(target.Validate);
+            });
+        foreach (var mode in new[] { "local", "detach" })
+        foreach (var all in new[] { false, true })
+            yield return Case($"Batch reopen receipt proves every bound snapshot: {mode}/{all}", dir =>
+            {
+                var manifest = SeedVerification(dir, mode, all);
+                var result = BatchReopenCheck.Review(manifest.RunDirectory);
+                Check(result.Passed && result.ModelsChecked == 3 && !result.StoredDefaultVerified);
+                var reportPath = ReportExporter.Export(manifest.RunDirectory);
+                var report = File.ReadAllText(reportPath);
+                Check(report.Contains("ПОВТОРНОЕ ОТКРЫТИЕ ПАКЕТА") && !report.Contains(manifest.Token));
+                var source = ReportExporter.Export(manifest.BatchReopen!.RunDirectory);
+                var combined = CampaignReports.CreateBatchHandoff(source, reportPath, manifest.RunDirectory, manifest.BatchReopen, manifest.RunId);
+                Check(File.Exists(combined) && !File.ReadAllText(combined).Contains(manifest.Token));
+                Throws(() => CampaignReports.CreateBatchHandoff(source, reportPath, manifest.RunDirectory, manifest.BatchReopen with { RunId = Guid.NewGuid().ToString("N") }, manifest.RunId));
+            });
+        yield return Case("Batch reopen receipt allows a scoped manual missing-link prompt", dir =>
+        {
+            var manifest = SeedVerification(dir, "detach", true); var path = Path.Combine(manifest.LogsDirectory, "session-1.events.jsonl");
+            var events = EventReader.Read(path).Events; var index = events.FindIndex(e => e.Type == "apiStarting" && e.Stage.EndsWith("OpenDocumentFile"));
+            var model = manifest.BatchReopen!.Models[0]; var anchor = events[index];
+            events.Insert(index + 1, anchor with { Type = "awaitingUser", Data = JsonSerializer.SerializeToElement(new { dialogId = "TaskDialog_Unresolved_References", action = "manual", outputPath = model.OutputPath }, Contract.Json) });
+            Write(path, events); Check(BatchReopenCheck.Review(manifest.RunDirectory).Passed);
+        });
+        foreach (var kind in new[] { "wrongPid", "wrongUser", "missingCallback", "extraCallback", "badHash", "modified", "wrongWorksets", "missingClose", "missingObserved", "lateObserved", "differentObserved", "reopenAudit", "saveTimeHashClaim", "extraSave", "wrongApiIndex", "wrongStage", "unknownEvent", "dialogOutsideOpen", "unknownDialog", "wrongSourceSession", "missingResult", "wrongCommand", "missingSelection", "missingMonitor", "wrongMonitorPid", "wrongTarget" })
+            yield return Case("Batch reopen receipt rejects " + kind, dir =>
+            {
+                var manifest = SeedVerification(dir, "detach", true); var path = Path.Combine(manifest.LogsDirectory, "session-1.events.jsonl");
+                var events = EventReader.Read(path).Events;
+                var index = events.FindIndex(e => e.Type == "batchReopenSnapshot");
+                if (kind == "wrongPid") events[index] = events[index] with { Pid = 99999 };
+                if (kind == "wrongUser") { index = events.FindIndex(e => e.Type == "ready"); var n = JsonNode.Parse(events[index].Data.GetRawText())!; n["username"] = "Other"; events[index] = events[index] with { Data = JsonSerializer.SerializeToElement(n, Contract.Json) }; }
+                if (kind == "missingCallback") events.RemoveAt(events.FindIndex(e => e.Type == "externalEventRaised"));
+                if (kind == "extraCallback") events.Insert(index, events.First(e => e.Type == "externalEventRaised"));
+                if (kind is "badHash" or "modified" or "wrongWorksets" or "wrongSourceSession")
+                {
+                    var n = JsonNode.Parse(events[index].Data.GetRawText())!;
+                    if (kind == "badHash") n["sha256After"] = new string('0', 64);
+                    if (kind == "modified") n["isModified"] = true;
+                    if (kind == "wrongWorksets") n["worksets"]![0]!["isOpen"] = false;
+                    if (kind == "wrongSourceSession") n["sourceSessionIndex"] = 99;
+                    events[index] = events[index] with { Data = JsonSerializer.SerializeToElement(n, Contract.Json) };
+                }
+                if (kind == "missingClose") events.RemoveAt(events.FindIndex(e => e.Type == "apiReturned" && e.Stage.EndsWith("CloseWithoutSaving")));
+                if (kind == "missingObserved") events.RemoveAt(events.FindIndex(e => e.Type == "batchReopenDocumentObserved"));
+                if (kind == "lateObserved")
+                {
+                    var i = events.FindIndex(e => e.Type == "batchReopenDocumentObserved"); var e = events[i]; events.RemoveAt(i);
+                    events.Insert(events.FindIndex(x => x.Type == "batchReopenFileAfter") + 1, e);
+                }
+                if (kind == "differentObserved")
+                {
+                    var i = events.FindIndex(e => e.Type == "batchReopenDocumentObserved"); var n = JsonNode.Parse(events[i].Data.GetRawText())!; n["isModified"] = true;
+                    events[i] = events[i] with { Data = JsonSerializer.SerializeToElement(n, Contract.Json) };
+                }
+                if (kind is "reopenAudit" or "saveTimeHashClaim")
+                {
+                    var i = events.FindIndex(e => e.Type == "batchReopenStarted"); var n = JsonNode.Parse(events[i].Data.GetRawText())!;
+                    if (kind == "reopenAudit") n["reopenAudit"] = true; else n["sourceHashRecordedAt"] = "save";
+                    events[i] = events[i] with { Data = JsonSerializer.SerializeToElement(n, Contract.Json) };
+                }
+                if (kind == "extraSave") events.Insert(index, events[index] with { Type = "apiStarting", Stage = "Save" });
+                if (kind == "wrongApiIndex")
+                {
+                    var i = events.FindIndex(e => e.Type == "apiStarting"); var n = JsonNode.Parse(events[i].Data.GetRawText())!; n["modelIndex"] = 99;
+                    events[i] = events[i] with { Data = JsonSerializer.SerializeToElement(n, Contract.Json) };
+                }
+                if (kind == "wrongStage") events[index] = events[index] with { Stage = "foreign" };
+                if (kind == "unknownEvent") events.Insert(index, events[index] with { Type = "mystery" });
+                if (kind is "dialogOutsideOpen" or "unknownDialog")
+                {
+                    var open = events.FindIndex(e => e.Type == "apiStarting" && e.Stage.EndsWith("OpenDocumentFile"));
+                    var e = events[open]; var model = manifest.BatchReopen!.Models[0];
+                    var d = e with { Type = "awaitingUser", Data = JsonSerializer.SerializeToElement(new { dialogId = kind == "unknownDialog" ? "Unknown" : "TaskDialog_Unresolved_References", action = "manual", outputPath = model.OutputPath }, Contract.Json) };
+                    events.Insert(kind == "unknownDialog" ? open + 1 : index, d);
+                }
+                if (kind == "missingResult") File.Delete(Path.Combine(manifest.LogsDirectory, "session-1.result.json"));
+                if (kind == "wrongCommand")
+                {
+                    var f = Path.Combine(manifest.LogsDirectory, "launcher.events.jsonl");
+                    var l = EventReader.Read(f).Events; l[0] = l[0] with { Data = JsonSerializer.SerializeToElement(new { command = "--probe" }, Contract.Json) }; Write(f, l);
+                }
+                if (kind == "missingSelection")
+                {
+                    var f = Path.Combine(manifest.LogsDirectory, "launcher.events.jsonl"); var l = EventReader.Read(f).Events;
+                    l.RemoveAll(e => e.Type == "batchReopenSelected"); Write(f, l);
+                }
+                if (kind is "missingMonitor" or "wrongMonitorPid")
+                {
+                    var f = Path.Combine(manifest.LogsDirectory, "session-launcher.events.jsonl"); var monitor = EventReader.Read(f).Events;
+                    if (kind == "missingMonitor") monitor.RemoveAll(e => e.Type == "sessionFinished");
+                    else { var i = monitor.FindIndex(e => e.Type == "processStarted"); var n = JsonNode.Parse(monitor[i].Data.GetRawText())!; n["pid"] = 99999; monitor[i] = monitor[i] with { Data = JsonSerializer.SerializeToElement(n, Contract.Json) }; }
+                    Write(f, monitor);
+                }
+                if (kind == "wrongTarget") manifest = manifest with { BatchReopen = manifest.BatchReopen! with { RevitUser = "Other" } };
+                if (kind == "wrongTarget") Contract.WriteJson(Path.Combine(manifest.LogsDirectory, "session-1.manifest.json"), manifest);
+                Write(path, events);
+                Check(!BatchReopenCheck.Review(manifest.RunDirectory).Passed);
+            });
+    }
+
+    private static SessionManifest SeedVerification(string dir, string mode, bool all)
+    {
+        var p = Seed(Path.Combine(dir, "source"), mode, false, all); var target = BatchReopenTarget.Load(p.RunDirectory);
+        var output = Path.Combine(dir, "verify"); Directory.CreateDirectory(Path.Combine(output, "_logs"));
+        var m = new SessionManifest { RunDirectory = output, SourcePath = target.Models[0].SourcePath, Mode = mode, Audit = false,
+            OpenAllWorksets = all, Operation = BatchReopenCheck.Operation, BatchReopen = target };
+        Contract.WriteJson(Path.Combine(m.LogsDirectory, "session-1.manifest.json"), m);
+        Contract.WriteJson(Path.Combine(m.LogsDirectory, "run-plan.json"), new { m.RunId, m.BuildId, m.RunDirectory, m.Operation, batchReopen = target });
+        var id = new ProcessIdentity(Environment.ProcessId, DateTimeOffset.UtcNow.AddMinutes(-1));
+        Contract.WriteJson(Path.Combine(m.LogsDirectory, "session-1.pid.json"), id);
+        Contract.WriteJson(Path.Combine(m.LogsDirectory, "session-1.claim.json"), new SessionClaim(m.RunId, 1, m.BuildId, id.Pid, id.StartedUtc));
+        var launcher = new EventWriter(m.LogsDirectory, m.RunId, "launcher"); launcher.Write("launcherStarting", "startup", new { command = "--verify-batch-reopen" });
+        launcher.Write("batchReopenSelected", "verification", new { target.RunId, target.RunDirectory, models = target.Models.Select(x => new { x.SessionIndex, x.ModelIndex, x.OutputPath, x.Sha256 }) });
+        var log = new EventWriter(m.LogsDirectory, m.RunId, "session-1", 1);
+        var exe = Path.Combine(dir, "Revit.exe");
+        log.Write("bootstrapValidated", "bootstrap", new { pid = id.Pid, processStart = id.StartedUtc, fileVersion = Contract.RevitVersion, exe });
+        log.Write("applicationInitialized", "startup"); log.Write("externalEventRaised", "scheduler", new { result = "Accepted" });
+        log.Write("ready", "execute", new { pid = id.Pid, versionBuild = Contract.RevitVersion, username = target.RevitUser, buildId = m.BuildId, journalPath = Path.Combine(dir, "journal.txt") });
+        log.Write("batchReopenStarted", "batchReopen", new { sourceRunId = target.RunId, documentsBefore = 0, automaticResponses = false, saveOrSynchronize = false, storedDefaultTested = false, explicitWorksets = true, openAllWorksets = all, reopenAudit = false, detachOption = "DoNotDetach", modelCount = target.Models.Length, sourceHashRecordedAt = "verificationPreparation" });
+        foreach (var model in target.Models)
+        {
+            var data = new { sourceSessionIndex = model.SessionIndex, modelIndex = model.ModelIndex, model.SourcePath, model.OutputPath, model.Length, model.Sha256 };
+            log.Write("batchReopenFileBefore", "batchReopen", data);
+            var prefix = $"BatchReopen.{model.SessionIndex}.{model.ModelIndex}.";
+            foreach (var type in new[] { "apiStarting", "apiReturned" }) log.Write(type, prefix + "OpenDocumentFile", data);
+            var snapshot = new BatchReopenSnapshot(model.SessionIndex, model.ModelIndex, model.OutputPath,
+                mode == "detach" ? model.OutputPath : model.SourcePath, true, false, false, false, 1, false,
+                model.Worksets.Select(w => new WorksetSnapshot(w.Id, w.Name, all, "", false, null)).ToArray(), 0, "");
+            log.Write("batchReopenDocumentObserved", "batchReopen", snapshot);
+            foreach (var type in new[] { "apiStarting", "apiReturned" }) log.Write(type, prefix + "CloseWithoutSaving", data);
+            log.Write("batchReopenFileAfter", "batchReopen", data);
+            log.Write("batchReopenSnapshot", "batchReopen", snapshot with { LengthAfter = model.Length, Sha256After = model.Sha256 });
+        }
+        log.Write("batchReopenCompleted", "batchReopen", new { documentsAfter = 0, modelsChecked = target.Models.Length });
+        var events = EventReader.Read(log.PrimaryPath).Events; Write(log.PrimaryPath, events);
+        var result = new SessionResult(m.RunId, 1, "batchReopenVerified", null, null, events[0].TimestampUtc.AddSeconds(1));
+        Contract.WriteJson(Path.Combine(m.LogsDirectory, "session-1.result.json"), result);
+        var monitor = new EventWriter(m.LogsDirectory, m.RunId, "session-launcher");
+        monitor.Write("confirmed", "launch", new { runDirectory = m.RunDirectory });
+        monitor.Write("processStarting", "Process.Start", new { exe });
+        monitor.Write("processStarted", "launch", new { pid = id.Pid, startedUtc = id.StartedUtc });
+        monitor.Write("sessionFinished", "monitor", new { result });
+        var monitorEvents = EventReader.Read(monitor.PrimaryPath).Events;
+        monitorEvents[0] = monitorEvents[0] with { TimestampUtc = result.FinishedUtc.AddSeconds(1) }; Write(monitor.PrimaryPath, monitorEvents);
+        return m;
+    }
+    private static void Write(string path, List<DiagnosticEvent> events) => File.WriteAllLines(path, events.Select((e, i) => JsonSerializer.Serialize(e with { Sequence = i + 1, TimestampUtc = events[0].TimestampUtc.AddMilliseconds(i), ElapsedMs = i }, Contract.Json)));
+
+    private static ParallelProbePlan Seed(string dir, string mode, bool audit, bool all)
+    {
+        var p = BatchFailuresTests.Setup(dir, mode, audit, all); BatchFailuresTests.Seed(p);
+        foreach (var session in Enumerable.Range(1, p.SessionCount))
+        {
+            foreach (var model in BatchLocal.Models(p, session, "Ewg")) File.WriteAllBytes(Path.Combine(p.RunDirectory, model.OutputFileName), new byte[1234]);
+            ParallelQueueProbeTests.Edit(p.RunDirectory, session, events =>
+            {
+                for (var i = 0; i < events.Count; i++)
+                {
+                    if (events[i].Type != "documentSnapshot") continue;
+                    var node = JsonNode.Parse(events[i].Data.GetRawText())!;
+                    var sets = node["worksets"]!.AsArray(); sets[0]!["id"] = 0; sets[0]!["name"] = "Рабочий набор 1";
+                    var second = sets[0]!.DeepClone(); second["id"] = 183; second["name"] = "Общие уровни и сетки"; sets.Add(second);
+                    events[i] = events[i] with { Data = System.Text.Json.JsonSerializer.SerializeToElement(node, Contract.Json) };
+                }
+            });
+        }
+        Check(ParallelProbeReview.Evaluate(p.RunDirectory).Passed);
+        return p;
+    }
+    private static (string, Func<Task>) Case(string name, Action<string> action) => (name, () =>
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "RB-reopen-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+        try { action(dir); } finally { Directory.Delete(dir, true); }
+        return Task.CompletedTask;
+    });
+    private static void Check(bool ok) { if (!ok) throw new Exception("Batch reopen target failed"); }
+    private static void Throws(Action action)
+    {
+        try { action(); } catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or System.Text.Json.JsonException or KeyNotFoundException or ArgumentException) { return; }
+        throw new Exception("Expected rejected reopen target");
+    }
+}

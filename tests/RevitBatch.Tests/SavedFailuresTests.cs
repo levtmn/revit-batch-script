@@ -40,6 +40,13 @@ internal static class SavedFailuresTests
             var node = JsonNode.Parse(File.ReadAllText(p))!; node["sourcePath"] = "RSN://revit/Other.rvt"; File.WriteAllText(p, node.ToJsonString()); Throws(() => SavedFailureTarget.Load(t.RunDirectory));
             p = Path.Combine(t.RunDirectory, "_logs", "parallel-plan.json"); node = JsonNode.Parse(File.ReadAllText(p))!; node["buildId"] = Contract.BuildId; File.WriteAllText(p, node.ToJsonString()); Throws(() => SavedFailureTarget.Load(t.RunDirectory));
         });
+        yield return Case("Pinned legacy source rejects unrelated batch reopen data", dir =>
+        {
+            var t = Source(dir); var path = Path.Combine(t.RunDirectory, "_logs", "session-1.manifest.json");
+            var node = JsonNode.Parse(File.ReadAllText(path))!;
+            node["batchReopen"] = JsonSerializer.SerializeToNode(new BatchReopenTarget(t.RunDirectory, t.RunId, t.BuildId, t.RevitUser, "detach", false, true, []), Contract.Json);
+            File.WriteAllText(path, node.ToJsonString()); Throws(() => SavedFailureTarget.Load(t.RunDirectory));
+        });
         yield return Case("Saved snapshot requires absent deleted dimension, typed retained links and released open worksets", dir =>
         {
             var t = Source(dir); var m = t.Models[0]; var s = Snapshot(m); SavedFailures.CheckSnapshot(m, s);

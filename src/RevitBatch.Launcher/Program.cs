@@ -51,7 +51,7 @@ try
         Console.WriteLine("Отчёт: " + ReportExporter.Export(Unquote(path)));
         return 0;
     }
-    if (command is not ("--diagnose" or "--probe" or "--verify-detach" or "--probe-sequence" or "--probe-save-failure" or "--probe-saveas-failure" or "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu")) throw new ArgumentException("Неизвестный режим. Используйте --inspect-open-menu, --inspect-workset-choice, --inspect-ui-selection, --inspect-ui-default, --verify-saved-failures, --probe-coordination, --probe-dimension, --inspect-messages, --probe-parallel-rules, --probe-rule-removal, --batch-rules, --batch, --batch-local, --prepare-run, --probe-background, --probe-three-queues, --probe-parallel-queue, --probe-parallel, --preview-plan, --check-list-server, --validate-list, --diagnose, --probe, --probe-sequence, --probe-save-failure, --probe-saveas-failure, --verify-detach, --export-report, --install-addin или --uninstall-addin.");
+    if (command is not ("--diagnose" or "--probe" or "--verify-detach" or "--probe-sequence" or "--probe-save-failure" or "--probe-saveas-failure" or "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu" or "--verify-batch-reopen")) throw new ArgumentException("Неизвестный режим. Используйте --inspect-open-menu, --inspect-workset-choice, --inspect-ui-selection, --inspect-ui-default, --verify-saved-failures, --probe-coordination, --probe-dimension, --inspect-messages, --probe-parallel-rules, --probe-rule-removal, --batch-rules, --batch, --batch-local, --prepare-run, --probe-background, --probe-three-queues, --probe-parallel-queue, --probe-parallel, --preview-plan, --check-list-server, --validate-list, --diagnose, --probe, --probe-sequence, --probe-save-failure, --probe-saveas-failure, --verify-detach, --export-report, --install-addin или --uninstall-addin.");
     var runId = Guid.NewGuid().ToString("N");
     runDirectory = Path.Combine(Contract.LocalLogs, runId);
     var logs = Path.Combine(runDirectory, "_logs");
@@ -65,7 +65,7 @@ try
     var buildInfo = Path.Combine(AppContext.BaseDirectory, "build-info.json");
     if (File.Exists(buildInfo)) File.Copy(buildInfo, Path.Combine(logs, "build-info.json"));
     Console.WriteLine("Папка диагностического задания: " + runDirectory);
-    if (command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu")
+    if (command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu" or "--verify-batch-reopen")
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Исследование сообщений выполняется на Windows с Revit 2025.1.");
         if (!EnvironmentProbe.IsTarget(EnvironmentProbe.FindRevit(settings))) throw new InvalidOperationException("Требуется Revit 2025.1 (сборка 25.1.0.44).");
@@ -82,11 +82,19 @@ try
     DialogRulesSnapshot? coordinationRules=null;
     VerificationTarget? verification = null;
     SavedFailureTarget? savedFailures = null;
+    BatchReopenTarget? batchReopen = null;
     string[] sequenceSources = [];
     RsnPath source;
     string mode;
     bool audit, all;
-    if (command is "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu")
+    if (command == "--verify-batch-reopen")
+    {
+        var selected = args.Length > 1 ? args[1] : Read("Укажите папку результатов завершённого пакетного задания:");
+        batchReopen = BatchReopenTarget.Load(Unquote(selected));
+        source = RsnPath.Parse(batchReopen.Models[0].SourcePath); mode = batchReopen.Mode; audit = false; all = batchReopen.OpenAllWorksets;
+        log.Write("batchReopenSelected", "verification", new { batchReopen.RunId, batchReopen.RunDirectory, models = batchReopen.Models.Select(m => new { m.SessionIndex, m.ModelIndex, m.OutputPath, m.Sha256 }) });
+    }
+    else if (command is "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu")
     {
         savedFailures = ReadSavedFailureTarget(args.Length > 1 ? args[1] : null);
         source = RsnPath.Parse(savedFailures.Models[0].SourcePath); mode = "detach"; audit = false; all = true;
@@ -151,12 +159,14 @@ try
     }
     var output = OutputFolderPrompt.Read(Console.In, Console.Out, log);
     var sources = sequenceSources.Length == 0 ? new[] { source } : sequenceSources.Select(RsnPath.Parse).ToArray();
-    var checks = savedFailures == null ? await RestProbe.CheckModels(settings, sources, log) : new Dictionary<string,string>();
+    var checks = savedFailures == null && batchReopen == null ? await RestProbe.CheckModels(settings, sources, log) : new Dictionary<string,string>();
     foreach (var item in checks) log.Write("precheck", "REST", new { source = item.Key, outcome = item.Value });
     if (checks.Any(c => c.Value == "missing")) throw new InvalidOperationException("Модель отсутствует в успешно прочитанном списке Models сервера. Revit не запущен.\n" + string.Join('\n', checks.Where(c => c.Value == "missing").Select(c => c.Key)));
     if (checks.Any(c => c.Value == "unverified") && ReadChoice("Наличие модели не подтверждено REST.\n[1] - Продолжить без проверки\n[2] - Отмена", "1", "2") == "2")
     { log.Write("cancelled", "confirmation"); Console.WriteLine("Отчёт: " + ReportExporter.Export(runDirectory)); return 0; }
-    if (command == "--inspect-open-menu")
+    if (batchReopen != null)
+        Console.WriteLine($"Повторное открытие {batchReopen.Models.Length} сохранённых моделей из {batchReopen.RunDirectory}.\nПеред продолжением закройте эти модели во всех других сеансах Revit.\nБудет запущен новый Revit; модели откроются по очереди в фоне с явно заданным режимом наборов и закроются без сохранения.\nСохранённый UI-режим и геометрия этим способом не проверяются. Неизвестные окна обрабатываются вручную; при таком окне верните частичный TXT.");
+    else if (command == "--inspect-open-menu")
     {
         Console.WriteLine($"Осмотр МЕНЮ без открытия модели.\n1. В окне «Открыть» перейдите в папку {savedFailures!.RunDirectory}.\n2. ОДИН РАЗ щёлкните {Path.GetFileName(savedFailures.Models[0].OutputPath)}, подождите 3 секунды.\n3. ОДИН РАЗ нажмите только маленькую стрелку ВНИЗ справа от «Открыть».\n4. Оставьте меню раскрытым 10 секунд; пункты не выбирайте.\n5. Нажмите Esc ОДИН РАЗ, чтобы закрыть меню; затем МЫШЬЮ «Отмена» в окне «Открыть».\nЕсли Esc закрыл всё окно, повторно ничего не нажимайте — дождитесь отчёта.\nПри неизвестном окне/замене: Export-Diagnostics.cmd, затем «Отмена». Замену/штемпель не выбирать. Инструкция: ПРОВЕРКА меню открытия.txt.");
     }
@@ -191,12 +201,13 @@ try
         Console.WriteLine($"Модель: {source.Normalized}\nРежим: {mode}; Audit: {audit}; все рабочие наборы: {all}\nПапка результатов: {output}\\Revit_Batch_<время>\nСинхронизация с исходной моделью не выполняется.");
     if (ReadChoice("Начать обработку?\n[1] - Да\n[2] - Нет", "1", "2") == "2")
     { log.Write("cancelled", "confirmation"); Console.WriteLine("Отчёт: " + ReportExporter.Export(runDirectory)); return 0; }
-    if (command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu")
+    if (command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu" or "--verify-batch-reopen")
     {
         Installer.RequireCurrentBuild();
         if (!EnvironmentProbe.IsTarget(EnvironmentProbe.FindRevit(settings))) throw new InvalidOperationException("Сборка Revit изменилась после подтверждения; исследование отменено.");
     }
     savedFailures?.Validate();
+    batchReopen?.Validate();
     var originalDirectory = runDirectory;
     runDirectory = CreateRunDirectory(output);
     var targetLogs = Path.Combine(runDirectory, "_logs");
@@ -204,10 +215,10 @@ try
     logs = targetLogs;
     log = new EventWriter(logs, runId, "session-launcher");
     log.Write("confirmed", "launch", new { originalDirectory, runDirectory });
-    var manifest = new SessionManifest { RunId = runId, RunDirectory = runDirectory, SourcePath = source.Normalized, Mode = mode, Audit = audit, OpenAllWorksets = all, DimensionRules=dimensionRules, CoordinationRules=coordinationRules, Operation = command=="--inspect-open-menu" ? UiOpenMenu.Operation : command=="--inspect-workset-choice" ? UiChoice.Operation : command=="--inspect-ui-selection" ? UiSelection.Operation : command=="--inspect-ui-default" ? UiDefault.Operation : command=="--verify-saved-failures" ? SavedFailures.Operation : command=="--probe-coordination" ? CoordinationResolution.Operation : command=="--probe-dimension" ? DimensionResolution.Operation : command == "--inspect-messages" ? MessageInspection.Operation : command == "--probe-saveas-failure" ? "probe-saveas-failure" : command == "--probe-save-failure" ? "probe-save-failure" : command == "--probe-sequence" ? "probe-sequence" : verification == null ? "probe" : "verify-detach", Verification = verification, SavedFailures = savedFailures, SequenceSources = sequenceSources, SaveFailureModelIndex = command is "--probe-save-failure" or "--probe-saveas-failure" ? 1 : null };
+    var manifest = new SessionManifest { RunId = runId, RunDirectory = runDirectory, SourcePath = source.Normalized, Mode = mode, Audit = audit, OpenAllWorksets = all, DimensionRules=dimensionRules, CoordinationRules=coordinationRules, Operation = command=="--verify-batch-reopen" ? BatchReopenCheck.Operation : command=="--inspect-open-menu" ? UiOpenMenu.Operation : command=="--inspect-workset-choice" ? UiChoice.Operation : command=="--inspect-ui-selection" ? UiSelection.Operation : command=="--inspect-ui-default" ? UiDefault.Operation : command=="--verify-saved-failures" ? SavedFailures.Operation : command=="--probe-coordination" ? CoordinationResolution.Operation : command=="--probe-dimension" ? DimensionResolution.Operation : command == "--inspect-messages" ? MessageInspection.Operation : command == "--probe-saveas-failure" ? "probe-saveas-failure" : command == "--probe-save-failure" ? "probe-save-failure" : command == "--probe-sequence" ? "probe-sequence" : verification == null ? "probe" : "verify-detach", Verification = verification, SavedFailures = savedFailures, BatchReopen = batchReopen, SequenceSources = sequenceSources, SaveFailureModelIndex = command is "--probe-save-failure" or "--probe-saveas-failure" ? 1 : null };
     var manifestPath = Path.Combine(logs, "session-1.manifest.json");
     Contract.WriteJson(manifestPath, manifest);
-    Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId, buildId = Contract.BuildId, sessionIndex = 1, source = source.Normalized, mode, audit, openAllWorksets = all, operation = manifest.Operation, sequenceSources, manifest.SaveFailureModelIndex, verification, savedFailures, runDirectory, initialDiagnosticDirectory = originalDirectory, manifest.DimensionRules, manifest.CoordinationRules });
+    Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId, buildId = Contract.BuildId, sessionIndex = 1, source = source.Normalized, mode, audit, openAllWorksets = all, operation = manifest.Operation, sequenceSources, manifest.SaveFailureModelIndex, verification, savedFailures, batchReopen, runDirectory, initialDiagnosticDirectory = originalDirectory, manifest.DimensionRules, manifest.CoordinationRules });
     if (manifest.SaveFailureModelIndex != null) log.Write("testFaultInjectionEnabled", "testFaultInjection", new { manifest.SaveFailureModelIndex, mode = command == "--probe-saveas-failure" ? "directoryCollision" : "readOnlyLocalFile", automaticRetry = false });
     Contract.WriteJson(Path.Combine(originalDirectory, "_logs", "run-location.json"), new RunLocation(runId, runDirectory));
     var start = new ProcessStartInfo(exe!) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe!)! };
@@ -234,7 +245,8 @@ try
         var paths = new[] { Path.Combine(logs, "session-1.events.jsonl"), Path.Combine(Contract.LocalLogs, runId, "session-1.events.jsonl"), Path.Combine(Path.GetTempPath(), "RevitBatch", runId, "session-1.events.jsonl") };
         foreach (var e in paths.Where(File.Exists).SelectMany(p => EventReader.Read(p).Events).Where(e => e.RunId == runId && e.Sequence > printed).OrderBy(e => e.Sequence))
         {
-            var modelLabel = e.Data.TryGetProperty("modelIndex", out var index) && index.ValueKind == JsonValueKind.Number ? $" {index}/{(command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" ? 1 : 2)}" : "";
+            var modelLabel = e.Data.TryGetProperty("modelIndex", out var index) && index.ValueKind == JsonValueKind.Number
+                ? command == "--verify-batch-reopen" ? $" модель {index}" : $" {index}/{(command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" ? 1 : 2)}" : "";
             Console.WriteLine($"[Сеанс 1]{modelLabel} {e.Stage}: {e.Type}"); printed = e.Sequence;
             if (e.Pid != revit.Id) log.Write("pidMismatch", "monitor", new { expected = revit.Id, reported = e.Pid });
             if (!selectionHintShown && command == "--inspect-workset-choice" && e.Pid == revit.Id && e.Type == "uiDefaultSample")
@@ -246,9 +258,9 @@ try
                     selectionHintShown = true;
                 }
             }
-            if (command is not ("--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu") && e.Type is ("probeCompleted" or "probeFailed" or "verificationCompleted" or "verificationFailed" or "sequenceCompleted" or "sequenceFailed" or "failedToStart")) terminalType = e.Type;
+            if (command is not ("--verify-batch-reopen" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu") && e.Type is ("probeCompleted" or "probeFailed" or "verificationCompleted" or "verificationFailed" or "sequenceCompleted" or "sequenceFailed" or "failedToStart")) terminalType = e.Type;
             // Inspection completion is published before its result file: wait for the file, or an explicit write failure.
-            if ((command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu") && e.Type == "resultWriteFailed") terminalType = e.Type;
+            if ((command is "--verify-batch-reopen" or "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu") && e.Type == "resultWriteFailed") terminalType = e.Type;
         }
         if (!warned && clock.Elapsed.TotalSeconds > settings.ReadinessWarningSeconds)
         { Console.WriteLine("Ожидание продолжается. Проверьте диалоги и запрос загрузки add-in в Revit. Процесс по таймеру не завершается."); warned = true; }
@@ -304,6 +316,27 @@ try
             ? $"Исследование завершено. Событий FailuresProcessing: {check.FailureMessages}; кандидатов из ТЗ: {check.ObservedCandidates.Length}. Автоматические исправления не проверялись. Модель не сохранена."
             : "Исследование подтверждено не полностью: " + string.Join("; ", check.Issues));
         Console.WriteLine("Отчёт: " + ReportExporter.Export(runDirectory));
+        return check.Passed ? 0 : 1;
+    }
+    if (batchReopen != null)
+    {
+        var check = BatchReopenCheck.Review(runDirectory);
+        Console.WriteLine(check.Passed ? $"Повторно открыто и проверено моделей: {check.ModelsChecked}. Сохранённый UI-режим не проверялся." : "Повторное открытие подтверждено не полностью: " + string.Join("; ", check.Issues));
+        var verificationReport = ReportExporter.Export(runDirectory);
+        Console.WriteLine("Отчёт проверки: " + verificationReport);
+        try
+        {
+            var name = $"RevitBatch_Diagnostic_{batchReopen.RunId}.txt";
+            var sourceReport = Path.Combine(batchReopen.RunDirectory, name);
+            if (!File.Exists(sourceReport)) sourceReport = Path.Combine(Contract.LocalLogs, batchReopen.RunId, name);
+            var combined = CampaignReports.CreateBatchHandoff(sourceReport, verificationReport, runDirectory, batchReopen, runId);
+            Console.WriteLine("ЕДИНЫЙ ОТЧЁТ ДЛЯ ПЕРЕДАЧИ: " + combined);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or InvalidOperationException or ArgumentException or KeyNotFoundException)
+        {
+            Console.WriteLine("Не удалось объединить отчёты: " + ex.Message + ". Сохраните оба отдельных TXT; данные не удалялись.");
+            return 1;
+        }
         return check.Passed ? 0 : 1;
     }
     if (savedFailures != null)
