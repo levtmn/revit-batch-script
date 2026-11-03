@@ -9,9 +9,10 @@ internal static class BatchReopenTargetTests
         foreach (var mode in new[] { "local", "detach" })
         foreach (var audit in new[] { false, true })
         foreach (var all in new[] { false, true })
-            yield return Case($"Batch reopen target binds every saved model: {mode}/{audit}/{all}", dir =>
+        foreach (var plain in new[] { false, true })
+            yield return Case($"Batch reopen target binds every saved model: {mode}/{audit}/{all}/plain={plain}", dir =>
             {
-                var p = Seed(dir, mode, audit, all);
+                var p = Seed(dir, mode, audit, all, plain);
                 var target = BatchReopenTarget.Load(p.RunDirectory);
                 Check(target.Models.Length == 3 && target.Models.Select(m => m.SessionIndex).SequenceEqual([1, 1, 2]));
                 Check(target.Mode == mode && target.Audit == audit && target.OpenAllWorksets == all && target.RevitUser == "Ewg");
@@ -34,10 +35,10 @@ internal static class BatchReopenTargetTests
                     if (mode == "detach") Throws(() => BatchReopenCheck.Check(target, model, snapshot with { Worksets = snapshot.Worksets.Select(w => w with { Owner = "other" }).ToArray() }));
                 }
             });
-        foreach (var kind in new[] { "changedBytes", "changedLength", "missingFile", "changedEvents", "changedModel", "changedWorksets", "missingIdentity", "duplicateId", "missingSnapshot", "wrongBuild", "differentDirectory" })
+        foreach (var kind in new[] { "changedBytes", "changedLength", "missingFile", "changedEvents", "changedModel", "changedWorksets", "missingIdentity", "duplicateId", "missingSnapshot", "unknownSourceDialog", "lateSourceDialog", "sourceFailure", "wrongBuild", "differentDirectory" })
             yield return Case("Batch reopen target rejects changed or incomplete evidence: " + kind, dir =>
             {
-                var p = Seed(dir, "detach", false, true); var target = BatchReopenTarget.Load(p.RunDirectory); var path = target.Models[0].OutputPath;
+                var p = Seed(dir, "detach", false, true, kind is "unknownSourceDialog" or "lateSourceDialog" or "sourceFailure"); var target = BatchReopenTarget.Load(p.RunDirectory); var path = target.Models[0].OutputPath;
                 if (kind == "changedBytes") { var bytes = File.ReadAllBytes(path); bytes[0] ^= 1; File.WriteAllBytes(path, bytes); }
                 if (kind == "changedLength") File.AppendAllText(path, "x");
                 if (kind == "missingFile") File.Delete(path);
@@ -46,6 +47,11 @@ internal static class BatchReopenTargetTests
                 if (kind == "changedWorksets") target = target with { Models = [target.Models[0] with { Worksets = [] }, .. target.Models.Skip(1)] };
                 if (kind == "wrongBuild") target = target with { BuildId = "other" };
                 if (kind == "differentDirectory") target = target with { RunDirectory = dir };
+                if (kind is "unknownSourceDialog" or "lateSourceDialog" or "sourceFailure")
+                {
+                    AddSourceDialog(p, kind);
+                    Check(ParallelProbeReview.Evaluate(p.RunDirectory).Passed);
+                }
                 if (kind is "missingIdentity" or "duplicateId" or "missingSnapshot")
                     ParallelQueueProbeTests.Edit(p.RunDirectory, 1, events =>
                     {
@@ -58,6 +64,11 @@ internal static class BatchReopenTargetTests
                     });
                 Throws(target.Validate);
             });
+        yield return Case("Batch source permits a scoped manual missing-link dialog", dir =>
+        {
+            var p = Seed(dir, "detach", false, true, true); AddSourceDialog(p, "knownSourceDialog");
+            Check(BatchReopenTarget.Load(p.RunDirectory).Models.Length == 3);
+        });
         foreach (var mode in new[] { "local", "detach" })
         foreach (var all in new[] { false, true })
             yield return Case($"Batch reopen receipt proves every bound snapshot: {mode}/{all}", dir =>
@@ -204,11 +215,28 @@ internal static class BatchReopenTargetTests
         monitorEvents[0] = monitorEvents[0] with { TimestampUtc = result.FinishedUtc.AddSeconds(1) }; Write(monitor.PrimaryPath, monitorEvents);
         return m;
     }
+    private static void AddSourceDialog(ParallelProbePlan plan, string kind)
+    {
+        var model = BatchLocal.Models(plan, 1, "Ewg")[0]; var output = Path.Combine(plan.RunDirectory, model.OutputFileName);
+        ParallelQueueProbeTests.Edit(plan.RunDirectory, 1, events =>
+        {
+            var open = events.FindIndex(e => e.Type == "apiStarting" && e.Stage == "OpenAndActivateDocument" && e.Data.GetProperty("modelIndex").GetInt32() == model.Index);
+            var anchor = events[open];
+            var data = JsonSerializer.SerializeToElement(new { modelIndex = model.Index, sourcePath = model.SourcePath, outputPath = output,
+                dialogId = kind == "unknownSourceDialog" ? "Unknown" : "TaskDialog_Unresolved_References", action = "manual" }, Contract.Json);
+            var inserted = anchor with { Type = kind == "sourceFailure" ? "failureObserved" : "awaitingUser", Data = data };
+            var index = kind == "lateSourceDialog" ? events.FindIndex(e => e.Type == "sequenceModelFinished") : open + 1;
+            // A captured dialog occurs at the same monotonic time as its surrounding open call.
+            if (kind == "lateSourceDialog") inserted = inserted with { TimestampUtc = events[index].TimestampUtc, ElapsedMs = events[index].ElapsedMs };
+            events.Insert(index, inserted);
+        });
+    }
     private static void Write(string path, List<DiagnosticEvent> events) => File.WriteAllLines(path, events.Select((e, i) => JsonSerializer.Serialize(e with { Sequence = i + 1, TimestampUtc = events[0].TimestampUtc.AddMilliseconds(i), ElapsedMs = i }, Contract.Json)));
 
-    private static ParallelProbePlan Seed(string dir, string mode, bool audit, bool all)
+    private static ParallelProbePlan Seed(string dir, string mode, bool audit, bool all, bool plain = false)
     {
-        var p = BatchFailuresTests.Setup(dir, mode, audit, all); BatchFailuresTests.Seed(p);
+        var p = plain ? BatchOptionsTests.Setup(dir, mode, audit, all) : BatchFailuresTests.Setup(dir, mode, audit, all);
+        if (plain) BatchOptionsTests.Seed(p, release: mode == "detach"); else BatchFailuresTests.Seed(p);
         foreach (var session in Enumerable.Range(1, p.SessionCount))
         {
             foreach (var model in BatchLocal.Models(p, session, "Ewg")) File.WriteAllBytes(Path.Combine(p.RunDirectory, model.OutputFileName), new byte[1234]);

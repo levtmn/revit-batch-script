@@ -92,14 +92,14 @@ internal static class BatchOptionsTests
             }
         }));
     }
-    private static ParallelProbePlan Setup(string dir,string mode,bool audit,bool all)
+    internal static ParallelProbePlan Setup(string dir,string mode,bool audit,bool all)
     {
         Directory.CreateDirectory(dir);var doc=BatchListParser.Parse(Encoding.UTF8.GetBytes(Input),Path.Combine(dir,"list.txt"));var output=BatchOutputPlanner.Create(doc,dir,Started,mode,audit,all,"Windows");Check(output.Valid);
         var p=BatchLocal.Create(Guid.NewGuid().ToString("N"),output,options:true);Directory.CreateDirectory(Path.Combine(p.RunDirectory,"_logs"));
         Contract.WriteJson(FileOf(p,"run-plan.json"),new{runId=p.RunId,buildId=p.BuildId,operation=p.JobOperation,runDirectory=p.RunDirectory});Contract.WriteJson(FileOf(p,"parallel-plan.json"),p);
         foreach(var i in new[]{1,2})Contract.WriteJson(FileOf(p,$"session-{i}.manifest.json"),p.Manifest(i));return p;
     }
-    private static void Seed(ParallelProbePlan p,bool release=false)
+    internal static void Seed(ParallelProbePlan p,bool release=false)
     {
         foreach(var i in Enumerable.Range(1,p.SessionCount))ParallelQueueProbeTests.Seed(p,i,relinquish:release);
         var log=new EventWriter(Path.Combine(p.RunDirectory,"_logs"),p.RunId,"parallel-monitor");foreach(var phase in new[]{"allStarted","completed"})log.Write("parallelProcessesObserved","monitor",new{phase,allAlive=true,sessionCount=p.SessionCount,pids=Enumerable.Range(1,p.SessionCount).Select(i=>1000+i).ToArray()});
