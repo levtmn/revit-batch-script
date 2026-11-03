@@ -5,7 +5,8 @@ namespace RevitBatch.Core;
 public sealed record UiSelectionReview(bool Passed, string[] Issues, int TargetSamples, bool DefaultValueVerified = false, bool ProposedAllObserved = false,
     int SamplesObserved = 0, bool StableTargetObserved = false, int ProposedAllSamples = 0, bool SourceHashUnchanged = false,
     int SourceModelsValidated = 0, int? DocumentsAfter = null, bool CollectionCompleted = false, bool SourceHashCompared = false, bool AfterHashPhaseValid = false, int SelectedFileSamples = 0, bool StableSelectedFileObserved = false, int AnchoredAliasSamples = 0, int BoundDialogImages = 0,
-    int BoundMenuSamples = 0, bool StableMenuObserved = false, int BoundMenuImages = 0);
+    int BoundMenuSamples = 0, bool StableMenuObserved = false, int BoundMenuImages = 0,
+    UiMenuProposalReview? MenuProposal = null);
 public static class UiSelection
 {
     public const string Operation = "inspect-ui-selection";
@@ -17,6 +18,7 @@ public static class UiSelection
         var images = 0; var imageAttempts = 0;
         var menuSamples = 0; var menuImages = 0; var menuAttempts = 0; var menuStable = false;
         DiagnosticEvent? previousMenu = null; string? menuIdentity = null;
+        var menuProposal = menu ? new UiMenuProposal() : null;
         void Check(Action check) { try { check(); } catch (Exception ex) { issues.Add(ex.Message); } }
         try
         {
@@ -97,6 +99,7 @@ public static class UiSelection
                             runtimeId = s.Accessibility.FileSelection?.ContainerChecks?.FirstOrDefault()?.List?.RuntimeId }, Contract.Json);
                         if (previousMenu != null && identity == menuIdentity && e.ElapsedMs - previousMenu.ElapsedMs >= 300) menuStable = true;
                         previousMenu = e; menuIdentity = identity;
+                        menuProposal!.Observe(e, model.OutputPath, id.Pid);
                     }
                     else if (popup.Status == "complete") throw new InvalidDataException("Меню не связано с текущим выбранным файлом/окном.");
                 }
@@ -141,6 +144,7 @@ public static class UiSelection
             });
         }
         catch (Exception ex) { issues.Add(ex.Message); }
-        return new(issues.Count == 0, issues.Distinct().ToArray(), samples, false, choice && !menu && proposalStable, observed, stable, proposals, hash, models, documents, complete, hashCompared, hashPhase, selectedFiles, selectedStable, aliases, images, menuSamples, menuStable, menuImages);
+        return new(issues.Count == 0, issues.Distinct().ToArray(), samples, false, choice && !menu && proposalStable, observed, stable, proposals, hash, models, documents, complete, hashCompared, hashPhase, selectedFiles, selectedStable, aliases, images, menuSamples, menuStable, menuImages,
+            menuProposal?.Finish(issues.Count == 0));
     }
 }

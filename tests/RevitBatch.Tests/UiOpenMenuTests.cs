@@ -103,12 +103,14 @@ internal static partial class UiDefaultTests
                 Contract.WriteJson(resultPath, result with { Outcome = kind is "oldSelection" or "oldChoice" or "oldTerminal" ? "uiSelectionInspected" : "uiOpenMenuInspected" });
                 var r = UiSelection.Review(m.RunDirectory, kind == "oldChoice", kind is not ("oldSelection" or "oldChoice"));
                 Check(!r.Passed && !r.DefaultValueVerified && !r.ProposedAllObserved && r.BoundMenuSamples == 0);
+                if (kind is "oldSelection" or "oldChoice") Check(r.MenuProposal == null);
+                else Check(r.MenuProposal is { VisibleAllObserved: false, InspectionPassed: false, DefaultValueVerified: false });
                 if (kind == "newRoute") Check(r.CollectionCompleted && r.SourceHashUnchanged && r.SourceModelsValidated == 2 && !r.Issues.Any(i => i.Contains("видимого предложенного")));
                 if (kind == "threeAttempts") Check(r.Issues.Any(i => i.Contains("предел двух попыток")));
                 if (kind is "oldSelection" or "oldChoice") Check(r.Issues.Any(i => i.Contains("меню вне своего режима")));
                 if (kind == "oldTerminal") Check(!r.CollectionCompleted);
                 var text = File.ReadAllText(ReportExporter.Export(m.RunDirectory)); Check(!text.Contains(m.Token));
-                if (kind == "newRoute") Check(text.Contains("ОСМОТР МЕНЮ ОТКРЫТИЯ"));
+                if (kind == "newRoute") Check(text.Contains("ОСМОТР МЕНЮ ОТКРЫТИЯ") && text.Contains("ПРОВЕРКА ОТМЕТКИ ВСЕ В МЕНЮ") && text.Contains("\"visibleAllObserved\":false"));
             });
     }
     private static (UiOpenMenuObservation Menu, UiDefaultSample Sample) MenuFixture()

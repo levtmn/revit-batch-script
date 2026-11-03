@@ -103,6 +103,13 @@ public static class ReportExporter
                 : "Сравнение размера и SHA-256 исходного RVT не подтверждено.");
             b.AppendLine(selectionReview.AfterHashPhaseValid ? "Порядок завершающего хеша после отмены подтверждён." : "Порядок завершающего хеша после отмены не подтверждён; это не означает различие хешей.");
             if (menuInspection) b.AppendLine($"Связанных снимков меню: {selectionReview.BoundMenuSamples}; PNG: {selectionReview.BoundMenuImages}. Пункты/отметки — диагностические данные, а не подтверждение сохранённого значения наборов.");
+            if (selectionReview.MenuProposal is { } proposal)
+            {
+                b.AppendLine("\n=== ПРОВЕРКА ОТМЕТКИ ВСЕ В МЕНЮ ===\n" + JsonSerializer.Serialize(proposal, Contract.Json));
+                b.AppendLine(proposal.VisibleAllObserved
+                    ? "В двух связанных снимках показанного меню отмечено «Все». Сохранённое значение и применение при открытии не проверены."
+                    : "Отметка «Все» не подтверждена полностью; смотрите причины. Повторный запуск автоматически не требуется.");
+            }
             if (selectionReview.BoundDialogImages > 0) b.AppendLine($"Снимков собственного окна с подтверждённым выбранным файлом: {selectionReview.BoundDialogImages}. PNG встроены в события TXT; изображение не подтверждает режим наборов автоматически.");
         }
         if (uiReview != null) b.AppendLine("\n=== НАБЛЮДЕНИЕ UI РАБОЧИХ НАБОРОВ ===\n" + JsonSerializer.Serialize(uiReview, Contract.Json));
