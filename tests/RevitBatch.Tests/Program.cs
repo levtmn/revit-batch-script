@@ -18,6 +18,7 @@ if (args.FirstOrDefault() == "--reference-info")
 
 var failed = 0;
 var count = 0;
+await Test("Campaign handoff preserves exact source reports and rejects invalid inputs", CampaignReportTests.Run);
 if (args.FirstOrDefault() == "--ui-default-tests")
 {
     foreach (var test in UiDefaultTests.Cases()) await TestAsync(test.Name,test.Run);

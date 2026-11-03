@@ -12,6 +12,23 @@ EventWriter? log = null;
 try
 {
     var command = args.FirstOrDefault() ?? "--menu";
+    if (command == "--combine-reports")
+    {
+        Console.WriteLine("Объединение готовых диагностических TXT. Revit не запускается.");
+        List<string> reports = [];
+        while (true)
+        {
+            Console.WriteLine("Введите полный путь к очередному TXT; после последнего нажмите Enter:");
+            var line = Console.ReadLine()?.Trim().Trim('"');
+            if (string.IsNullOrEmpty(line)) break;
+            reports.Add(line);
+        }
+        Console.WriteLine("Введите существующую папку для объединённого TXT:");
+        var folder = Console.ReadLine()?.Trim().Trim('"');
+        if (string.IsNullOrWhiteSpace(folder)) throw new InvalidDataException("Папка сохранения не указана.");
+        Console.WriteLine("Объединённый отчёт: " + CampaignReports.Create(reports, folder));
+        return 0;
+    }
     if (command == "--menu")
     {
         Console.WriteLine($"Revit Batch — диагностический прототип {Contract.BuildId}");
