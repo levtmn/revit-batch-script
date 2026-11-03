@@ -71,11 +71,12 @@ internal static class BatchReopenTargetTests
         });
         foreach (var mode in new[] { "local", "detach" })
         foreach (var all in new[] { false, true })
-            yield return Case($"Batch reopen receipt proves every bound snapshot: {mode}/{all}", dir =>
+        foreach (var single in new[] { false, true })
+            yield return Case($"Batch reopen receipt proves every bound snapshot: {mode}/{all}/single={single}", dir =>
             {
-                var manifest = SeedVerification(dir, mode, all);
+                var manifest = SeedVerification(dir, mode, all, single);
                 var result = BatchReopenCheck.Review(manifest.RunDirectory);
-                Check(result.Passed && result.ModelsChecked == 3 && !result.StoredDefaultVerified);
+                Check(result.Passed && result.ModelsChecked == (single ? 2 : 3) && !result.StoredDefaultVerified);
                 var reportPath = ReportExporter.Export(manifest.RunDirectory);
                 var report = File.ReadAllText(reportPath);
                 Check(report.Contains("ПОВТОРНОЕ ОТКРЫТИЕ ПАКЕТА") && report.Contains("=== session-1.manifest.json ===") &&
@@ -178,9 +179,9 @@ internal static class BatchReopenTargetTests
             });
     }
 
-    private static SessionManifest SeedVerification(string dir, string mode, bool all)
+    private static SessionManifest SeedVerification(string dir, string mode, bool all, bool single = false)
     {
-        var p = Seed(Path.Combine(dir, "source"), mode, false, all); var target = BatchReopenTarget.Load(p.RunDirectory);
+        var p = Seed(Path.Combine(dir, "source"), mode, false, all, plain: single, single: single); var target = BatchReopenTarget.Load(p.RunDirectory);
         var output = Path.Combine(dir, "verify"); Directory.CreateDirectory(Path.Combine(output, "_logs"));
         var m = new SessionManifest { RunDirectory = output, SourcePath = target.Models[0].SourcePath, Mode = mode, Audit = false,
             OpenAllWorksets = all, Operation = BatchReopenCheck.Operation, BatchReopen = target };
@@ -242,9 +243,9 @@ internal static class BatchReopenTargetTests
     }
     private static void Write(string path, List<DiagnosticEvent> events) => File.WriteAllLines(path, events.Select((e, i) => JsonSerializer.Serialize(e with { Sequence = i + 1, TimestampUtc = events[0].TimestampUtc.AddMilliseconds(i), ElapsedMs = i }, Contract.Json)));
 
-    private static ParallelProbePlan Seed(string dir, string mode, bool audit, bool all, bool plain = false)
+    private static ParallelProbePlan Seed(string dir, string mode, bool audit, bool all, bool plain = false, bool single = false)
     {
-        var p = plain ? BatchOptionsTests.Setup(dir, mode, audit, all) : BatchFailuresTests.Setup(dir, mode, audit, all);
+        var p = plain ? BatchOptionsTests.Setup(dir, mode, audit, all, single) : BatchFailuresTests.Setup(dir, mode, audit, all, single);
         if (plain) BatchOptionsTests.Seed(p, release: mode == "detach"); else BatchFailuresTests.Seed(p);
         foreach (var session in Enumerable.Range(1, p.SessionCount))
         {

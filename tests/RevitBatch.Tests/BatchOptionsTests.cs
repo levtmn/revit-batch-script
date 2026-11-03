@@ -92,12 +92,12 @@ internal static class BatchOptionsTests
             }
         }));
     }
-    internal static ParallelProbePlan Setup(string dir,string mode,bool audit,bool all)
+    internal static ParallelProbePlan Setup(string dir,string mode,bool audit,bool all,bool single=false)
     {
-        Directory.CreateDirectory(dir);var doc=BatchListParser.Parse(Encoding.UTF8.GetBytes(Input),Path.Combine(dir,"list.txt"));var output=BatchOutputPlanner.Create(doc,dir,Started,mode,audit,all,"Windows");Check(output.Valid);
+        Directory.CreateDirectory(dir);var doc=BatchListParser.Parse(Encoding.UTF8.GetBytes(single?Input.Split("\n\n")[0]:Input),Path.Combine(dir,"list.txt"));var output=BatchOutputPlanner.Create(doc,dir,Started,mode,audit,all,"Windows");Check(output.Valid);
         var p=BatchLocal.Create(Guid.NewGuid().ToString("N"),output,options:true);Directory.CreateDirectory(Path.Combine(p.RunDirectory,"_logs"));
         Contract.WriteJson(FileOf(p,"run-plan.json"),new{runId=p.RunId,buildId=p.BuildId,operation=p.JobOperation,runDirectory=p.RunDirectory});Contract.WriteJson(FileOf(p,"parallel-plan.json"),p);
-        foreach(var i in new[]{1,2})Contract.WriteJson(FileOf(p,$"session-{i}.manifest.json"),p.Manifest(i));return p;
+        foreach(var i in Enumerable.Range(1,p.SessionCount))Contract.WriteJson(FileOf(p,$"session-{i}.manifest.json"),p.Manifest(i));return p;
     }
     internal static void Seed(ParallelProbePlan p,bool release=false)
     {
