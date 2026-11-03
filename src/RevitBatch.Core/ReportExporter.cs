@@ -103,6 +103,7 @@ public static class ReportExporter
                 : "Сравнение размера и SHA-256 исходного RVT не подтверждено.");
             b.AppendLine(selectionReview.AfterHashPhaseValid ? "Порядок завершающего хеша после отмены подтверждён." : "Порядок завершающего хеша после отмены не подтверждён; это не означает различие хешей.");
             if (menuInspection) b.AppendLine($"Связанных снимков меню: {selectionReview.BoundMenuSamples}; PNG: {selectionReview.BoundMenuImages}. Пункты/отметки — диагностические данные, а не подтверждение сохранённого значения наборов.");
+            if (menuInspection) b.AppendLine($"Снимков с отмеченным «Все» и тремя снятыми флажками: {selectionReview.CentralOpenReadySamples}. Это осмотр, команда открытия не выполнялась.");
             if (selectionReview.MenuProposal is { } proposal)
             {
                 b.AppendLine("\n=== ПРОВЕРКА ОТМЕТКИ ВСЕ В МЕНЮ ===\n" + JsonSerializer.Serialize(proposal, Contract.Json));

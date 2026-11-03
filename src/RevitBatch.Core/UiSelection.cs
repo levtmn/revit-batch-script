@@ -6,7 +6,7 @@ public sealed record UiSelectionReview(bool Passed, string[] Issues, int TargetS
     int SamplesObserved = 0, bool StableTargetObserved = false, int ProposedAllSamples = 0, bool SourceHashUnchanged = false,
     int SourceModelsValidated = 0, int? DocumentsAfter = null, bool CollectionCompleted = false, bool SourceHashCompared = false, bool AfterHashPhaseValid = false, int SelectedFileSamples = 0, bool StableSelectedFileObserved = false, int AnchoredAliasSamples = 0, int BoundDialogImages = 0,
     int BoundMenuSamples = 0, bool StableMenuObserved = false, int BoundMenuImages = 0,
-    UiMenuProposalReview? MenuProposal = null);
+    UiMenuProposalReview? MenuProposal = null, int CentralOpenReadySamples = 0);
 public static class UiSelection
 {
     public const string Operation = "inspect-ui-selection";
@@ -19,6 +19,7 @@ public static class UiSelection
         var menuSamples = 0; var menuImages = 0; var menuAttempts = 0; var menuStable = false;
         DiagnosticEvent? previousMenu = null; string? menuIdentity = null;
         var menuProposal = menu ? new UiMenuProposal() : null;
+        var centralReady = 0;
         void Check(Action check) { try { check(); } catch (Exception ex) { issues.Add(ex.Message); } }
         try
         {
@@ -100,6 +101,8 @@ public static class UiSelection
                         if (previousMenu != null && identity == menuIdentity && e.ElapsedMs - previousMenu.ElapsedMs >= 300) menuStable = true;
                         previousMenu = e; menuIdentity = identity;
                         menuProposal!.Observe(e, model.OutputPath, id.Pid);
+                        try { UiCentralOpenReadiness.Check(s, model.OutputPath, id.Pid); centralReady++; }
+                        catch (InvalidDataException) { /* Partial observation: the original inspection verdict is unchanged. */ }
                     }
                     else if (popup.Status == "complete") throw new InvalidDataException("Меню не связано с текущим выбранным файлом/окном.");
                 }
@@ -145,6 +148,6 @@ public static class UiSelection
         }
         catch (Exception ex) { issues.Add(ex.Message); }
         return new(issues.Count == 0, issues.Distinct().ToArray(), samples, false, choice && !menu && proposalStable, observed, stable, proposals, hash, models, documents, complete, hashCompared, hashPhase, selectedFiles, selectedStable, aliases, images, menuSamples, menuStable, menuImages,
-            menuProposal?.Finish(issues.Count == 0));
+            menuProposal?.Finish(issues.Count == 0), centralReady);
     }
 }
