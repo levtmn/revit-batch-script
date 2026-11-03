@@ -1,5 +1,7 @@
 # Diagnostic .37: read-only inspection of the manually exposed Open-adjacent menu
 
+Native field update: **a24e03bc passes menu inspection**; two bound readable popup PNGs and native state8 agree on checked **Все**. Cancellation/no-open/source hashes/two-model revalidation pass. ProposedAllObserved/DefaultValueVerified remain false by route scope. No repeat/install/export or new owner action. Stored-default/persistence/full acceptance remain open. [Field protocol](field-test-2026-11-03-menu41.md). Historical pending statements below describe the pre-field release boundary.
+
 Native .36/abfbd8f7 delivers readable PNGs: a small downward arrow is visible beside Open, but its menu and workset choice are absent. This increment adds **Inspect-Open-Menu.cmd / --inspect-open-menu / menu31 / inspect-open-menu**. It inspects a manually exposed nearby native popup, then requires cancellation without opening. The old choice/default/selection routes keep their acceptance scope. Requirements stay v1.4/full acceptance open.
 
 ## New action and bounded scope

@@ -1,5 +1,7 @@
 # Diagnostic .37 release
 
+Native field update: **a24e03bc passes menu inspection**; two bound readable popup PNGs and native state8 agree on checked **Все**. Cancellation/no-open/source hashes/two-model revalidation pass. ProposedAllObserved/DefaultValueVerified remain false by route scope. No repeat/install/export or new owner action. Stored-default/persistence/full acceptance remain open. [Field protocol](field-test-2026-11-03-menu41.md). Historical pending statements below describe the pre-field release boundary.
+
 [Prerelease](https://github.com/levtmn/revit-batch-script/releases/tag/v0.1.0-diagnostic.37). [Design and native boundary](open-menu-inspection.md); owner guide `ПРОВЕРКА меню открытия.txt`.
 
 - Executable/source/tag: `8df2bb7653a9b5479ef8ce49b6414e73b63aa657`
