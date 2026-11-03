@@ -152,7 +152,7 @@ public static class ReportExporter
             new[] { "parallel-plan.json", "parallel-check.json" }
                 .Concat(Enumerable.Range(1, parallel.SessionCount).SelectMany(i => new[] { "manifest", "pid", "claim", "result", "launch-failure", "sequence-progress" }.Select(suffix => $"session-{i}.{suffix}.json")))
                 .Concat(parallel.Sessions.Where(s => s.Pid != null).Select(s => "bootstrap-rejection-" + s.Pid + ".json")))
-                .Concat(inspection == null && savedReview == null && uiReview == null && selectionReview == null ? Array.Empty<string>() : new[] { "session-1.manifest.json", "session-1.claim.json" }).Distinct())
+                .Concat(inspection == null && savedReview == null && batchReopenReview == null && uiReview == null && selectionReview == null ? Array.Empty<string>() : new[] { "session-1.manifest.json", "session-1.claim.json" }).Distinct())
         {
             var path = Path.Combine(logs, name);
             b.AppendLine($"\n=== {name} ===");

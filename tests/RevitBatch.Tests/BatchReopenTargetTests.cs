@@ -78,7 +78,16 @@ internal static class BatchReopenTargetTests
                 Check(result.Passed && result.ModelsChecked == 3 && !result.StoredDefaultVerified);
                 var reportPath = ReportExporter.Export(manifest.RunDirectory);
                 var report = File.ReadAllText(reportPath);
-                Check(report.Contains("ПОВТОРНОЕ ОТКРЫТИЕ ПАКЕТА") && !report.Contains(manifest.Token));
+                Check(report.Contains("ПОВТОРНОЕ ОТКРЫТИЕ ПАКЕТА") && report.Contains("=== session-1.manifest.json ===") &&
+                    report.Contains("=== session-1.claim.json ===") && !report.Contains(manifest.Token));
+                foreach (var section in new[] { "session-1.manifest.json", "session-1.claim.json" })
+                {
+                    var match = System.Text.RegularExpressions.Regex.Match(report, @"(?ms)^=== " + System.Text.RegularExpressions.Regex.Escape(section) + @" ===\r?\n(.*?)(?=^=== )");
+                    Check(match.Success);
+                    using var data = JsonDocument.Parse(match.Groups[1].Value.Trim());
+                    Check(data.RootElement.GetProperty("runId").GetString() == manifest.RunId);
+                    if (section.Contains("manifest")) Check(data.RootElement.GetProperty("token").GetString() == "[excluded]");
+                }
                 var source = ReportExporter.Export(manifest.BatchReopen!.RunDirectory);
                 var combined = CampaignReports.CreateBatchHandoff(source, reportPath, manifest.RunDirectory, manifest.BatchReopen, manifest.RunId);
                 Check(File.Exists(combined) && !File.ReadAllText(combined).Contains(manifest.Token));
