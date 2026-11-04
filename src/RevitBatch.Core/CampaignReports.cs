@@ -37,7 +37,7 @@ public static class CampaignReports
         if (p.GetProperty("runId").GetString() != runId || p.GetProperty("buildId").GetString() != buildId ||
             !VerificationTarget.SamePath(p.GetProperty("runDirectory").GetString()!, directory) ||
             sourceRunId != null && (p.GetProperty("operation").GetString() != BatchReopenCheck.Operation || p.GetProperty("batchReopen").GetProperty("runId").GetString() != sourceRunId) ||
-            contentTarget != null && (p.GetProperty("operation").GetString() != "verify-detach" || p.GetProperty("verification").GetRawText() != JsonSerializer.SerializeToElement(contentTarget, Contract.Json).GetRawText()))
+            contentTarget != null && (p.GetProperty("operation").GetString() != "verify-detach" || !System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(p.GetProperty("verification").GetRawText()), JsonSerializer.SerializeToNode(contentTarget, Contract.Json))))
             throw new InvalidDataException("План отчёта относится к другому заданию.");
         return Convert.ToHexString(SHA256.HashData(bytes));
     }

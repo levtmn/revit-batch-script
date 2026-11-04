@@ -15,6 +15,12 @@ internal static class BatchReopenTargetTests
             if (!result.Passed) throw new Exception(string.Join("; ", result.Issues));
             var report = ReportExporter.Export(path);
             Check(File.ReadAllText(report).Contains("СРАВНЕНИЕ СОДЕРЖИМОГО ПАКЕТА"));
+            var manifest = Contract.ReadJson<SessionManifest>(Path.Combine(path, "_logs", "session-1.manifest.json"));
+            var target = manifest.Verification!;
+            var sourceReport = ReportExporter.Export(target.RunDirectory);
+            var combined = CampaignReports.CreateBatchContentHandoff(sourceReport, report, path, target, manifest.RunId);
+            Check(File.Exists(combined));
+            Throws(() => CampaignReports.CreateBatchContentHandoff(sourceReport, report, path, target with { SourcePath = "RSN://revit/other.rvt" }, manifest.RunId));
             var inventory = Path.Combine(path, "_logs", "verification-output.json");
             var original = File.ReadAllText(inventory); File.AppendAllText(inventory, " ");
             Check(!BatchContentReview.Review(path).Passed); File.WriteAllText(inventory, original);
