@@ -186,6 +186,31 @@ internal static class BatchLocalTests
             var report=File.ReadAllText(ReportExporter.Export(p.RunDirectory));
             Check(report.Contains("ИТОГИ МОДЕЛЕЙ ПАКЕТА")&&report.Contains("\"unconfirmed\""));
         }));
+        yield return ("Exited session is identified without claiming success and later sessions continue",()=>InDirectory(async dir=>
+        {
+            foreach (var afterReady in new[]{false,true})
+            {
+                var p=Setup(Path.Combine(dir,afterReady?"ready":"early"),"RSN://a/x.rvt\n\nRSN://a/y.rvt");
+                var output=new StringWriter();long ticks=0;var calls=0;
+                var r=await ParallelProbeRunner.Run(p,p.Sessions.Select(s=>ParallelQueueProbeTests.Manifest(p,s.SessionIndex)).ToArray(),"synthetic.exe",180,new EventWriter(Path.Combine(p.RunDirectory,"_logs"),p.RunId,"parallel-monitor"),output,default,
+                    (m,_)=>{calls++;if(m.SessionIndex==2||afterReady){ParallelQueueProbeTests.Seed(p,m.SessionIndex);if(m.SessionIndex==1)File.Delete(FileOf(p,"session-1.result.json"));}return new Fake(1000+m.SessionIndex){Exited=m.SessionIndex==1};},()=>ticks,()=>{ticks+=1000;return Task.CompletedTask;});
+                Check(calls==2&&!r.Passed&&!r.Sessions[0].Passed&&r.Sessions[1].Passed);
+                var events=ParallelProbeReview.Events(p.RunDirectory,p.RunId,"parallel-monitor");
+                var exited=events.Single(e=>e.Type=="parallelProcessExitedWithoutResult");
+                Check(exited.Data.GetProperty("sessionIndex").GetInt32()==1&&exited.Data.GetProperty("pid").GetInt32()==1001&&exited.Data.GetProperty("readyObserved").GetBoolean()==afterReady);
+                Check(output.ToString().Contains("завершился до итогового файла")&&!output.ToString().Contains(" — Готово"));
+                if(afterReady)Check(output.ToString().Contains("Сохранение записано; ожидается проверка сеанса"));
+                var summary=BatchOutcomeSummary.Create(p,r);Check(summary.Sessions[0].Confirmed==0&&summary.Sessions[1].Confirmed==1);
+            }
+        }));
+        yield return ("A result already written is not reported as an exit without a result",()=>InDirectory(async dir=>
+        {
+            var p=Setup(dir,"RSN://a/x.rvt"); var output=new StringWriter();long ticks=0;
+            await ParallelProbeRunner.Run(p,[ParallelQueueProbeTests.Manifest(p,1)],"synthetic.exe",180,new EventWriter(Path.Combine(p.RunDirectory,"_logs"),p.RunId,"parallel-monitor"),output,default,
+                (m,_)=>{ParallelQueueProbeTests.Seed(p,1);return new Fake(1001){Exited=true};},()=>ticks,()=>{ticks+=1000;return Task.CompletedTask;});
+            Check(!ParallelProbeReview.Events(p.RunDirectory,p.RunId,"parallel-monitor").Any(e=>e.Type=="parallelProcessExitedWithoutResult"));
+            Check(!output.ToString().Contains("завершился до итогового файла"));
+        }));
         yield return ("A renewed in-memory token cannot start a child against a different stored manifest",()=>InDirectory(async dir=>
         {
             var p=Setup(dir);var starts=0;var rejected=false;
@@ -239,7 +264,7 @@ internal static class BatchLocalTests
             (m,_)=>{ParallelQueueProbeTests.Seed(p,m.SessionIndex);return new Fake(1000+m.SessionIndex);},()=>ticks,()=>{ticks+=1000;return Task.CompletedTask;});
     }
     private static void Observe(ParallelProbePlan p){var log=new EventWriter(Path.Combine(p.RunDirectory,"_logs"),p.RunId,"parallel-monitor");foreach(var phase in new[]{"allStarted","completed"})log.Write("parallelProcessesObserved","monitor",new{phase,allAlive=true,sessionCount=p.SessionCount,pids=Enumerable.Range(1,p.SessionCount).Select(i=>1000+i).ToArray()});}
-    private sealed class Fake(int pid):IProbeProcess{public int Id=>pid;public DateTimeOffset StartedUtc=>ParallelQueueProbeTests.SyntheticStarted;public bool HasExited=>false;public bool Disposed;public void Dispose()=>Disposed=true;}
+    private sealed class Fake(int pid):IProbeProcess{public int Id=>pid;public DateTimeOffset StartedUtc=>ParallelQueueProbeTests.SyntheticStarted;public bool Exited{get;init;}public bool HasExited=>Exited;public bool Disposed;public void Dispose()=>Disposed=true;}
     private static string FileOf(ParallelProbePlan p,string name)=>Path.Combine(p.RunDirectory,"_logs",name);
     private static void Throws(Action action){try{action();}catch(Exception e)when(e is IOException or InvalidDataException or ArgumentException){return;}throw new Exception("Expected batch rejection");}
     private static void Check(bool ok){if(!ok)throw new Exception("Batch assertion failed");}

@@ -242,7 +242,7 @@ internal static class ParallelProbeRunner
                     {
                         "sequenceModelStarting" => "Открывается",
                         "apiStarting" when e.Stage == "Save" => "Сохраняется",
-                        "sequenceModelFinished" => e.Data.GetProperty("result").GetProperty("outcome").GetString() == "savedVerified" ? "Готово" : "Пропускается: " + e.Data.GetProperty("result").GetProperty("error").GetString(),
+                        "sequenceModelFinished" => e.Data.GetProperty("result").GetProperty("outcome").GetString() == "savedVerified" ? "Сохранение записано; ожидается проверка сеанса" : "Записана ошибка модели; подробности в TXT: " + e.Data.GetProperty("result").GetProperty("error").GetString(),
                         "ruleParallelDialogReady" => "Сообщение о связях получено; ожидается второй сеанс (пауза опыта, до 90 с)",
                         "ruleParallelWaitFailed" => "Диагностическая пауза не подтверждена; требуется ручное решение, верните TXT",
                         "dialogActionResult" => e.Data.GetProperty("accepted").GetBoolean() ? "Автоответ принят: " + e.Data.GetProperty("dialogId").GetString() + " → " + e.Data.GetProperty("resultCode").GetInt32() : "Автоответ не принят; требуется ручной ответ",
@@ -284,7 +284,14 @@ internal static class ParallelProbeRunner
                     Math.Abs((data.GetProperty("startedUtc").GetDateTimeOffset() - process.StartedUtc).TotalSeconds) < 1)
                     terminal[i] = true;
             }
-            if (File.Exists(Path.Combine(logs, m.SessionName + ".result.json")) || process.HasExited) terminal[i] = true;
+            var resultPresent = File.Exists(Path.Combine(logs, m.SessionName + ".result.json"));
+            if (!resultPresent && process.HasExited)
+            {
+                log.Write("parallelProcessExitedWithoutResult", "monitor", new { m.SessionIndex, pid = process.Id, startedUtc = identities[i]?.StartedUtc, readyObserved = ready[i] });
+                output.WriteLine($"[Сеанс {i + 1}, PID {process.Id}] Процесс Revit завершился до итогового файла; результаты сеанса не подтверждены. Остальные сеансы не останавливаются.");
+                terminal[i] = true;
+            }
+            else if (resultPresent) terminal[i] = true;
         }
         void Observe(string phase)
         {
