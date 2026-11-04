@@ -46,9 +46,8 @@ try
     if (command is "--install-addin" or "--uninstall-addin") { Installer.Change(command == "--uninstall-addin"); return 0; }
     if (command == "--export-report")
     {
-        var path = args.Length > 1 ? args[1] : Read("Перетащите папку задания сюда и нажмите Enter:");
-        if (!Directory.Exists(Unquote(path))) throw new DirectoryNotFoundException(path);
-        Console.WriteLine("Отчёт: " + ReportExporter.Export(Unquote(path)));
+        var path = ReportExportCommand.Select(args.Length > 1 ? args[1] : null, Console.In, Console.Out, Contract.LocalLogs);
+        Console.WriteLine("Отчёт: " + ReportExporter.Export(path, preserveExisting: true));
         return 0;
     }
     if (command is not ("--diagnose" or "--probe" or "--verify-detach" or "--probe-sequence" or "--probe-save-failure" or "--probe-saveas-failure" or "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu" or "--verify-batch-reopen" or "--verify-batch-content")) throw new ArgumentException("Неизвестный режим. Используйте --inspect-open-menu, --inspect-workset-choice, --inspect-ui-selection, --inspect-ui-default, --verify-saved-failures, --probe-coordination, --probe-dimension, --inspect-messages, --probe-parallel-rules, --probe-rule-removal, --batch-rules, --batch, --batch-local, --prepare-run, --probe-background, --probe-three-queues, --probe-parallel-queue, --probe-parallel, --preview-plan, --check-list-server, --validate-list, --diagnose, --probe, --probe-sequence, --probe-save-failure, --probe-saveas-failure, --verify-detach, --export-report, --install-addin или --uninstall-addin.");

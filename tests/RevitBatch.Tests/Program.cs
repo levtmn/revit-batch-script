@@ -20,6 +20,7 @@ var failed = 0;
 var count = 0;
 await Test("Campaign handoff preserves exact source reports and rejects invalid inputs", CampaignReportTests.Run);
 await Test("Batch verification folder prompt retries safely and preserves strict binding", BatchTargetPromptTests.Run);
+await Test("Report export proposes only a bound batch and accepts an explicit alternative", ReportExportCommandTests.Run);
 if (args.FirstOrDefault() == "--ui-default-tests")
 {
     foreach (var test in UiDefaultTests.Cases()) await TestAsync(test.Name,test.Run);

@@ -7,7 +7,7 @@ namespace RevitBatch.Core;
 
 public static class ReportExporter
 {
-    public static string Export(string runDirectory)
+    public static string Export(string runDirectory, bool preserveExisting = false)
     {
         runDirectory = Path.GetFullPath(runDirectory);
         var requestedDirectory = runDirectory;
@@ -195,15 +195,32 @@ public static class ReportExporter
         if (parallel == null) AppendJournal(b, ready, "");
         else foreach (var session in parallel.Sessions) AppendJournal(b, session.Ready, $"СЕАНС {session.SessionIndex} ");
         var target = Path.Combine(runDirectory, $"RevitBatch_Diagnostic_{runId ?? "unknown"}.txt");
-        try { File.WriteAllText(target, b.ToString(), new UTF8Encoding(true)); }
+        try { target = WriteReport(target, b.ToString(), preserveExisting); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             var fallback = Path.Combine(Contract.LocalLogs, runId ?? "export");
             Directory.CreateDirectory(fallback);
             target = Path.Combine(fallback, Path.GetFileName(target));
-            File.WriteAllText(target, b.AppendLine("\nОтказ записи отчёта в папку задания: " + ex).ToString(), new UTF8Encoding(true));
+            target = WriteReport(target, b.AppendLine("\nОтказ записи отчёта в папку задания: " + ex).ToString(), preserveExisting);
         }
         return target;
+    }
+
+    private static string WriteReport(string path, string content, bool preserveExisting)
+    {
+        if (!preserveExisting) { File.WriteAllText(path, content, new UTF8Encoding(true)); return path; }
+        var directory = Path.GetDirectoryName(path)!; var stem = Path.GetFileNameWithoutExtension(path); var extension = Path.GetExtension(path);
+        // Keep the canonical name free for the running launcher's final automatic export.
+        for (var n = 2; ; n++)
+        {
+            var candidate = Path.Combine(directory, stem + "_" + n.ToString("D2", System.Globalization.CultureInfo.InvariantCulture) + extension);
+            FileStream file;
+            try { file = new FileStream(candidate, FileMode.CreateNew, FileAccess.Write, FileShare.Read); }
+            catch (IOException) when (File.Exists(candidate)) { continue; }
+            using (file)
+            using (var writer = new StreamWriter(file, new UTF8Encoding(true))) writer.Write(content);
+            return candidate;
+        }
     }
 
     private static void AppendJournal(StringBuilder report, DiagnosticEvent? ready, string prefix)
