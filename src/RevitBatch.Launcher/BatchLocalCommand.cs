@@ -62,6 +62,7 @@ internal static class BatchLocalCommand
             foreach (var session in summary.Sessions)
             {
                 output.WriteLine($"[Сеанс {session.SessionIndex}] Всего: {session.Planned}; подтверждено: {session.Confirmed}; не подтверждено: {session.Unconfirmed}.");
+                if (session.Reason != null) output.WriteLine($"[Сеанс {session.SessionIndex}, PID {session.Pid}] {session.Reason}");
                 foreach (var model in session.Models)
                 {
                     output.WriteLine($"[Сеанс {session.SessionIndex}] {model.Index}/{session.Planned} {model.SourcePath} — {(model.Status == "confirmed" ? "Готово: " + model.OutputPath : "Не подтверждено; см. отчёт")}");

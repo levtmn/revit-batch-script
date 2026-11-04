@@ -285,7 +285,7 @@ internal static class ParallelProbeRunner
                     terminal[i] = true;
             }
             var resultPresent = File.Exists(Path.Combine(logs, m.SessionName + ".result.json"));
-            if (!resultPresent && process.HasExited)
+            if (!resultPresent && process.HasExited && !File.Exists(Path.Combine(logs, m.SessionName + ".result.json")))
             {
                 log.Write("parallelProcessExitedWithoutResult", "monitor", new { m.SessionIndex, pid = process.Id, startedUtc = identities[i]?.StartedUtc, readyObserved = ready[i] });
                 output.WriteLine($"[Сеанс {i + 1}, PID {process.Id}] Процесс Revit завершился до итогового файла; результаты сеанса не подтверждены. Остальные сеансы не останавливаются.");

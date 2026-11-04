@@ -201,6 +201,11 @@ internal static class BatchLocalTests
                 Check(output.ToString().Contains("завершился до итогового файла")&&!output.ToString().Contains(" — Готово"));
                 if(afterReady)Check(output.ToString().Contains("Сохранение записано; ожидается проверка сеанса"));
                 var summary=BatchOutcomeSummary.Create(p,r);Check(summary.Sessions[0].Confirmed==0&&summary.Sessions[1].Confirmed==1);
+                Check(summary.Sessions[0].Reason!=null&&summary.Sessions[0].Reason!.Contains(afterReady?"после наблюдения готовности":"до наблюдения готовности"));
+                Check(File.ReadAllText(ReportExporter.Export(p.RunDirectory)).Contains(summary.Sessions[0].Reason!));
+                var monitorPath=FileOf(p,"parallel-monitor.events.jsonl");var original=File.ReadAllText(monitorPath);
+                File.WriteAllText(monitorPath,original.Replace("\"pid\":1001", "\"pid\":9999"));
+                Check(BatchOutcomeSummary.Create(p,r).Sessions[0].Reason==null);
             }
         }));
         yield return ("A result already written is not reported as an exit without a result",()=>InDirectory(async dir=>
@@ -208,6 +213,14 @@ internal static class BatchLocalTests
             var p=Setup(dir,"RSN://a/x.rvt"); var output=new StringWriter();long ticks=0;
             await ParallelProbeRunner.Run(p,[ParallelQueueProbeTests.Manifest(p,1)],"synthetic.exe",180,new EventWriter(Path.Combine(p.RunDirectory,"_logs"),p.RunId,"parallel-monitor"),output,default,
                 (m,_)=>{ParallelQueueProbeTests.Seed(p,1);return new Fake(1001){Exited=true};},()=>ticks,()=>{ticks+=1000;return Task.CompletedTask;});
+            Check(!ParallelProbeReview.Events(p.RunDirectory,p.RunId,"parallel-monitor").Any(e=>e.Type=="parallelProcessExitedWithoutResult"));
+            Check(!output.ToString().Contains("завершился до итогового файла"));
+        }));
+        yield return ("A result appearing as the process exits is not reported missing",()=>InDirectory(async dir=>
+        {
+            var p=Setup(dir,"RSN://a/x.rvt\n\nRSN://a/y.rvt");var output=new StringWriter();long ticks=0;
+            await ParallelProbeRunner.Run(p,p.Sessions.Select(s=>ParallelQueueProbeTests.Manifest(p,s.SessionIndex)).ToArray(),"synthetic.exe",180,new EventWriter(Path.Combine(p.RunDirectory,"_logs"),p.RunId,"parallel-monitor"),output,default,
+                (m,_)=>{ParallelQueueProbeTests.Seed(p,m.SessionIndex);if(m.SessionIndex!=1)return new Fake(1002);var path=FileOf(p,"session-1.result.json");var bytes=File.ReadAllBytes(path);File.Delete(path);return new ExitWithResult(1001,path,bytes);},()=>ticks,()=>{ticks+=1000;return Task.CompletedTask;});
             Check(!ParallelProbeReview.Events(p.RunDirectory,p.RunId,"parallel-monitor").Any(e=>e.Type=="parallelProcessExitedWithoutResult"));
             Check(!output.ToString().Contains("завершился до итогового файла"));
         }));
@@ -265,6 +278,7 @@ internal static class BatchLocalTests
     }
     private static void Observe(ParallelProbePlan p){var log=new EventWriter(Path.Combine(p.RunDirectory,"_logs"),p.RunId,"parallel-monitor");foreach(var phase in new[]{"allStarted","completed"})log.Write("parallelProcessesObserved","monitor",new{phase,allAlive=true,sessionCount=p.SessionCount,pids=Enumerable.Range(1,p.SessionCount).Select(i=>1000+i).ToArray()});}
     private sealed class Fake(int pid):IProbeProcess{public int Id=>pid;public DateTimeOffset StartedUtc=>ParallelQueueProbeTests.SyntheticStarted;public bool Exited{get;init;}public bool HasExited=>Exited;public bool Disposed;public void Dispose()=>Disposed=true;}
+    private sealed class ExitWithResult(int pid,string path,byte[] bytes):IProbeProcess{public int Id=>pid;public DateTimeOffset StartedUtc=>ParallelQueueProbeTests.SyntheticStarted;public bool HasExited{get{if(!File.Exists(path))File.WriteAllBytes(path,bytes);return true;}}public void Dispose(){}}
     private static string FileOf(ParallelProbePlan p,string name)=>Path.Combine(p.RunDirectory,"_logs",name);
     private static void Throws(Action action){try{action();}catch(Exception e)when(e is IOException or InvalidDataException or ArgumentException){return;}throw new Exception("Expected batch rejection");}
     private static void Check(bool ok){if(!ok)throw new Exception("Batch assertion failed");}
