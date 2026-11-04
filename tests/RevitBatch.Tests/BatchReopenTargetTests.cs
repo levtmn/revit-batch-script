@@ -6,11 +6,42 @@ internal static class BatchReopenTargetTests
 {
     public static IEnumerable<(string Name, Func<Task> Run)> Cases()
     {
+        yield return Case("Detached Audit content fixture is one distinct test model", dir =>
+        {
+            var document = BatchListParser.Read(Path.Combine(AppContext.BaseDirectory, "fixtures", "Revit_Batch_detach-content-audit.txt"));
+            Check(document.Accepted && document.Groups.Length == 1 && document.Groups[0].Models.Length == 1 &&
+                document.Groups[0].Models[0].SourcePath == "RSN://revit/Test/Test_S1_R25.rvt");
+            var output = BatchOutputPlanner.Create(document, dir, new DateTimeOffset(2026,11,4,12,0,0,TimeSpan.Zero), "detach", true, false, "Windows");
+            Check(output.Valid && output.ModelCount == 1 && output.Mode == "detach" && output.Audit && !output.OpenAllWorksets);
+            var plan = BatchLocal.Create(Guid.NewGuid().ToString("N"), output, true); plan.Validate();
+            Check(plan.JobOperation == BatchLocal.OptionsOperation && plan.SessionCount == 1);
+            var logs = Path.Combine(plan.RunDirectory, "_logs"); Directory.CreateDirectory(logs);
+            Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId = plan.RunId, buildId = plan.BuildId, operation = plan.JobOperation, runDirectory = plan.RunDirectory });
+            Contract.WriteJson(Path.Combine(logs, "parallel-plan.json"), plan);
+            Contract.WriteJson(Path.Combine(logs, "session-1.manifest.json"), plan.Manifest(1));
+            BatchOptionsTests.Seed(plan, release: true);
+            var model = BatchLocal.Models(plan, 1, "Ewg").Single();
+            File.WriteAllBytes(Path.Combine(plan.RunDirectory, model.OutputFileName), new byte[1234]);
+            ParallelQueueProbeTests.Edit(plan.RunDirectory, 1, events =>
+            {
+                for (var i = 0; i < events.Count; i++)
+                {
+                    if (events[i].Type != "documentSnapshot") continue;
+                    var node = JsonNode.Parse(events[i].Data.GetRawText())!;
+                    var set = node["worksets"]!.AsArray()[0]!; set["id"] = 0; set["name"] = "Рабочий набор 1";
+                    events[i] = events[i] with { Data = JsonSerializer.SerializeToElement(node, Contract.Json) };
+                }
+            });
+            Check(ParallelProbeReview.Evaluate(plan.RunDirectory).Passed);
+            var target = VerificationTarget.FromBatch(BatchReopenTarget.Load(plan.RunDirectory), 1, 1);
+            Check(target.Audit && !target.OpenAllWorksets && target.Batch!.Models.Length == 1); target.Validate();
+        });
         yield return Case("Batch content review rejects unknown events and altered inventories", dir =>
         {
             foreach (var all in new[] { true, false })
+            foreach (var audit in new[] { true, false })
             {
-            var (path, writer) = SeedContentReview(Path.Combine(dir, all.ToString()), all);
+            var (path, writer) = SeedContentReview(Path.Combine(dir, all + "-" + audit), all, audit);
             var result = BatchContentReview.Review(path);
             if (!result.Passed) throw new Exception(string.Join("; ", result.Issues));
             var report = ReportExporter.Export(path);
@@ -259,9 +290,9 @@ internal static class BatchReopenTargetTests
             });
     }
 
-    private static (string Directory, EventWriter Writer) SeedContentReview(string dir, bool all)
+    private static (string Directory, EventWriter Writer) SeedContentReview(string dir, bool all, bool audit)
     {
-        var original = Seed(Path.Combine(dir, "source"), "detach", false, all, plain: true, single: true);
+        var original = Seed(Path.Combine(dir, "source"), "detach", audit, all, plain: true, single: true);
         var target = VerificationTarget.FromBatch(BatchReopenTarget.Load(original.RunDirectory), 1, 1);
         var output = Path.Combine(dir, "content"); var logs = Path.Combine(output, "_logs"); Directory.CreateDirectory(logs);
         var runId = Guid.NewGuid().ToString("N");
@@ -288,7 +319,7 @@ internal static class BatchReopenTargetTests
         var reopened = all ? controlled : new ModelInventory(new ModelSnapshot("result-all-open", target.OutputPath, true, false, false, target.OutputPath, sets), elements);
         void Read(string role, ModelInventory inventory, string file, bool sourceRole)
         {
-            w.Write("verificationOpening", role, new { path = sourceRole ? target.SourcePath : target.OutputPath, detach = sourceRole, all = sourceRole || role == "result-all-open" || all, audit = false, background = true });
+            w.Write("verificationOpening", role, new { path = sourceRole ? target.SourcePath : target.OutputPath, detach = sourceRole, all = sourceRole || role == "result-all-open" || all, audit = sourceRole && audit, background = true });
             w.Write("apiStarting", "Verify." + role + ".OpenDocumentFile"); w.Write("apiReturned", "Verify." + role + ".OpenDocumentFile");
             w.Write("verificationSnapshot", role, inventory.Snapshot);
             w.Write("apiStarting", "Verify." + role + ".CloseWithoutSaving"); w.Write("apiReturned", "Verify." + role + ".CloseWithoutSaving");
