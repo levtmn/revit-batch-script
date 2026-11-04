@@ -95,6 +95,12 @@ public static class ReportExporter
             ? parallel.ParallelRules?.Passed == true ? "Два сообщения о недоступных связях обработаны в собственных сеансах после общей диагностической паузы. Оба результата сохранены; это не полная приёмка." : parallel.RuleRemoval?.Passed == true ? "Опыт удаления правила подтверждён: ручное ожидание первого сеанса, работа второго и оба сохранения. Это не полная приёмка." : parallel.Batch ? "Обработка списка подтверждена: результаты всех сеансов сохранены, модели остаются открытыми. Это не полная приёмка." : parallel.Background ? "Фоновый опыт подтверждён: паузы не менее десяти минут, отклики API и продолжение трёх очередей. Все шесть моделей открыты. Это не полная приёмка." : parallel.SessionCount == 3 ? "Три параллельные очереди по две модели подтверждены. Все шесть документов остаются открытыми. Это не полная приёмка." : parallel.Queued ? "Две параллельные очереди по две модели подтверждены. Все четыре документа остаются открытыми. Это не полная приёмка." : "Двухпроцессный Probe подтверждён по двум привязкам, моделям и наблюдениям Launcher. Это не полная пакетная приёмка."
             : parallel.Batch ? "Обработка списка подтверждена не полностью. Смотрите результаты каждого сеанса; запущенные Revit не закрываются." : "Параллельный Probe подтверждён не полностью. Смотрите отдельную проверку каждого сеанса; запущенные Revit не закрываются.");
         if (parallel != null) b.AppendLine($"\n=== ПРОВЕРКА СЕАНСОВ ({parallel.SessionCount}) ===\n" + Redact(JsonSerializer.Serialize(parallel, Contract.Json)));
+        if (parallel != null && parallel.Queued && parallel.SessionCount >= 2)
+        {
+            var apiOverlap = ParallelApiOverlap.Evaluate(runDirectory);
+            b.AppendLine("\n=== ПЕРЕСЕЧЕНИЕ ИНТЕРВАЛОВ API ===\n" + Redact(JsonSerializer.Serialize(apiOverlap, Contract.Json)));
+            b.AppendLine("Интервал — время по часам компьютера между началом и возвратом API, включая ожидание диалогов; он не доказывает одновременное выполнение кода или показ окон.");
+        }
         if (inspection != null) b.AppendLine("\n=== ПРОВЕРКА ИССЛЕДОВАНИЯ СООБЩЕНИЙ ===\n" + Redact(JsonSerializer.Serialize(inspection, Contract.Json)));
         if (selectionReview != null)
         {

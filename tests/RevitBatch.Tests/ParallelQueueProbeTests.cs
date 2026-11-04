@@ -8,6 +8,24 @@ internal static class ParallelQueueProbeTests
     internal static DateTimeOffset SyntheticStarted => FakeProcess.Started;
     public static IEnumerable<(string Name, Func<Task> Run)> Cases()
     {
+        yield return Case("API overlap distinguishes different live sessions from touching or disjoint calls", dir =>
+        {
+            var t = DateTimeOffset.Parse("2026-11-04T10:00:00Z");
+            ParallelApiInterval I(int session, int pid, int start, int end) => new(session, pid, 1, "Save", t.AddSeconds(start), t.AddSeconds(end));
+            Check(ParallelApiOverlap.HasOverlap([I(1, 1, 0, 10), I(2, 2, 5, 15)]));
+            Check(!ParallelApiOverlap.HasOverlap([I(1, 1, 0, 10), I(2, 2, 10, 15)]));
+            Check(!ParallelApiOverlap.HasOverlap([I(1, 1, 0, 10), I(2, 2, 11, 15)]));
+            Check(!ParallelApiOverlap.HasOverlap([I(1, 1, 0, 10), I(1, 2, 5, 15)]));
+            Check(!ParallelApiOverlap.HasOverlap([I(1, 1, 0, 10), I(2, 1, 5, 15)]));
+            Check(!ParallelApiOverlap.HasOverlap([I(1, 1, 0, 10), I(2, 2, 5, 5)]));
+            var p = Setup(dir); Seed(p, 1); Seed(p, 2); Observe(p);
+            var result = ParallelApiOverlap.Evaluate(dir);
+            Check(result.Status is "observed" or "notObserved");
+            Check(result.Intervals.Length > 0 && result.Intervals.Select(x => x.SessionIndex).Distinct().Count() == 2);
+            Check(File.ReadAllText(ReportExporter.Export(dir)).Contains("ПЕРЕСЕЧЕНИЕ ИНТЕРВАЛОВ API"));
+            File.Delete(FileOf(dir, "session-2.result.json"));
+            Check(ParallelApiOverlap.Evaluate(dir).Status == "unverified");
+        });
         yield return Case("Parallel queues bind four distinct test paths and reject mode/index/source/operation downgrade", dir =>
         {
             var p=Setup(dir);var m=Manifest(p,2);m.Validate(m.Token,Contract.BuildId,FileOf(dir,"session-2.manifest.json"));

@@ -8,6 +8,17 @@ internal static class BatchFailuresTests
 {
     public static IEnumerable<(string Name,Func<Task> Run)> Cases()
     {
+        yield return Case("Overlap and audit campaign fixture has distinct models and a three-model first queue", dir =>
+        {
+            var document = BatchListParser.Read(Path.Combine(AppContext.BaseDirectory, "fixtures", "Revit_Batch_overlap-audit.txt"));
+            Check(document.Accepted && document.Groups.Length == 2 && document.Groups[0].Models.Length == 3 && document.Groups[1].Models.Length == 1);
+            Check(document.Groups.SelectMany(g => g.Models).Select(m => m.SourcePath).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 4);
+            var output = BatchOutputPlanner.Create(document, dir, new DateTimeOffset(2026,11,4,12,0,0,TimeSpan.Zero), "local", true, false, "Windows");
+            Check(output.Valid && output.Audit && !output.OpenAllWorksets && output.ModelCount == 4);
+            var rules = Rules(dir);
+            var plan = BatchLocal.Create(Guid.NewGuid().ToString("N"), output, true, rules.Dialog, dimensionRules: rules.Dimension, coordinationRules: rules.Coordination);
+            plan.Validate(); Check(plan.JobOperation == BatchFailures.Operation && plan.SessionCount == 2);
+        });
         yield return Case("Parallel campaign fixture keeps three distinct sources in two queues", dir =>
         {
             var fixture = Path.Combine(AppContext.BaseDirectory, "fixtures", "Revit_Batch_parallel-failures.txt");
