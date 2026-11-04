@@ -8,6 +8,17 @@ namespace RevitBatch.Core;
 public sealed record VerificationTarget(string RunDirectory, string RunId, string SourcePath, string OutputPath,
     bool Audit, bool OpenAllWorksets, string RevitUser, DateTimeOffset FinishedUtc, string Sha256)
 {
+    public BatchReopenTarget? Batch { get; init; }
+
+    public static VerificationTarget FromBatch(BatchReopenTarget batch, int sessionIndex, int modelIndex)
+    {
+        batch.Validate();
+        if (batch.Mode != "detach") throw new InvalidDataException("Для сравнения содержимого нужен результат отсоединения.");
+        var model = batch.Models.Single(m => m.SessionIndex == sessionIndex && m.ModelIndex == modelIndex);
+        return new(batch.RunDirectory, batch.RunId, model.SourcePath, model.OutputPath, batch.Audit, batch.OpenAllWorksets,
+            batch.RevitUser, DateTimeOffset.MinValue, model.Sha256) { Batch = batch };
+    }
+
     public static VerificationTarget Load(string directory, bool fingerprint = true)
     {
         directory = Path.GetFullPath(directory.Trim().Trim('"'));
@@ -60,6 +71,16 @@ public sealed record VerificationTarget(string RunDirectory, string RunId, strin
 
     public void Validate()
     {
+        if (Batch != null)
+        {
+            Batch.Validate();
+            var selected = Batch.Models.Where(m => SamePath(m.OutputPath, OutputPath)).ToArray();
+            if (Batch.Mode != "detach" || selected.Length != 1 || Batch.RunId != RunId || !SamePath(Batch.RunDirectory, RunDirectory) ||
+                Batch.RevitUser != RevitUser || Batch.Audit != Audit || Batch.OpenAllWorksets != OpenAllWorksets ||
+                selected[0].SourcePath != SourcePath || selected[0].Sha256 != Sha256 || FinishedUtc != DateTimeOffset.MinValue)
+                throw new InvalidDataException("Результат не соответствует выбранному пакетному заданию.");
+            return;
+        }
         var current = Load(RunDirectory, false);
         if (current.RunId != RunId || current.SourcePath != SourcePath || !SamePath(current.OutputPath, OutputPath) || current.Audit != Audit || current.OpenAllWorksets != OpenAllWorksets || current.RevitUser != RevitUser)
             throw new InvalidDataException("Данные исходного Probe изменились после выбора.");

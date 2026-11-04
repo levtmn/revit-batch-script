@@ -6,6 +6,45 @@ internal static class BatchReopenTargetTests
 {
     public static IEnumerable<(string Name, Func<Task> Run)> Cases()
     {
+        yield return Case("Batch content review rejects unknown events and altered inventories", dir =>
+        {
+            foreach (var all in new[] { true, false })
+            {
+            var (path, writer) = SeedContentReview(Path.Combine(dir, all.ToString()), all);
+            var result = BatchContentReview.Review(path);
+            if (!result.Passed) throw new Exception(string.Join("; ", result.Issues));
+            var report = ReportExporter.Export(path);
+            Check(File.ReadAllText(report).Contains("СРАВНЕНИЕ СОДЕРЖИМОГО ПАКЕТА"));
+            var inventory = Path.Combine(path, "_logs", "verification-output.json");
+            var original = File.ReadAllText(inventory); File.AppendAllText(inventory, " ");
+            Check(!BatchContentReview.Review(path).Passed); File.WriteAllText(inventory, original);
+            writer.Write("unexpected", "test");
+            Check(!BatchContentReview.Review(path).Passed);
+            }
+        });
+        yield return Case("Batch content target binds one detached result and detects changes", dir =>
+        {
+            var plan = Seed(dir, "detach", false, true, plain: true, single: true);
+            var batch = BatchReopenTarget.Load(plan.RunDirectory);
+            var target = VerificationTarget.FromBatch(batch, 1, 1);
+            target.Validate();
+            Check(target.SourcePath == batch.Models[0].SourcePath && target.OutputPath == batch.Models[0].OutputPath && target.Batch != null);
+            foreach (var wrong in new[] { target with { SourcePath = "RSN://revit/other.rvt" }, target with { Sha256 = new string('0', 64) },
+                target with { OutputPath = batch.Models[1].OutputPath }, target with { RevitUser = "other" }, target with { Audit = true } })
+                Throws(wrong.Validate);
+            var local = Seed(Path.Combine(dir, "local"), "local", false, true, plain: true, single: true);
+            Throws(() => VerificationTarget.FromBatch(BatchReopenTarget.Load(local.RunDirectory), 1, 1));
+            var sourceReport = Path.Combine(dir, "source-report.txt"); var verificationReport = Path.Combine(dir, "verification-report.txt");
+            var output = Path.Combine(dir, "verification"); Directory.CreateDirectory(output); var verifyId = Guid.NewGuid().ToString("N");
+            string Report(object obj) => "Revit Batch — диагностический отчёт\n=== ИТОГ ===\nfixture\n=== run-plan.json ===\n" + JsonSerializer.Serialize(obj, Contract.Json) + "\n=== END ===\n";
+            File.WriteAllText(sourceReport, Report(new { batch.RunId, batch.BuildId, batch.RunDirectory }));
+            File.WriteAllText(verificationReport, Report(new { runId = verifyId, buildId = Contract.BuildId, runDirectory = output, operation = "verify-detach", verification = target }));
+            var combined = CampaignReports.CreateBatchContentHandoff(sourceReport, verificationReport, output, target, verifyId);
+            Check(File.Exists(combined));
+            Throws(() => CampaignReports.CreateBatchContentHandoff(sourceReport, verificationReport, output, target with { SourcePath = "RSN://revit/other.rvt" }, verifyId));
+            var bytes = File.ReadAllBytes(target.OutputPath); bytes[0] ^= 1; File.WriteAllBytes(target.OutputPath, bytes);
+            Throws(target.Validate);
+        });
         foreach (var mode in new[] { "local", "detach" })
         foreach (var audit in new[] { false, true })
         foreach (var all in new[] { false, true })
@@ -212,6 +251,56 @@ internal static class BatchReopenTargetTests
                 Write(path, events);
                 Check(!BatchReopenCheck.Review(manifest.RunDirectory).Passed);
             });
+    }
+
+    private static (string Directory, EventWriter Writer) SeedContentReview(string dir, bool all)
+    {
+        var original = Seed(Path.Combine(dir, "source"), "detach", false, all, plain: true, single: true);
+        var target = VerificationTarget.FromBatch(BatchReopenTarget.Load(original.RunDirectory), 1, 1);
+        var output = Path.Combine(dir, "content"); var logs = Path.Combine(output, "_logs"); Directory.CreateDirectory(logs);
+        var runId = Guid.NewGuid().ToString("N");
+        var manifest = new SessionManifest { RunId = runId, RunDirectory = output, SourcePath = target.SourcePath,
+            Mode = "detach", Audit = target.Audit, OpenAllWorksets = target.OpenAllWorksets, Operation = "verify-detach", Verification = target };
+        Contract.WriteJson(Path.Combine(logs, "session-1.manifest.json"), manifest);
+        Contract.WriteJson(Path.Combine(logs, "run-plan.json"), new { runId, buildId = Contract.BuildId, operation = "verify-detach", verification = target, runDirectory = output });
+        var process = System.Diagnostics.Process.GetCurrentProcess(); var identity = new ProcessIdentity(process.Id, new DateTimeOffset(process.StartTime.ToUniversalTime()));
+        Contract.WriteJson(Path.Combine(logs, "session-1.pid.json"), identity);
+        Contract.WriteJson(Path.Combine(logs, "session-1.claim.json"), new SessionClaim(runId, 1, Contract.BuildId, identity.Pid, identity.StartedUtc));
+        var launcher = new EventWriter(logs, runId, "launcher"); launcher.Write("launcherStarting", "startup", new { command = "--verify-batch-content" });
+        var monitor = new EventWriter(logs, runId, "session-launcher"); var exe = Path.Combine(dir, "Revit.exe");
+        monitor.Write("confirmed", "launch", new { runDirectory = output }); monitor.Write("processStarting", "Process.Start", new { exe }); monitor.Write("processStarted", "Process.Start", identity);
+        var w = new EventWriter(logs, runId, "session-1", 1);
+        w.Write("bootstrapValidated", "bootstrap", new { pid = identity.Pid, processStart = identity.StartedUtc, fileVersion = Contract.RevitVersion, exe });
+        w.Write("applicationInitialized", "startup"); w.Write("externalEventRaised", "scheduler", new { result = "Accepted" });
+        w.Write("ready", "ExternalEvent.Execute", new { pid = identity.Pid, username = target.RevitUser, buildId = Contract.BuildId, versionBuild = Contract.RevitVersion, journalPath = Path.Combine(dir, "journal.txt") });
+        w.Write("verificationOptions", "verification", new { target.RunId, target.SourcePath, target.OutputPath, target.Audit, target.OpenAllWorksets, target.Sha256, temporarySourceDetached = true, saveOrSynchronize = false, storedUiDefaultTested = false, sourceComparison = "current server state" });
+        var sets = target.Batch!.Models[0].Worksets.Select(x => new WorksetSnapshot(x.Id, x.Name, true, "", false, ContentFingerprint.Create(["id-" + x.Id]))).ToArray();
+        var elements = sets.Select(x => new WorksetElements(x.Id, ["id-" + x.Id])).ToArray();
+        var source = new ModelInventory(new ModelSnapshot("source", target.SourcePath, true, true, true, null, sets), elements);
+        var controlledSets = all ? sets : sets.Select(x => x with { IsOpen = false, Content = null }).ToArray();
+        var controlled = new ModelInventory(new ModelSnapshot("controlled", target.OutputPath, true, false, false, target.OutputPath, controlledSets), all ? elements : []);
+        var reopened = all ? controlled : new ModelInventory(new ModelSnapshot("result-all-open", target.OutputPath, true, false, false, target.OutputPath, sets), elements);
+        void Read(string role, ModelInventory inventory, string file, bool sourceRole)
+        {
+            w.Write("verificationOpening", role, new { path = sourceRole ? target.SourcePath : target.OutputPath, detach = sourceRole, all = sourceRole || role == "result-all-open" || all, audit = false, background = true });
+            w.Write("apiStarting", "Verify." + role + ".OpenDocumentFile"); w.Write("apiReturned", "Verify." + role + ".OpenDocumentFile");
+            w.Write("verificationSnapshot", role, inventory.Snapshot);
+            w.Write("apiStarting", "Verify." + role + ".CloseWithoutSaving"); w.Write("apiReturned", "Verify." + role + ".CloseWithoutSaving");
+            var p = Path.Combine(logs, file); Contract.WriteJson(p, inventory);
+            w.Write("verificationInventoryWritten", role, new { name = file, sha256 = Contract.Hash(p), length = new FileInfo(p).Length });
+        }
+        Read("source", source, "verification-source.json", true); Read("controlled", controlled, "verification-controlled.json", false);
+        var saved = Path.Combine(logs, "verification-output.json");
+        if (all) { Contract.WriteJson(saved, reopened); w.Write("verificationInventoryWritten", "controlled", new { name = "verification-output.json", sha256 = Contract.Hash(saved), length = new FileInfo(saved).Length }); }
+        else Read("result-all-open", reopened, "verification-output.json", false);
+        w.Write("verificationDocumentsClosed", "verification", new { documentsAfter = 0 });
+        var comparison = VerificationComparison.Compare(source, controlled.Snapshot, reopened, all, target.OutputPath, true);
+        Contract.WriteJson(Path.Combine(logs, "verification-summary.json"), new { target, comparison, finalSha256 = target.Sha256 });
+        w.Write("verificationCompared", "verification", comparison);
+        w.Write("verificationCompleted", "finished", new { outputPath = target.OutputPath, outcome = "contentVerified", comparison.Issues });
+        var result = new SessionResult(runId, 1, "contentVerified", target.OutputPath, null, DateTimeOffset.UtcNow);
+        Contract.WriteJson(Path.Combine(logs, "session-1.result.json"), result); monitor.Write("sessionFinished", "monitor", new { result });
+        return (output, w);
     }
 
     private static SessionManifest SeedVerification(string dir, string mode, bool all, bool single = false)

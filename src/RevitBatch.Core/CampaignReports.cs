@@ -17,7 +17,16 @@ public static class CampaignReports
         return CreateCore([sourceReport, verificationReport], outputDirectory, hashes);
     }
 
-    private static string CheckPlan(string path, string runId, string buildId, string directory, string? sourceRunId)
+    public static string CreateBatchContentHandoff(string sourceReport, string verificationReport, string outputDirectory,
+        VerificationTarget target, string verificationRunId)
+    {
+        var batch = target.Batch ?? throw new InvalidDataException("Нет исходного пакетного задания.");
+        var hashes = new[] { CheckPlan(sourceReport, batch.RunId, batch.BuildId, batch.RunDirectory, null),
+            CheckPlan(verificationReport, verificationRunId, Contract.BuildId, outputDirectory, null, target) };
+        return CreateCore([sourceReport, verificationReport], outputDirectory, hashes);
+    }
+
+    private static string CheckPlan(string path, string runId, string buildId, string directory, string? sourceRunId, VerificationTarget? contentTarget = null)
     {
         var bytes = File.ReadAllBytes(path);
         var text = new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF');
@@ -27,7 +36,8 @@ public static class CampaignReports
         using var parsed = JsonDocument.Parse(sections[indexes[0] + 1].Trim()); var p = parsed.RootElement;
         if (p.GetProperty("runId").GetString() != runId || p.GetProperty("buildId").GetString() != buildId ||
             !VerificationTarget.SamePath(p.GetProperty("runDirectory").GetString()!, directory) ||
-            sourceRunId != null && (p.GetProperty("operation").GetString() != BatchReopenCheck.Operation || p.GetProperty("batchReopen").GetProperty("runId").GetString() != sourceRunId))
+            sourceRunId != null && (p.GetProperty("operation").GetString() != BatchReopenCheck.Operation || p.GetProperty("batchReopen").GetProperty("runId").GetString() != sourceRunId) ||
+            contentTarget != null && (p.GetProperty("operation").GetString() != "verify-detach" || p.GetProperty("verification").GetRawText() != JsonSerializer.SerializeToElement(contentTarget, Contract.Json).GetRawText()))
             throw new InvalidDataException("План отчёта относится к другому заданию.");
         return Convert.ToHexString(SHA256.HashData(bytes));
     }

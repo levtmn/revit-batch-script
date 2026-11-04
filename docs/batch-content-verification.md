@@ -1,0 +1,9 @@
+# Batch-bound detached content comparison
+
+`Verify-Batch-Content.cmd` selects one saved detached RVT from a fully reviewed batch, and freezes the batch identity, every bound output hash, selected source, user and workset option. `BatchReopenTarget` accepts the exact .40 build and the current build. The launcher and add-in revalidate the target before opening; no older unrelated build or local-mode result gains this route.
+
+The existing `DetachedVerification` opens the current server source temporarily detached with all user worksets, then the saved independent central in a background document with the batch workset selection, plus a second all-open read if needed. It records per-workset element UniqueIds and fingerprints, closes only its own documents without saving, requires zero remaining non-linked documents and rehashes the output. The source is current server state, not a save-time snapshot. Filters only cover collected elements on user worksets; element geometry/parameters, associated linked models, UI default, and the exact immediate post-save bytes are outside this proof.
+
+`BatchContentReview` independently verifies target and source batch, launcher/owned process/claim/build/identity, options, ordered API open/close phases, document closure, all inventory hashes and element fingerprints, workset identities, recomputed comparison, final file hash and completion. Unknown messages, primary log errors, ambiguous events and partial results fail closed. No automatic UI action is added. The source and verification TXT are combined with the existing byte-exact envelope after plan/run/build/target binding; if unavailable the original reports remain separate. Native Revit behavior remains untested until the owner run.
+
+`ПРОВЕРКА содержимого пакета.txt` describes the bounded owner handoff. No previously passed batch needs to be repeated.

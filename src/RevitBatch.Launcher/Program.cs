@@ -51,7 +51,7 @@ try
         Console.WriteLine("Отчёт: " + ReportExporter.Export(Unquote(path)));
         return 0;
     }
-    if (command is not ("--diagnose" or "--probe" or "--verify-detach" or "--probe-sequence" or "--probe-save-failure" or "--probe-saveas-failure" or "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu" or "--verify-batch-reopen")) throw new ArgumentException("Неизвестный режим. Используйте --inspect-open-menu, --inspect-workset-choice, --inspect-ui-selection, --inspect-ui-default, --verify-saved-failures, --probe-coordination, --probe-dimension, --inspect-messages, --probe-parallel-rules, --probe-rule-removal, --batch-rules, --batch, --batch-local, --prepare-run, --probe-background, --probe-three-queues, --probe-parallel-queue, --probe-parallel, --preview-plan, --check-list-server, --validate-list, --diagnose, --probe, --probe-sequence, --probe-save-failure, --probe-saveas-failure, --verify-detach, --export-report, --install-addin или --uninstall-addin.");
+    if (command is not ("--diagnose" or "--probe" or "--verify-detach" or "--probe-sequence" or "--probe-save-failure" or "--probe-saveas-failure" or "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu" or "--verify-batch-reopen" or "--verify-batch-content")) throw new ArgumentException("Неизвестный режим. Используйте --inspect-open-menu, --inspect-workset-choice, --inspect-ui-selection, --inspect-ui-default, --verify-saved-failures, --probe-coordination, --probe-dimension, --inspect-messages, --probe-parallel-rules, --probe-rule-removal, --batch-rules, --batch, --batch-local, --prepare-run, --probe-background, --probe-three-queues, --probe-parallel-queue, --probe-parallel, --preview-plan, --check-list-server, --validate-list, --diagnose, --probe, --probe-sequence, --probe-save-failure, --probe-saveas-failure, --verify-detach, --export-report, --install-addin или --uninstall-addin.");
     var runId = Guid.NewGuid().ToString("N");
     runDirectory = Path.Combine(Contract.LocalLogs, runId);
     var logs = Path.Combine(runDirectory, "_logs");
@@ -65,7 +65,7 @@ try
     var buildInfo = Path.Combine(AppContext.BaseDirectory, "build-info.json");
     if (File.Exists(buildInfo)) File.Copy(buildInfo, Path.Combine(logs, "build-info.json"));
     Console.WriteLine("Папка диагностического задания: " + runDirectory);
-    if (command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu" or "--verify-batch-reopen")
+    if (command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu" or "--verify-batch-reopen" or "--verify-batch-content")
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Исследование сообщений выполняется на Windows с Revit 2025.1.");
         if (!EnvironmentProbe.IsTarget(EnvironmentProbe.FindRevit(settings))) throw new InvalidOperationException("Требуется Revit 2025.1 (сборка 25.1.0.44).");
@@ -93,6 +93,20 @@ try
         batchReopen = BatchReopenTarget.Load(Unquote(selected));
         source = RsnPath.Parse(batchReopen.Models[0].SourcePath); mode = batchReopen.Mode; audit = false; all = batchReopen.OpenAllWorksets;
         log.Write("batchReopenSelected", "verification", new { batchReopen.RunId, batchReopen.RunDirectory, models = batchReopen.Models.Select(m => new { m.SessionIndex, m.ModelIndex, m.OutputPath, m.Sha256 }) });
+    }
+    else if (command == "--verify-batch-content")
+    {
+        var selected = args.Length > 1 ? args[1] : Read("Укажите папку сохранённого пакетного задания в режиме отсоединения:");
+        var batch = BatchReopenTarget.Load(Unquote(selected));
+        if (batch.Mode != "detach") throw new InvalidDataException("Для сравнения содержимого нужен результат отсоединения.");
+        Console.WriteLine("Выберите одну сохранённую модель для сравнения с текущим состоянием сервера:");
+        for (var i = 0; i < batch.Models.Length; i++) Console.WriteLine($"[{i + 1}] {batch.Models[i].SourcePath} -> {batch.Models[i].OutputPath}");
+        var choices = Enumerable.Range(1, batch.Models.Length).Select(i => i.ToString()).ToArray();
+        var choice = int.Parse(ReadChoice("Номер модели:", choices)) - 1;
+        var model = batch.Models[choice];
+        verification = VerificationTarget.FromBatch(batch, model.SessionIndex, model.ModelIndex);
+        source = RsnPath.Parse(verification.SourcePath); mode = "detach"; audit = verification.Audit; all = verification.OpenAllWorksets;
+        log.Write("verificationSelected", "verification", verification);
     }
     else if (command is "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu")
     {
@@ -201,13 +215,14 @@ try
         Console.WriteLine($"Модель: {source.Normalized}\nРежим: {mode}; Audit: {audit}; все рабочие наборы: {all}\nПапка результатов: {output}\\Revit_Batch_<время>\nСинхронизация с исходной моделью не выполняется.");
     if (ReadChoice("Начать обработку?\n[1] - Да\n[2] - Нет", "1", "2") == "2")
     { log.Write("cancelled", "confirmation"); Console.WriteLine("Отчёт: " + ReportExporter.Export(runDirectory)); return 0; }
-    if (command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu" or "--verify-batch-reopen")
+    if (command is "--inspect-messages" or "--probe-dimension" or "--probe-coordination" or "--verify-saved-failures" or "--inspect-ui-default" or "--inspect-ui-selection" or "--inspect-workset-choice" or "--inspect-open-menu" or "--verify-batch-reopen" or "--verify-batch-content")
     {
         Installer.RequireCurrentBuild();
         if (!EnvironmentProbe.IsTarget(EnvironmentProbe.FindRevit(settings))) throw new InvalidOperationException("Сборка Revit изменилась после подтверждения; исследование отменено.");
     }
     savedFailures?.Validate();
     batchReopen?.Validate();
+    verification?.Validate();
     var originalDirectory = runDirectory;
     runDirectory = CreateRunDirectory(output);
     var targetLogs = Path.Combine(runDirectory, "_logs");
@@ -358,6 +373,27 @@ try
         var check = SavedFailures.Review(runDirectory);
         Console.WriteLine(check.Passed ? "Повторное открытие подтверждено: элементы и рабочие наборы проверены, байты RVT не изменились. Верните один TXT." : "Повторное открытие подтверждено не полностью: " + string.Join("; ", check.Issues));
         Console.WriteLine("Отчёт: " + ReportExporter.Export(runDirectory));
+        return check.Passed ? 0 : 1;
+    }
+    if (command == "--verify-batch-content" && verification?.Batch != null)
+    {
+        var check = BatchContentReview.Review(runDirectory);
+        Console.WriteLine(check.Passed ? "Сравнение элементов и рабочих наборов подтверждено; верните TXT." : "Сравнение подтверждено не полностью: " + string.Join("; ", check.Issues));
+        var verificationReport = ReportExporter.Export(runDirectory);
+        Console.WriteLine("Отчёт проверки: " + verificationReport);
+        try
+        {
+            var name = $"RevitBatch_Diagnostic_{verification.RunId}.txt";
+            var sourceReport = Path.Combine(verification.RunDirectory, name);
+            if (!File.Exists(sourceReport)) sourceReport = Path.Combine(Contract.LocalLogs, verification.RunId, name);
+            var combined = CampaignReports.CreateBatchContentHandoff(sourceReport, verificationReport, runDirectory, verification, runId);
+            Console.WriteLine("ЕДИНЫЙ ОТЧЁТ ДЛЯ ПЕРЕДАЧИ: " + combined);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or InvalidOperationException or ArgumentException or KeyNotFoundException)
+        {
+            Console.WriteLine("Не удалось объединить отчёты: " + ex.Message + ". Сохраните оба отдельных TXT.");
+            return 1;
+        }
         return check.Passed ? 0 : 1;
     }
     Console.WriteLine("Отчёт: " + ReportExporter.Export(runDirectory));

@@ -34,6 +34,9 @@ internal sealed class DetachedVerification(UIApplication ui, SessionManifest man
         WriteInventory("verification-controlled.json", controlled);
         var result = target.OpenAllWorksets ? controlled : ReadTemporary("result-all-open", resultPath, false, true, false);
         WriteInventory("verification-output.json", result);
+        var remainingDocuments = ui.Application.Documents.Cast<Document>().Count(d => !d.IsLinked);
+        log.Write("verificationDocumentsClosed", "verification", new { documentsAfter = remainingDocuments });
+        if (remainingDocuments != 0) throw new InvalidOperationException("После проверки остались открытые документы; сравнение не подтверждено.");
         var finalHash = Contract.Hash(target.OutputPath);
         var comparison = VerificationComparison.Compare(source, controlled.Snapshot, result, target.OpenAllWorksets, target.OutputPath, finalHash == target.Sha256);
         Contract.WriteJson(Path.Combine(manifest.LogsDirectory, "verification-summary.json"), new
