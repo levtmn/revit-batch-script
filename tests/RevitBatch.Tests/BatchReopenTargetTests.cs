@@ -133,7 +133,7 @@ internal static class BatchReopenTargetTests
                 if (kind == "accepted") Check(BatchReopenTarget.Load(p.RunDirectory).Models.Length == 2);
                 else Throws(() => BatchReopenTarget.Load(p.RunDirectory));
             });
-        foreach (var legacy in new[] { "0.1.0+bf135660e53c.bf135660e53c386d496cddf13d2de5e6c921fc93", "0.1.0+1c88ed2dcb4f.1c88ed2dcb4fa977dc3ea1bb756da5d39fbdc52f" })
+        foreach (var legacy in new[] { "0.1.0+bf135660e53c.bf135660e53c386d496cddf13d2de5e6c921fc93", "0.1.0+1c88ed2dcb4f.1c88ed2dcb4fa977dc3ea1bb756da5d39fbdc52f", "0.1.0+aef7eefa2b70.aef7eefa2b70f536886e78d49f3455191a5a26c2" })
         yield return Case("Batch reopen accepts specifically bound source " + legacy, dir =>
         {
             var p = Seed(dir, "detach", false, true, plain: true, single: true);

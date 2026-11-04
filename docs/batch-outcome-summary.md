@@ -1,0 +1,7 @@
+# Batch outcome summary
+
+The final Launcher output and the diagnostic TXT list every model from a validated batch plan, with per-session and overall counts. A model is marked confirmed only when the existing independent review has passed its complete session and the corresponding saved result is present. Other models are unconfirmed, including all rows of an incomplete session; this does not assert that they were skipped or that their files are absent. Details and any errors remain in the existing session review and event streams. This deliberately conservative accounting may undercount successfully saved models if another model in the same session failed.
+
+The summary introduces no new Revit actions, no changes to batch acceptance or evidence guards, and no automatic retries. It is regenerated from the validated plan and review in exported diagnostics, including when the launcher was interrupted after the plan was committed. A missing or invalid plan cannot produce a reliable count. Synthetic tests do not demonstrate native interruption behavior; P18 remains an acceptance requirement.
+
+Exact source builds .40, .47 and .48 can be used by the existing batch reopen/content verification; other prior builds are not implicitly trusted. Verification hashes begin at preparation time. Windows .47-to-.48 reopening of four local files passed in campaign 5e5989e552634d1fafa71837acf9429a, with closed user worksets and unchanged verification-time hashes; this does not validate stored UI defaults or model geometry.

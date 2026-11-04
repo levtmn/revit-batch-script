@@ -58,9 +58,14 @@ internal static class BatchLocalCommand
             var monitor = new EventWriter(logs, context.RunId, "parallel-monitor");
             var review = run != null ? await run(plan, manifests, monitor) : await ParallelProbeRunner.Run(plan, manifests,
                 EnvironmentProbe.FindRevit(context.Settings)!, context.Settings.ReadinessWarningSeconds, monitor, output, context.Stop);
-            foreach (var session in review.Sessions)
+            var summary = BatchOutcomeSummary.Create(plan, review);
+            foreach (var session in summary.Sessions)
+            {
+                output.WriteLine($"[Сеанс {session.SessionIndex}] Всего: {session.Planned}; подтверждено: {session.Confirmed}; не подтверждено: {session.Unconfirmed}.");
                 foreach (var model in session.Models)
-                    output.WriteLine($"[Сеанс {session.SessionIndex}] {model.Model.Index}/{plan.Sources(session.SessionIndex).Length} {model.Model.SourcePath} — {(model.Outcome == "savedVerified" ? "Готово: " + model.OutputPath : "Пропускается: " + model.Error)}");
+                    output.WriteLine($"[Сеанс {session.SessionIndex}] {model.Index}/{session.Planned} {model.SourcePath} — {(model.Status == "confirmed" ? "Готово: " + model.OutputPath : "Не подтверждено; см. отчёт")}");
+            }
+            output.WriteLine($"Всего моделей: {summary.Planned}; подтверждено: {summary.Confirmed}; не подтверждено: {summary.Unconfirmed}.");
             output.WriteLine(review.Passed ? "Обработка списка завершена. Все результаты сохранены, модели остаются открытыми." : "Обработка списка подтверждена не полностью. Причины и результаты сеансов сохранены в TXT; запущенные Revit не закрываются.");
             output.WriteLine("Отчёт: " + ReportExporter.Export(directory));
             return review.Passed ? 0 : 1;

@@ -39,9 +39,22 @@ internal static class BatchLocalTests
             var p=Setup(dir);var output=new StringWriter();var r=await Run(p,output);
             Check(r.Passed&&r.Batch&&r.Sessions.Select(s=>s.Models.Length).SequenceEqual(new[]{1,3,2}));
             Check(output.ToString().Contains("3/3")&&!output.ToString().Contains("3/2"));
-            var report=File.ReadAllText(ReportExporter.Export(p.RunDirectory));Check(report.Contains("Обработка списка подтверждена")&&report.Contains("session-3.sequence-progress.json"));
+            var report=File.ReadAllText(ReportExporter.Export(p.RunDirectory));Check(report.Contains("Обработка списка подтверждена")&&report.Contains("session-3.sequence-progress.json")&&report.Contains("ИТОГИ МОДЕЛЕЙ ПАКЕТА"));
             foreach(var m in p.Sessions.Select(s=>p.Manifest(s.SessionIndex)))Check(!report.Contains(m.Token));
             Check(Directory.GetFiles(Path.Combine(p.RunDirectory,"_logs","output-claims")).Length==6);
+        }));
+        yield return ("Incomplete or missing session never promotes partial saved rows to confirmed",()=>InDirectory(async dir=>
+        {
+            var p=Setup(dir); var good=await Run(p,new StringWriter()); Check(good.Passed);
+            var partial=good.Sessions[1] with { Passed=false, Models=good.Sessions[1].Models.Take(1).ToArray() };
+            var review=good with { Passed=false, Sessions=[good.Sessions[0], partial] };
+            var summary=BatchOutcomeSummary.Create(p,review);
+            Check(summary.Planned==6&&summary.Confirmed==1&&summary.Unconfirmed==5);
+            Check(summary.Sessions.Select(s=>s.Planned).SequenceEqual(new[]{1,3,2}));
+            Check(summary.Sessions[1].Models.All(m=>m.Status=="unconfirmed"&&m.OutputPath==null));
+            Check(summary.Sessions[2].Pid==null&&summary.Sessions[2].Unconfirmed==2);
+            var duplicate=review with { Sessions=[good.Sessions[0],good.Sessions[0]] };
+            Check(BatchOutcomeSummary.Create(p,duplicate).Confirmed==0);
         }));
         yield return ("One and five file groups are supported without a fixed process cap",()=>InDirectory(async dir=>
         {
@@ -122,6 +135,7 @@ internal static class BatchLocalTests
                     Check(!File.Exists(FileOf(p,"prepared-plan.json")));return await Run(p,output,log);
                 }));
             Check(code==0&&calls==1&&Directory.GetDirectories(dir,"Revit_Batch_*").Length==1);
+            Check(output.ToString().Contains("Всего моделей: 6; подтверждено: 6; не подтверждено: 0"));
             Check(!output.ToString().Contains("Сохранить подготовленный план?"));
         }));
         yield return ("Occupied candidate after confirmation gets a new atomic folder and recalculated paths",()=>InDirectory(async dir=>
@@ -147,6 +161,10 @@ internal static class BatchLocalTests
                 (m,_)=>{ParallelQueueProbeTests.Seed(p,m.SessionIndex);var f=new Fake(1000+m.SessionIndex);children.Add(f);stop.Cancel();return f;},()=>ticks,()=>{ticks+=1000;return Task.CompletedTask;});
             Check(!r.Passed&&children.Count==1&&children[0].Disposed&&!children[0].HasExited);
             foreach(var i in new[]{2,3})Check(File.ReadAllText(FileOf(p,$"session-{i}.launch-failure.json")).Contains("сеанс не запущен: окно Launcher закрыто"));
+            var summary=BatchOutcomeSummary.Create(p,r);
+            Check(summary.Planned==6&&summary.Unconfirmed>=5&&summary.Sessions[1].Unconfirmed==3&&summary.Sessions[2].Unconfirmed==2);
+            var report=File.ReadAllText(ReportExporter.Export(p.RunDirectory));
+            Check(report.Contains("ИТОГИ МОДЕЛЕЙ ПАКЕТА")&&report.Contains("\"unconfirmed\""));
         }));
         yield return ("A renewed in-memory token cannot start a child against a different stored manifest",()=>InDirectory(async dir=>
         {

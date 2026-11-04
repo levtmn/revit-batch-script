@@ -98,6 +98,17 @@ public static class ReportExporter
         if (parallel != null) b.AppendLine($"\n=== ПРОВЕРКА СЕАНСОВ ({parallel.SessionCount}) ===\n" + Redact(JsonSerializer.Serialize(parallel, Contract.Json)));
         if (parallel?.Batch == true)
         {
+            try
+            {
+                var summary = BatchOutcomeSummary.Create(ParallelProbePlan.Load(runDirectory), parallel);
+                b.AppendLine("\n=== ИТОГИ МОДЕЛЕЙ ПАКЕТА ===\n" + Redact(JsonSerializer.Serialize(summary, Contract.Json)));
+                b.AppendLine("Неподтверждённые модели не обязательно пропущены: причина указана в проверке сеанса и событиях.");
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException or KeyNotFoundException or FormatException)
+            { b.AppendLine("\n=== ИТОГИ МОДЕЛЕЙ ПАКЕТА ===\nСводка недоступна: план задания не подтверждён. " + Redact(ex.Message)); }
+        }
+        if (parallel?.Batch == true)
+        {
             var resources = BatchResourceReview.Review(runDirectory);
             b.AppendLine("\n=== РЕСУРСЫ ПАКЕТНОГО ЗАДАНИЯ ===\n" + Redact(JsonSerializer.Serialize(resources, Contract.Json)));
             b.AppendLine("Пиковая память — максимум рабочего набора отдельного процесса по данным ОС, а не общий одновременный пик компьютера; длительность включает запуск и ожидание.");
