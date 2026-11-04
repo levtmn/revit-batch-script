@@ -8,6 +8,18 @@ internal static class BatchFailuresTests
 {
     public static IEnumerable<(string Name,Func<Task> Run)> Cases()
     {
+        yield return Case("Small resource fixture has four distinct known models across three queues", dir =>
+        {
+            var document = BatchListParser.Read(Path.Combine(AppContext.BaseDirectory, "fixtures", "Revit_Batch_small-resource.txt"));
+            Check(document.Accepted && document.Groups.Select(g => g.Models.Length).SequenceEqual(new[] { 2, 1, 1 }));
+            var sources = document.Groups.SelectMany(g => g.Models).Select(m => m.SourcePath).ToArray();
+            Check(sources.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 4 && sources.SequenceEqual(new[] {
+                "RSN://revit/Test/Test_S2_R25.rvt", "RSN://revit/Test/Test_S1_R25.rvt", "RSN://revit/Test/AR/Test_S1_AR_R25.rvt", "RSN://revit/Test/AR/Test_S2_AR_R25.rvt" }));
+            var output = BatchOutputPlanner.Create(document, dir, new DateTimeOffset(2026,11,4,12,0,0,TimeSpan.Zero), "local", false, false, "Windows");
+            var rules = Rules(dir);
+            var plan = BatchLocal.Create(Guid.NewGuid().ToString("N"), output, true, rules.Dialog, dimensionRules: rules.Dimension, coordinationRules: rules.Coordination);
+            plan.Validate(); Check(output.Valid && plan.SessionCount == 3 && plan.JobOperation == BatchFailures.Operation);
+        });
         yield return Case("Overlap and audit campaign fixture has distinct models and a three-model first queue", dir =>
         {
             var document = BatchListParser.Read(Path.Combine(AppContext.BaseDirectory, "fixtures", "Revit_Batch_overlap-audit.txt"));

@@ -1,0 +1,7 @@
+# Три сеанса, четыре небольшие тестовые модели; это не нагрузка уровня П19.
+RSN://revit/Test/Test_S2_R25.rvt
+RSN://revit/Test/Test_S1_R25.rvt
+
+RSN://revit/Test/AR/Test_S1_AR_R25.rvt
+
+RSN://revit/Test/AR/Test_S2_AR_R25.rvt

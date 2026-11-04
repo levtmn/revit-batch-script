@@ -37,6 +37,18 @@ if (args.FirstOrDefault() == "--batch-reopen-tests")
     Console.WriteLine($"{count - failed}/{count} test groups passed.");
     return failed == 0 ? 0 : 1;
 }
+if (args.FirstOrDefault() == "--batch-local-tests")
+{
+    foreach (var test in BatchLocalTests.Cases()) await TestAsync(test.Name, test.Run);
+    Console.WriteLine($"{count - failed}/{count} test groups passed.");
+    return failed == 0 ? 0 : 1;
+}
+if (args.FirstOrDefault() == "--batch-options-tests")
+{
+    foreach (var test in BatchOptionsTests.Cases()) await TestAsync(test.Name, test.Run);
+    Console.WriteLine($"{count - failed}/{count} test groups passed.");
+    return failed == 0 ? 0 : 1;
+}
 if (args.FirstOrDefault() == "--batch-failure-tests")
 {
     foreach (var test in BatchFailuresTests.Cases()) await TestAsync(test.Name,test.Run);

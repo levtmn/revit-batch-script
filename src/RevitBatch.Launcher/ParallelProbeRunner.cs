@@ -181,7 +181,8 @@ internal static class ParallelProbeRunner
                     if (!stop.IsCancellationRequested) { Start(next); Observe(plan.Batch != null ? next == count - 1 ? "allStarted" : "sessionStarted" : next == 1 ? "secondStarted" : "thirdStarted"); }
                 }
                 var complete = attempted.All(x => x) && terminal.All(x => x);
-                if (plan.Background && (lastResource == long.MinValue || ticks() - lastResource >= BackgroundProbe.ResourceSeconds * 1000 || complete)) SampleResources();
+                if ((plan.Background || plan.Batch != null) && (lastResource == long.MinValue || ticks() - lastResource >= BackgroundProbe.ResourceSeconds * 1000 || complete))
+                    SampleResources(plan.Background ? "parallelResourcesObserved" : "batchResourcesObserved");
                 if (complete) { Observe("completed"); break; }
                 await pause();
             }
@@ -292,7 +293,7 @@ internal static class ParallelProbeRunner
             if (plan.Batch != null || count == 3) log.Write("parallelProcessesObserved", "monitor", new { phase, allAlive = alive, sessionCount = count, pids });
             else log.Write("parallelProcessesObserved", "monitor", new { phase, bothAlive = alive, pids });
         }
-        void SampleResources()
+        void SampleResources(string eventType)
         {
             lastResource = ticks();
             var samples = new List<BackgroundResourceSample>();
@@ -308,7 +309,7 @@ internal static class ParallelProbeRunner
                 }
                 catch (Exception ex) { samples.Add(new(i + 1, identities[i]!.Pid, identities[i]!.StartedUtc, null, null, null, null, ex.Message)); }
             }
-            log.Write("parallelResourcesObserved", "resources", new { samples });
+            log.Write(eventType, "resources", new { samples });
         }
     }
 }

@@ -174,6 +174,8 @@ internal static class BatchLocalTests
                     var process=Process.Start(psi)!;children.Add(process);return new NativeProbeProcess(Process.GetProcessById(process.Id));
                 });
                 Check(result.Passed&&result.Sessions.Select(s=>s.Models.Length).SequenceEqual(new[]{1,3})&&children.All(c=>!c.HasExited));
+                var resources = BatchResourceReview.Review(p.RunDirectory);
+                Check(resources.Status == "observed" && resources.Sessions.Length == 2 && resources.Sessions.All(x => x.OsPeakWorkingSetBytes > 0));
             }
             finally{File.WriteAllText(Path.Combine(p.RunDirectory,"synthetic-release"),"release");foreach(var c in children){await c.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(25));Check(c.ExitCode==0);c.Dispose();}}
         }));
