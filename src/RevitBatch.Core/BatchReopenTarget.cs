@@ -12,6 +12,7 @@ public sealed record BatchReopenTarget(string RunDirectory, string RunId, string
     string Mode, bool Audit, bool OpenAllWorksets, BatchReopenModel[] Models)
 {
     private const string SupportedCampaign40 = "0.1.0+bf135660e53c.bf135660e53c386d496cddf13d2de5e6c921fc93";
+    private const string SupportedCampaign47 = "0.1.0+1c88ed2dcb4f.1c88ed2dcb4fa977dc3ea1bb756da5d39fbdc52f";
 
     public static BatchReopenTarget Load(string directory)
     {
@@ -19,7 +20,7 @@ public sealed record BatchReopenTarget(string RunDirectory, string RunId, string
         if (directory.StartsWith(@"\\") || directory.StartsWith("//"))
             throw new InvalidDataException("Для повторного открытия нужна локальная папка результатов.");
         var sourcePlan = Contract.ReadJson<ParallelProbePlan>(Path.Combine(directory, "_logs", "parallel-plan.json"));
-        if (sourcePlan.BuildId != Contract.BuildId && sourcePlan.BuildId != SupportedCampaign40)
+        if (sourcePlan.BuildId != Contract.BuildId && sourcePlan.BuildId != SupportedCampaign40 && sourcePlan.BuildId != SupportedCampaign47)
             throw new InvalidDataException("Сборка исходного задания не поддерживается этой проверкой.");
         var plan = ParallelProbePlan.LoadBuild(directory, sourcePlan.BuildId);
         if (!BatchLocal.IsOperation(plan.JobOperation) || !plan.Queued || plan.Batch == null)

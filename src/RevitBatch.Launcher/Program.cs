@@ -89,16 +89,13 @@ try
     bool audit, all;
     if (command == "--verify-batch-reopen")
     {
-        var selected = args.Length > 1 ? args[1] : Read("Укажите папку результатов завершённого пакетного задания:");
-        batchReopen = BatchReopenTarget.Load(Unquote(selected));
+        batchReopen = BatchTargetPrompt.Read(args.Length > 1 ? args[1] : null, Console.In, Console.Out, detachOnly: false);
         source = RsnPath.Parse(batchReopen.Models[0].SourcePath); mode = batchReopen.Mode; audit = false; all = batchReopen.OpenAllWorksets;
         log.Write("batchReopenSelected", "verification", new { batchReopen.RunId, batchReopen.RunDirectory, models = batchReopen.Models.Select(m => new { m.SessionIndex, m.ModelIndex, m.OutputPath, m.Sha256 }) });
     }
     else if (command == "--verify-batch-content")
     {
-        var selected = args.Length > 1 ? args[1] : Read("Укажите папку сохранённого пакетного задания в режиме отсоединения:");
-        var batch = BatchReopenTarget.Load(Unquote(selected));
-        if (batch.Mode != "detach") throw new InvalidDataException("Для сравнения содержимого нужен результат отсоединения.");
+        var batch = BatchTargetPrompt.Read(args.Length > 1 ? args[1] : null, Console.In, Console.Out, detachOnly: true);
         Console.WriteLine("Выберите одну сохранённую модель для сравнения с текущим состоянием сервера:");
         for (var i = 0; i < batch.Models.Length; i++) Console.WriteLine($"[{i + 1}] {batch.Models[i].SourcePath} -> {batch.Models[i].OutputPath}");
         var choices = Enumerable.Range(1, batch.Models.Length).Select(i => i.ToString()).ToArray();
