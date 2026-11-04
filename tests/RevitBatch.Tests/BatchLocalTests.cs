@@ -56,6 +56,26 @@ internal static class BatchLocalTests
             var duplicate=review with { Sessions=[good.Sessions[0],good.Sessions[0]] };
             Check(BatchOutcomeSummary.Create(p,duplicate).Confirmed==0);
         }));
+        yield return Case("Interrupted batch retains a bound checkpoint as unverified diagnostic evidence", dir=>
+        {
+            var p=Setup(dir);foreach(var i in Enumerable.Range(1,p.SessionCount))ParallelQueueProbeTests.Seed(p,i);Observe(p);
+            var file=FileOf(p,"session-2.sequence-progress.json");
+            var checkpoint=Contract.ReadJson<ParallelQueueCheckpoint>(file);
+            var failed=checkpoint.Results[0] with {Outcome="failed",OutputPath=null,Error="IOException: permission denied\nstack trace"};
+            Contract.WriteJson(file,checkpoint with {Results=[failed],IsComplete=false,AllSavesVerified=false});
+            File.Delete(FileOf(p,"session-2.result.json"));
+            var review=ParallelProbeReview.Evaluate(p.RunDirectory);
+            Check(!review.Sessions[1].Passed&&review.Sessions[1].Models.Length==1);
+            var summary=BatchOutcomeSummary.Create(p,review);var model=summary.Sessions[1].Models[0];
+            Check(model.Status=="unconfirmed"&&model.OutputPath==null&&model.ReportedOutcome=="failed"&&model.ReportedError=="IOException: permission denied");
+            Check(summary.Sessions[1].Unconfirmed==3&&summary.Sessions[1].Models[1].ReportedOutcome==null);
+            var report=File.ReadAllText(ReportExporter.Export(p.RunDirectory));
+            Check(report.Contains("ИТОГИ МОДЕЛЕЙ ПАКЕТА")&&report.Contains("permission denied"));
+            Contract.WriteJson(file,checkpoint with {RunId=Guid.NewGuid().ToString("N"),Results=[failed],IsComplete=false,AllSavesVerified=false});
+            Check(ParallelProbeReview.Evaluate(p.RunDirectory).Sessions[1].Models.Length==0);
+            Contract.WriteJson(file,checkpoint with {Results=[failed with {Model=failed.Model with {SourcePath="RSN://a/foreign.rvt"}}],IsComplete=false,AllSavesVerified=false});
+            Check(ParallelProbeReview.Evaluate(p.RunDirectory).Sessions[1].Models.Length==0);
+        });
         yield return ("One and five file groups are supported without a fixed process cap",()=>InDirectory(async dir=>
         {
             foreach(var n in new[]{1,5})

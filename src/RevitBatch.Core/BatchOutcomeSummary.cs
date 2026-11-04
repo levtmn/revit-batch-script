@@ -1,6 +1,6 @@
 namespace RevitBatch.Core;
 
-public sealed record BatchOutcomeModel(int Index, string SourcePath, string Status, string? OutputPath);
+public sealed record BatchOutcomeModel(int Index, string SourcePath, string Status, string? OutputPath, string? ReportedOutcome, string? ReportedError);
 public sealed record BatchOutcomeSession(int SessionIndex, int? Pid, int Planned, int Confirmed, int Unconfirmed, BatchOutcomeModel[] Models);
 public sealed record BatchOutcomeSummary(int Planned, int Confirmed, int Unconfirmed, BatchOutcomeSession[] Sessions)
 {
@@ -17,11 +17,20 @@ public sealed record BatchOutcomeSummary(int Planned, int Confirmed, int Unconfi
                 var rows = session?.Models.Where(m => m.Model.Index == i + 1 && m.Model.SourcePath == model.SourcePath).ToArray() ?? [];
                 var row = rows.Length == 1 ? rows[0] : null;
                 var confirmed = session?.Passed == true && row?.Outcome == "savedVerified" && row.Error == null && !string.IsNullOrWhiteSpace(row.OutputPath);
-                return new BatchOutcomeModel(i + 1, model.SourcePath, confirmed ? "confirmed" : "unconfirmed", confirmed ? row!.OutputPath : null);
+                var reported = !confirmed && row?.Outcome is ("failed" or "savedVerified") ? row.Outcome : null;
+                var message = reported == "failed" ? FirstLine(row!.Error) : null;
+                return new BatchOutcomeModel(i + 1, model.SourcePath, confirmed ? "confirmed" : "unconfirmed", confirmed ? row!.OutputPath : null, reported, message);
             }).ToArray();
             var count = models.Count(m => m.Status == "confirmed");
             return new BatchOutcomeSession(group.SessionIndex, session?.Pid, models.Length, count, models.Length - count, models);
         }).ToArray();
         return new(sessions.Sum(s => s.Planned), sessions.Sum(s => s.Confirmed), sessions.Sum(s => s.Unconfirmed), sessions);
+    }
+
+    private static string? FirstLine(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var line = new string(value.Split('\r', '\n')[0].Where(c => !char.IsControl(c)).ToArray()).Trim();
+        return line.Length <= 400 ? line : line[..400] + "…";
     }
 }

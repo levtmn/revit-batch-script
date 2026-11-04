@@ -102,7 +102,7 @@ public static class ReportExporter
             {
                 var summary = BatchOutcomeSummary.Create(ParallelProbePlan.Load(runDirectory), parallel);
                 b.AppendLine("\n=== ИТОГИ МОДЕЛЕЙ ПАКЕТА ===\n" + Redact(JsonSerializer.Serialize(summary, Contract.Json)));
-                b.AppendLine("Неподтверждённые модели не обязательно пропущены: причина указана в проверке сеанса и событиях.");
+                b.AppendLine("Неподтверждённые модели не обязательно пропущены. ReportedOutcome и ReportedError — предварительная запись контрольной точки, а не независимое подтверждение; подробности в событиях.");
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException or KeyNotFoundException or FormatException)
             { b.AppendLine("\n=== ИТОГИ МОДЕЛЕЙ ПАКЕТА ===\nСводка недоступна: план задания не подтверждён. " + Redact(ex.Message)); }

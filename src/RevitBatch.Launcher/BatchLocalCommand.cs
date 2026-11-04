@@ -63,7 +63,11 @@ internal static class BatchLocalCommand
             {
                 output.WriteLine($"[Сеанс {session.SessionIndex}] Всего: {session.Planned}; подтверждено: {session.Confirmed}; не подтверждено: {session.Unconfirmed}.");
                 foreach (var model in session.Models)
+                {
                     output.WriteLine($"[Сеанс {session.SessionIndex}] {model.Index}/{session.Planned} {model.SourcePath} — {(model.Status == "confirmed" ? "Готово: " + model.OutputPath : "Не подтверждено; см. отчёт")}");
+                    if (model.ReportedOutcome == "failed") output.WriteLine("  Контрольная точка сообщает об ошибке (не проверено): " + (model.ReportedError ?? "причина не записана"));
+                    else if (model.ReportedOutcome == "savedVerified") output.WriteLine("  Контрольная точка сообщает о сохранении; независимая проверка сеанса не завершена.");
+                }
             }
             output.WriteLine($"Всего моделей: {summary.Planned}; подтверждено: {summary.Confirmed}; не подтверждено: {summary.Unconfirmed}.");
             output.WriteLine(review.Passed ? "Обработка списка завершена. Все результаты сохранены, модели остаются открытыми." : "Обработка списка подтверждена не полностью. Причины и результаты сеансов сохранены в TXT; запущенные Revit не закрываются.");

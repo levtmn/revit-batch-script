@@ -172,16 +172,27 @@ public sealed record ParallelProbeReview(bool Passed, bool ProcessOverlapObserve
                     var events = ReadEvents(directory, plan.RunId, prefix, expectedBuild);
                     ready = BoundReady(events, session.SessionIndex, pid.Value, plan.BuildId);
                     readyBound = true;
-                    result = Contract.ReadJson<SessionResult>(Path.Combine(logs, prefix + ".result.json"));
                     revitUser = ready.Data.GetProperty("username").GetString();
+                    ParallelQueueCheckpoint? progress = null;
                     if (plan.Queued)
                     {
-                        var progress = Contract.ReadJson<ParallelQueueCheckpoint>(Path.Combine(logs, prefix + ".sequence-progress.json"));
+                        progress = Contract.ReadJson<ParallelQueueCheckpoint>(Path.Combine(logs, prefix + ".sequence-progress.json"));
                         if (progress.RunId != plan.RunId || progress.SessionIndex != session.SessionIndex)
                             throw new InvalidDataException("Контрольная точка очереди относится к другому заданию/сеансу.");
+                        if (plan.Batch != null)
+                        {
+                            var expected = BatchLocal.Models(plan, session.SessionIndex, revitUser);
+                            if (progress.Models == null || !progress.Models.SequenceEqual(expected) || progress.Results == null ||
+                                progress.Results.Length > expected.Length || progress.Results.Where((r, i) => r == null || r.Model != expected[i]).Any())
+                                throw new InvalidDataException("Контрольная точка не соответствует плану моделей сеанса.");
+                        }
                         models = progress.Results;
-                        ParallelQueueProbe.Verify(plan, session.SessionIndex, events, ready, result, progress);
-                        if (plan.Background) BackgroundProbe.VerifyQueue(plan, session.SessionIndex, events, progress);
+                    }
+                    result = Contract.ReadJson<SessionResult>(Path.Combine(logs, prefix + ".result.json"));
+                    if (plan.Queued)
+                    {
+                        ParallelQueueProbe.Verify(plan, session.SessionIndex, events, ready, result, progress!);
+                        if (plan.Background) BackgroundProbe.VerifyQueue(plan, session.SessionIndex, events, progress!);
                     }
                     else
                     {
