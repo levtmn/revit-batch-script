@@ -11,15 +11,20 @@ public sealed record BatchReopenModel(int SessionIndex, int ModelIndex, string S
 public sealed record BatchReopenTarget(string RunDirectory, string RunId, string BuildId, string RevitUser,
     string Mode, bool Audit, bool OpenAllWorksets, BatchReopenModel[] Models)
 {
+    private const string SupportedCampaign40 = "0.1.0+bf135660e53c.bf135660e53c386d496cddf13d2de5e6c921fc93";
+
     public static BatchReopenTarget Load(string directory)
     {
         directory = Path.GetFullPath(directory);
         if (directory.StartsWith(@"\\") || directory.StartsWith("//"))
             throw new InvalidDataException("Для повторного открытия нужна локальная папка результатов.");
-        var plan = ParallelProbePlan.Load(directory);
+        var sourcePlan = Contract.ReadJson<ParallelProbePlan>(Path.Combine(directory, "_logs", "parallel-plan.json"));
+        if (sourcePlan.BuildId != Contract.BuildId && sourcePlan.BuildId != SupportedCampaign40)
+            throw new InvalidDataException("Сборка исходного задания не поддерживается этой проверкой.");
+        var plan = ParallelProbePlan.LoadBuild(directory, sourcePlan.BuildId);
         if (!BatchLocal.IsOperation(plan.JobOperation) || !plan.Queued || plan.Batch == null)
             throw new InvalidDataException("Требуется завершённое пакетное задание.");
-        var review = ParallelProbeReview.Evaluate(directory);
+        var review = ParallelProbeReview.EvaluateBuild(directory, plan.BuildId);
         if (!review.Passed || review.Sessions.Length != plan.SessionCount || review.Sessions.Any(s => !s.Passed || string.IsNullOrWhiteSpace(s.RevitUser)) ||
             review.Sessions.Select(s => s.RevitUser).Distinct(StringComparer.Ordinal).Count() != 1)
             throw new InvalidDataException("Пакетное задание не подтверждено полностью; сохраните частичный отчёт.");
@@ -28,16 +33,35 @@ public sealed record BatchReopenTarget(string RunDirectory, string RunId, string
         {
             var expected = BatchLocal.Models(plan, session.SessionIndex, session.RevitUser!);
             if (session.Models.Length != expected.Length) throw new InvalidDataException("Не совпадает число результатов сеанса.");
-            var events = ParallelProbeReview.Events(directory, plan.RunId, "session-" + session.SessionIndex);
-            if (events.Any(e => e.Type is "observerFailed" or "failureObserved"))
-                throw new InvalidDataException("В исходном задании есть непроверенное сообщение или ошибка наблюдателя.");
+            var events = ParallelProbeReview.ReadEvents(directory, plan.RunId, "session-" + session.SessionIndex, plan.BuildId);
+            if (events.Any(e => e.Type == "observerFailed"))
+                throw new InvalidDataException("В исходном задании есть ошибка наблюдателя.");
+            foreach (var failure in events.Where(e => e.Type == "failureObserved"))
+            {
+                var index = failure.Data.GetProperty("modelIndex").GetInt32();
+                var model = expected.Single(m => m.Index == index);
+                var output = Path.Combine(directory, model.OutputFileName);
+                var opened = events.Single(e => e.Type == "apiStarting" && e.Stage == "OpenAndActivateDocument" && e.Data.GetProperty("modelIndex").GetInt32() == index);
+                var returned = events.Single(e => e.Type == "apiReturned" && e.Stage == "OpenAndActivateDocument" && e.Data.GetProperty("modelIndex").GetInt32() == index);
+                if (failure.Stage != "OpenAndActivateDocument" || failure.Data.GetProperty("failureDefinitionId").GetString() != "3d983f31-9ee3-4c3a-bed8-663b32cecec5" ||
+                    failure.Data.GetProperty("severity").GetString() != "Warning" || failure.Data.GetProperty("action").GetString() != "manual" ||
+                    failure.Data.GetProperty("sourcePath").GetString() != model.SourcePath || !VerificationTarget.SamePath(failure.Data.GetProperty("outputPath").GetString()!, output) ||
+                    !(opened.Sequence < failure.Sequence && failure.Sequence < returned.Sequence) ||
+                    !events.Any(e => e.Type == "awaitingUser" && e.Stage == "OpenAndActivateDocument" && e.Sequence > failure.Sequence && e.Sequence < returned.Sequence &&
+                        e.Data.GetProperty("modelIndex").GetInt32() == index && e.Data.GetProperty("dialogId").GetString() == "Dialog_Revit_DocWarnDialog"))
+                    throw new InvalidDataException("В исходном задании есть неподтверждённое предупреждение.");
+            }
             foreach (var dialog in events.Where(e => e.Type == "awaitingUser"))
             {
                 var index = dialog.Data.GetProperty("modelIndex").GetInt32();
                 var model = expected.Single(m => m.Index == index); var output = Path.Combine(directory, model.OutputFileName);
                 var opened = events.Single(e => e.Type == "apiStarting" && e.Stage == "OpenAndActivateDocument" && e.Data.GetProperty("modelIndex").GetInt32() == index);
                 var returned = events.Single(e => e.Type == "apiReturned" && e.Stage == "OpenAndActivateDocument" && e.Data.GetProperty("modelIndex").GetInt32() == index);
-                if (dialog.Data.GetProperty("dialogId").GetString() != "TaskDialog_Unresolved_References" || dialog.Data.GetProperty("action").GetString() != "manual" ||
+                var dialogId = dialog.Data.GetProperty("dialogId").GetString();
+                var knownCoordination = dialogId == "Dialog_Revit_DocWarnDialog" && events.Any(e => e.Type == "failureObserved" && e.Stage == "OpenAndActivateDocument" &&
+                    e.Sequence > opened.Sequence && e.Sequence < dialog.Sequence && e.Data.GetProperty("modelIndex").GetInt32() == index &&
+                    e.Data.GetProperty("failureDefinitionId").GetString() == "3d983f31-9ee3-4c3a-bed8-663b32cecec5");
+                if ((dialogId != "TaskDialog_Unresolved_References" && !knownCoordination) || dialog.Stage != "OpenAndActivateDocument" || dialog.Data.GetProperty("action").GetString() != "manual" ||
                     dialog.Data.GetProperty("sourcePath").GetString() != model.SourcePath || !VerificationTarget.SamePath(dialog.Data.GetProperty("outputPath").GetString()!, output) ||
                     !(opened.Sequence < dialog.Sequence && dialog.Sequence < returned.Sequence))
                     throw new InvalidDataException("В исходном задании есть неизвестное окно или окно вне открытия модели.");

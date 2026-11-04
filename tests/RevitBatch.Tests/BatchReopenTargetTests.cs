@@ -35,6 +35,41 @@ internal static class BatchReopenTargetTests
                     if (mode == "detach") Throws(() => BatchReopenCheck.Check(target, model, snapshot with { Worksets = snapshot.Worksets.Select(w => w with { Owner = "other" }).ToArray() }));
                 }
             });
+        foreach (var kind in new[] { "accepted", "unknownGuid", "wrongModel", "wrongSeverity", "missingWarning", "missingDialog", "lateWarning" })
+            yield return Case("Batch reopen validates manual coordination warning: " + kind, dir =>
+            {
+                var p = Seed(dir, "detach", false, true, plain: true, single: true);
+                var model = BatchLocal.Models(p, 1, "Ewg")[1]; var output = Path.Combine(p.RunDirectory, model.OutputFileName);
+                ParallelQueueProbeTests.Edit(p.RunDirectory, 1, events =>
+                {
+                    var open = events.FindIndex(e => e.Type == "apiStarting" && e.Stage == "OpenAndActivateDocument" && e.Data.GetProperty("modelIndex").GetInt32() == model.Index);
+                    var anchor = events[open];
+                    var failure = JsonSerializer.SerializeToElement(new { modelIndex = kind == "wrongModel" ? 1 : model.Index, sourcePath = model.SourcePath, outputPath = output,
+                        failureDefinitionId = kind == "unknownGuid" ? "unknown" : "3d983f31-9ee3-4c3a-bed8-663b32cecec5", severity = kind == "wrongSeverity" ? "Error" : "Warning", action = "manual" }, Contract.Json);
+                    var dialog = JsonSerializer.SerializeToElement(new { modelIndex = model.Index, sourcePath = model.SourcePath, outputPath = output, dialogId = "Dialog_Revit_DocWarnDialog", action = "manual" }, Contract.Json);
+                    if (kind != "missingDialog") events.Insert(open + 1, anchor with { Type = "awaitingUser", Data = dialog });
+                    if (kind != "missingWarning")
+                    {
+                        var at = kind == "lateWarning" ? events.FindIndex(e => e.Type == "sequenceModelFinished" && e.Data.GetProperty("modelIndex").GetInt32() == model.Index) : open + 1;
+                        events.Insert(at, anchor with { Type = "failureObserved", Data = failure, TimestampUtc = events[at].TimestampUtc, ElapsedMs = events[at].ElapsedMs });
+                    }
+                });
+                if (kind == "accepted") Check(BatchReopenTarget.Load(p.RunDirectory).Models.Length == 2);
+                else Throws(() => BatchReopenTarget.Load(p.RunDirectory));
+            });
+        yield return Case("Batch reopen accepts specifically bound diagnostic 40 source", dir =>
+        {
+            var p = Seed(dir, "detach", false, true, plain: true, single: true);
+            const string legacy = "0.1.0+bf135660e53c.bf135660e53c386d496cddf13d2de5e6c921fc93";
+            foreach (var file in Directory.GetFiles(Path.Combine(p.RunDirectory, "_logs"), "*", SearchOption.AllDirectories))
+            {
+                var text = File.ReadAllText(file);
+                File.WriteAllText(file, text.Replace(Contract.BuildId, legacy).Replace(Contract.BuildId.Replace("+", "\\u002B"), legacy.Replace("+", "\\u002B")));
+            }
+            var target = BatchReopenTarget.Load(p.RunDirectory);
+            Check(target.BuildId == legacy && target.Models.Length == 2);
+            target.Validate();
+        });
         foreach (var kind in new[] { "changedBytes", "changedLength", "missingFile", "changedEvents", "changedModel", "changedWorksets", "missingIdentity", "duplicateId", "missingSnapshot", "unknownSourceDialog", "lateSourceDialog", "sourceFailure", "wrongBuild", "differentDirectory" })
             yield return Case("Batch reopen target rejects changed or incomplete evidence: " + kind, dir =>
             {
