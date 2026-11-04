@@ -97,6 +97,9 @@ public static class BatchContentReview
                 return inventory;
             }
             var source = Read("verification-source.json"); var controlled = Read("verification-controlled.json"); var output = Read("verification-output.json");
+            if (source.Snapshot.Role != "source" || controlled.Snapshot.Role != "controlled" ||
+                output.Snapshot.Role != (target.OpenAllWorksets ? "controlled" : "result-all-open"))
+                throw new InvalidDataException("Роли инвентаризаций не соответствуют плану.");
             if (events.Count(e => e.Type == "verificationInventoryWritten") != 3 ||
                 events.Where(e => e.Type == "verificationInventoryWritten").Any(e => e.Sequence >= One("verificationDocumentsClosed").Sequence))
                 throw new InvalidDataException("Лишняя или поздняя инвентаризация.");
