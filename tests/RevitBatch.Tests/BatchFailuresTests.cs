@@ -8,6 +8,20 @@ internal static class BatchFailuresTests
 {
     public static IEnumerable<(string Name,Func<Task> Run)> Cases()
     {
+        yield return Case("Parallel campaign fixture keeps three distinct sources in two queues", dir =>
+        {
+            var fixture = Path.Combine(AppContext.BaseDirectory, "fixtures", "Revit_Batch_parallel-failures.txt");
+            var document = BatchListParser.Read(fixture);
+            Check(document.Accepted && document.Groups.Length == 2);
+            Check(document.Groups[0].Models.Select(m => m.SourcePath).SequenceEqual(new[] { "RSN://revit/Test/Test_ALL_R25.rvt", "RSN://revit/Test/Test_S1_R25.rvt" }));
+            Check(document.Groups[1].Models.Select(m => m.SourcePath).SequenceEqual(new[] { "RSN://revit/Test/Test_S2_R25.rvt" }));
+            var output = BatchOutputPlanner.Create(document, dir, new DateTimeOffset(2026,11,4,12,0,0,TimeSpan.Zero), "detach", false, true, "Windows");
+            Check(output.Valid && output.ModelCount == 3 && output.Groups.Length == 2);
+            var rules = Rules(dir);
+            var plan = BatchLocal.Create(Guid.NewGuid().ToString("N"), output, true, rules.Dialog, dimensionRules: rules.Dimension, coordinationRules: rules.Coordination);
+            plan.Validate();
+            Check(plan.JobOperation == BatchFailures.Operation && plan.SessionCount == 2 && !plan.ParallelRules);
+        });
         foreach(var mode in new[]{"local","detach"}) foreach(var audit in new[]{false,true}) foreach(var all in new[]{false,true})
             yield return Case($"Failure list binds three snapshots and reviews repeated element IDs across models: {mode}/{audit}/{all}",dir=>
             {
