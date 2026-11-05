@@ -103,6 +103,7 @@ public static class ReportExporter
                 var summary = BatchOutcomeSummary.Create(ParallelProbePlan.Load(runDirectory), parallel);
                 b.AppendLine("\n=== ИТОГИ МОДЕЛЕЙ ПАКЕТА ===\n" + Redact(JsonSerializer.Serialize(summary, Contract.Json)));
                 b.AppendLine("Неподтверждённые модели не обязательно пропущены. ReportedOutcome и ReportedError — предварительная запись контрольной точки, а не независимое подтверждение; подробности в событиях.");
+                if (summary.Sessions.Any(s => s.InterruptedApi != null)) b.AppendLine("InterruptedApi: запуск операции записан, возврат не записан; это не доказывает отсутствие или неизменность файла.");
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException or KeyNotFoundException or FormatException)
             { b.AppendLine("\n=== ИТОГИ МОДЕЛЕЙ ПАКЕТА ===\nСводка недоступна: план задания не подтверждён. " + Redact(ex.Message)); }

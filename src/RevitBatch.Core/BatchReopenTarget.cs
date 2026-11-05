@@ -18,6 +18,7 @@ public sealed record BatchReopenTarget(string RunDirectory, string RunId, string
     private const string SupportedCampaign50 = "0.1.0+5a17e594ae86.5a17e594ae864e3850fcdaed14eed66bddfadbd8";
     private const string SupportedCampaign51 = "0.1.0+cb63023c6116.cb63023c61168185439aafa64bd9dcb35d824e31";
     private const string SupportedCampaign52 = "0.1.0+db92076573bc.db92076573bc156de796c0fff4871d31c3783077";
+    private const string SupportedCampaign53 = "0.1.0+4cd00b12b3f9.4cd00b12b3f964e1a7744d99a9ee06a9a1dc1b66";
 
     public static BatchReopenTarget Load(string directory)
     {
@@ -25,7 +26,7 @@ public sealed record BatchReopenTarget(string RunDirectory, string RunId, string
         if (directory.StartsWith(@"\\") || directory.StartsWith("//"))
             throw new InvalidDataException("Для повторного открытия нужна локальная папка результатов.");
         var sourcePlan = Contract.ReadJson<ParallelProbePlan>(Path.Combine(directory, "_logs", "parallel-plan.json"));
-        if (sourcePlan.BuildId != Contract.BuildId && sourcePlan.BuildId != SupportedCampaign40 && sourcePlan.BuildId != SupportedCampaign47 && sourcePlan.BuildId != SupportedCampaign48 && sourcePlan.BuildId != SupportedCampaign49 && sourcePlan.BuildId != SupportedCampaign50 && sourcePlan.BuildId != SupportedCampaign51 && sourcePlan.BuildId != SupportedCampaign52)
+        if (sourcePlan.BuildId != Contract.BuildId && sourcePlan.BuildId != SupportedCampaign40 && sourcePlan.BuildId != SupportedCampaign47 && sourcePlan.BuildId != SupportedCampaign48 && sourcePlan.BuildId != SupportedCampaign49 && sourcePlan.BuildId != SupportedCampaign50 && sourcePlan.BuildId != SupportedCampaign51 && sourcePlan.BuildId != SupportedCampaign52 && sourcePlan.BuildId != SupportedCampaign53)
             throw new InvalidDataException("Сборка исходного задания не поддерживается этой проверкой.");
         var plan = ParallelProbePlan.LoadBuild(directory, sourcePlan.BuildId);
         if (!BatchLocal.IsOperation(plan.JobOperation) || !plan.Queued || plan.Batch == null)

@@ -216,6 +216,24 @@ internal static class BatchLocalTests
             Check(!ParallelProbeReview.Events(p.RunDirectory,p.RunId,"parallel-monitor").Any(e=>e.Type=="parallelProcessExitedWithoutResult"));
             Check(!output.ToString().Contains("завершился до итогового файла"));
         }));
+        yield return ("Interrupted save reports a bound unreturned API without confirming its model",()=>InDirectory(async dir=>
+        {
+            var p=Setup(dir,"RSN://a/x.rvt\nRSN://a/y.rvt\n\nRSN://a/z.rvt");var output=new StringWriter();long ticks=0;
+            var r=await ParallelProbeRunner.Run(p,p.Sessions.Select(s=>ParallelQueueProbeTests.Manifest(p,s.SessionIndex)).ToArray(),"synthetic.exe",180,new EventWriter(Path.Combine(p.RunDirectory,"_logs"),p.RunId,"parallel-monitor"),output,default,
+                (m,_)=>{ParallelQueueProbeTests.Seed(p,m.SessionIndex);if(m.SessionIndex==1){var cp=FileOf(p,"session-1.sequence-progress.json");var c=Contract.ReadJson<ParallelQueueCheckpoint>(cp);Contract.WriteJson(cp,c with {Results=[],IsComplete=false,AllSavesVerified=false});File.Delete(FileOf(p,"session-1.result.json"));ParallelQueueProbeTests.Edit(p.RunDirectory,1,es=>{var at=es.FindIndex(e=>e.Type=="apiStarting"&&e.Stage=="Save");es.RemoveRange(at+1,es.Count-at-1);});}return new Fake(1000+m.SessionIndex){Exited=m.SessionIndex==1};},()=>ticks,()=>{ticks+=1000;return Task.CompletedTask;});
+            var summary=BatchOutcomeSummary.Create(p,r);var api=summary.Sessions[0].InterruptedApi;
+            Check(api is {ModelIndex:1,Stage:"Save",SourcePath:"RSN://a/x.rvt"}&&summary.Sessions[0].Confirmed==0&&summary.Sessions[1].Confirmed==1);
+            Check(File.ReadAllText(ReportExporter.Export(p.RunDirectory)).Contains("\"stage\": \"Save\""));
+            var eventFile=FileOf(p,"session-1.events.jsonl");var original=File.ReadAllText(eventFile);
+            ParallelQueueProbeTests.Edit(p.RunDirectory,1,es=>{var at=es.FindIndex(e=>e.Type=="apiStarting"&&e.Stage=="Save");es[at]=es[at] with {Pid=9999};});
+            Check(BatchOutcomeSummary.Create(p,r).Sessions[0].InterruptedApi==null);
+            File.WriteAllText(eventFile,original);
+            ParallelQueueProbeTests.Edit(p.RunDirectory,1,es=>{var at=es.FindIndex(e=>e.Type=="apiStarting"&&e.Stage=="Save");es[at]=es[at] with {Stage="SaveAs"};});
+            Check(BatchOutcomeSummary.Create(p,r).Sessions[0].InterruptedApi==null);
+            File.WriteAllText(eventFile,original);
+            ParallelQueueProbeTests.Edit(p.RunDirectory,1,es=>{var at=es.FindIndex(e=>e.Type=="apiStarting"&&e.Stage=="Save");es[at]=es[at] with {Data=JsonSerializer.SerializeToElement(new {modelIndex=1,outputPath="wrong.rvt"},Contract.Json)};});
+            Check(BatchOutcomeSummary.Create(p,r).Sessions[0].InterruptedApi==null);
+        }));
         yield return ("A result appearing as the process exits is not reported missing",()=>InDirectory(async dir=>
         {
             var p=Setup(dir,"RSN://a/x.rvt\n\nRSN://a/y.rvt");var output=new StringWriter();long ticks=0;

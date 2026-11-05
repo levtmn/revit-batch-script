@@ -1,7 +1,7 @@
 namespace RevitBatch.Core;
 
 public sealed record BatchOutcomeModel(int Index, string SourcePath, string Status, string? OutputPath, string? ReportedOutcome, string? ReportedError);
-public sealed record BatchOutcomeSession(int SessionIndex, int? Pid, int Planned, int Confirmed, int Unconfirmed, BatchOutcomeModel[] Models, string? Reason);
+public sealed record BatchOutcomeSession(int SessionIndex, int? Pid, int Planned, int Confirmed, int Unconfirmed, BatchOutcomeModel[] Models, string? Reason, BatchInterruptedApi? InterruptedApi);
 public sealed record BatchOutcomeSummary(int Planned, int Confirmed, int Unconfirmed, BatchOutcomeSession[] Sessions)
 {
     // A partial checkpoint is not independently verified. Never promote its rows to confirmed.
@@ -27,7 +27,8 @@ public sealed record BatchOutcomeSummary(int Planned, int Confirmed, int Unconfi
             }).ToArray();
             var count = models.Count(m => m.Status == "confirmed");
             var reason = session?.Passed == false ? ExitReason(plan, group.SessionIndex, session.Pid, monitor) : null;
-            return new BatchOutcomeSession(group.SessionIndex, session?.Pid, models.Length, count, models.Length - count, models, reason);
+            var interrupted = reason != null && session != null ? BatchInterruptedApiReview.Find(plan, session, monitor) : null;
+            return new BatchOutcomeSession(group.SessionIndex, session?.Pid, models.Length, count, models.Length - count, models, reason, interrupted);
         }).ToArray();
         return new(sessions.Sum(s => s.Planned), sessions.Sum(s => s.Confirmed), sessions.Sum(s => s.Unconfirmed), sessions);
     }

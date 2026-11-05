@@ -63,6 +63,7 @@ internal static class BatchLocalCommand
             {
                 output.WriteLine($"[Сеанс {session.SessionIndex}] Всего: {session.Planned}; подтверждено: {session.Confirmed}; не подтверждено: {session.Unconfirmed}.");
                 if (session.Reason != null) output.WriteLine($"[Сеанс {session.SessionIndex}, PID {session.Pid}] {session.Reason}");
+                if (session.InterruptedApi is { } interrupted) output.WriteLine($"[Сеанс {session.SessionIndex}] У модели {interrupted.SourcePath} начата операция {interrupted.Stage}, её возврат не записан. Состояние результата не подтверждено.");
                 foreach (var model in session.Models)
                 {
                     output.WriteLine($"[Сеанс {session.SessionIndex}] {model.Index}/{session.Planned} {model.SourcePath} — {(model.Status == "confirmed" ? "Готово: " + model.OutputPath : "Не подтверждено; см. отчёт")}");
