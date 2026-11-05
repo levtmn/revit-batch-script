@@ -92,8 +92,9 @@ public sealed record SessionManifest
             RuleRemovalProbe.ValidateSource(RuleRemovalSource);
             if (Operation != BatchLocal.RulesOperation || DialogRules == null) throw new InvalidDataException("Исходные правила опыта переданы другой операции.");
         }
-        if (Operation is "probe-save-failure" or "probe-saveas-failure" ? SaveFailureModelIndex != 1 : SaveFailureModelIndex != null)
-            throw new InvalidDataException("Тестовый отказ сохранения первой модели разрешён только отдельной командой.");
+        if (Operation is "probe-save-failure" or "probe-saveas-failure" ? SaveFailureModelIndex != 1 :
+            Operation == BatchFailures.Operation ? SaveFailureModelIndex is not (null or BatchSaveFault.ModelIndex) : SaveFailureModelIndex != null)
+            throw new InvalidDataException("Тестовый отказ сохранения разрешён только отдельному связанному тестовому заданию.");
         if (Operation is "probe-sequence" or "probe-save-failure" or "probe-saveas-failure" or ParallelQueueProbe.Operation or ParallelQueueProbe.ThreeOperation or BackgroundProbe.Operation)
         {
             ProbeQueue.ValidateSources(SequenceSources);

@@ -6,6 +6,7 @@ namespace RevitBatch.Core;
 public sealed record ParallelSessionPlan(int SessionIndex, string SourcePath, string[]? SequenceSources = null);
 public sealed record ParallelProbePlan(string RunId, string BuildId, string RunDirectory, int LauncherPid, ParallelSessionPlan[] Sessions, bool Queued = false, bool ThreeProcesses = false, bool Background = false, BatchOutputPlan? Batch = null, bool BatchOptions = false, DialogRulesSnapshot? DialogRules = null, DialogRulesSnapshot? RuleRemovalSource = null, bool ParallelRules = false, DialogRulesSnapshot? DimensionRules = null, DialogRulesSnapshot? CoordinationRules = null)
 {
+    public bool BatchSaveFaultTest { get; init; }
     public const string Operation = "probe-parallel";
     public static string Source(int index) => index switch
     {
@@ -31,6 +32,7 @@ public sealed record ParallelProbePlan(string RunId, string BuildId, string RunD
         if (Batch != null) BatchLocal.Validate(this);
         DialogRules?.Parse();
         BatchFailures.Validate(this);
+        BatchSaveFault.ValidatePlan(this);
         RuleRemovalProbe.Validate(this);
         ParallelRuleProbe.Validate(this);
         if (!Guid.TryParseExact(RunId, "N", out _) || BuildId != expectedBuild || LauncherPid <= 0 ||
@@ -43,13 +45,13 @@ public sealed record ParallelProbePlan(string RunId, string BuildId, string RunD
         Validate();
         if (manifest.RunId != RunId || manifest.BuildId != BuildId || !VerificationTarget.SamePath(manifest.RunDirectory, RunDirectory) ||
             manifestPath == null || !VerificationTarget.SamePath(manifestPath, Path.Combine(RunDirectory, "_logs", manifest.SessionName + ".manifest.json")) ||
-            manifest.Operation != JobOperation || manifest.DimensionRules != DimensionRules || manifest.CoordinationRules != CoordinationRules || manifest.DialogRules != DialogRules || manifest.RuleRemovalSource != RuleRemovalSource || manifest.ParallelRules != ParallelRules || manifest.SourcePath != Sources(manifest.SessionIndex)[0] ||
+            manifest.Operation != JobOperation || manifest.SaveFailureModelIndex != (BatchSaveFaultTest ? BatchSaveFault.ModelIndex : null) || manifest.DimensionRules != DimensionRules || manifest.CoordinationRules != CoordinationRules || manifest.DialogRules != DialogRules || manifest.RuleRemovalSource != RuleRemovalSource || manifest.ParallelRules != ParallelRules || manifest.SourcePath != Sources(manifest.SessionIndex)[0] ||
             !manifest.SequenceSources.SequenceEqual(Queued ? Sources(manifest.SessionIndex) : []) || manifest.Mode != (Batch?.Mode ?? "local") || manifest.Audit != (Batch?.Audit ?? false) || manifest.OpenAllWorksets != (Batch?.OpenAllWorksets ?? false))
             throw new InvalidDataException("Задание не соответствует своему сеансу параллельного Probe.");
     }
     public SessionManifest Manifest(int index) => new() { RunId = RunId, RunDirectory = RunDirectory,
         SourcePath = Sources(index)[0], SessionIndex = index, Operation = JobOperation, SequenceSources = Queued ? Sources(index) : [],
-        Mode = Batch?.Mode ?? "local", Audit = Batch?.Audit ?? false, OpenAllWorksets = Batch?.OpenAllWorksets ?? false, DialogRules = DialogRules, DimensionRules = DimensionRules, CoordinationRules = CoordinationRules, RuleRemovalSource = RuleRemovalSource, ParallelRules = ParallelRules };
+        Mode = Batch?.Mode ?? "local", Audit = Batch?.Audit ?? false, OpenAllWorksets = Batch?.OpenAllWorksets ?? false, DialogRules = DialogRules, DimensionRules = DimensionRules, CoordinationRules = CoordinationRules, RuleRemovalSource = RuleRemovalSource, ParallelRules = ParallelRules, SaveFailureModelIndex = BatchSaveFaultTest ? BatchSaveFault.ModelIndex : null };
     public static ParallelProbePlan Load(string directory) => LoadBuild(directory, Contract.BuildId);
     internal static ParallelProbePlan LoadBuild(string directory, string expectedBuild)
     {
@@ -60,6 +62,8 @@ public sealed record ParallelProbePlan(string RunId, string BuildId, string RunD
             root.GetProperty("buildId").GetString() != plan.BuildId || root.GetProperty("operation").GetString() != plan.JobOperation ||
             !VerificationTarget.SamePath(root.GetProperty("runDirectory").GetString()!, directory))
             throw new InvalidDataException("Параллельный план не соответствует корневому заданию.");
+        var rootFault = root.TryGetProperty("batchSaveFaultTest", out var fault) && fault.ValueKind == JsonValueKind.True;
+        if (rootFault != plan.BatchSaveFaultTest) throw new InvalidDataException("Признак тестового отказа не соответствует корневому плану.");
         if (plan.DialogRules != null && !File.ReadAllBytes(Path.Combine(logs, "dialog-rules.snapshot.json")).SequenceEqual(plan.DialogRules.Bytes()))
             throw new InvalidDataException("Файл правил задания изменён после подтверждения.");
         BatchFailures.ValidateSnapshots(plan, root, logs);

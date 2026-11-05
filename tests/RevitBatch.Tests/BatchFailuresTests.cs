@@ -8,6 +8,85 @@ internal static class BatchFailuresTests
 {
     public static IEnumerable<(string Name,Func<Task> Run)> Cases()
     {
+        foreach (var mode in new[] { "local", "detach" })
+        yield return Case("Save fault is bound to model two of the fixed three-model test: " + mode, dir =>
+        {
+            var document=BatchListParser.Read(Path.Combine(AppContext.BaseDirectory,"fixtures","Revit_Batch_save-fault.txt"));
+            BatchSaveFault.ValidateDocument(document);
+            var output=BatchOutputPlanner.Create(document,dir,new DateTimeOffset(2026,11,5,12,0,0,TimeSpan.Zero),mode,false,false,"Windows");
+            var rules=Rules(dir);
+            var p=BatchLocal.Create(Guid.NewGuid().ToString("N"),output,true,rules.Dialog,dimensionRules:rules.Dimension,coordinationRules:rules.Coordination,batchSaveFaultTest:true);
+            WritePlan(p);p.Validate();
+            var m=p.Manifest(1);Check(m.SaveFailureModelIndex==2&&m.SequenceSources.SequenceEqual(BatchSaveFault.Sources));
+            m.Validate(m.Token,Contract.BuildId,FileOf(p,m.SessionName+".manifest.json"));
+            Throws(()=>ParallelQueueProbe.Verify(p,1,[],null!,null!,null!));
+            foreach(var bad in new[]{m with {SaveFailureModelIndex=null},m with {SaveFailureModelIndex=1},m with {Operation=BatchLocal.RulesOperation},m with {Mode=mode=="local"?"detach":"local"}})
+                Throws(()=>bad.Validate(bad.Token,Contract.BuildId,FileOf(p,m.SessionName+".manifest.json")));
+            var queue=new ProbeQueue(BatchLocal.Models(p,1,"Ewg"));
+            for(var i=0;i<3;i++)queue.Advance(model=>
+            {
+                var path=Path.Combine(p.RunDirectory,model.OutputFileName);
+                if(model.Index!=2){File.WriteAllText(path,"synthetic saved model");return path;}
+                if(mode=="local")
+                {
+                    File.WriteAllText(path,"synthetic local copy");
+                    var attempt=ReadOnlySaveFault.Run(p.RunDirectory,path,()=>throw new IOException("synthetic save failure"),_=>{});
+                    Check(attempt.Evidence.Armed&&attempt.Evidence.AttributesRestored&&attempt.Evidence.BeforeSha256==attempt.Evidence.AfterSha256);
+                    throw attempt.SaveException!;
+                }
+                var detached=DirectorySaveAsFault.Run(p.RunDirectory,path,()=>throw new IOException("synthetic saveas failure"),_=>{});
+                Check(detached.Evidence.Armed&&detached.Evidence.CollisionRemoved&&detached.Evidence.TargetAbsentAfter);
+                throw detached.SaveAsException!;
+            });
+            Check(queue.IsComplete&&!queue.Passed&&queue.Results.Select(r=>r.Outcome).SequenceEqual(new[]{"savedVerified","failed","savedVerified"}));
+            var root=JsonNode.Parse(File.ReadAllText(FileOf(p,"run-plan.json")))!;root["batchSaveFaultTest"]=false;File.WriteAllText(FileOf(p,"run-plan.json"),root.ToJsonString());
+            Throws(()=>ParallelProbePlan.Load(p.RunDirectory));
+        });
+        yield return Case("Save fault rejects any other input, options or ordinary batch manifest",dir=>
+        {
+            var document=BatchListParser.Read(Path.Combine(AppContext.BaseDirectory,"fixtures","Revit_Batch_save-fault.txt"));
+            foreach(var text in new[]{"RSN://revit/Test/Test_S1_R25.rvt",string.Join("\n",BatchSaveFault.Sources.Reverse()),string.Join("\n\n",BatchSaveFault.Sources)})
+                Throws(()=>BatchSaveFault.ValidateDocument(BatchListParser.Parse(Encoding.UTF8.GetBytes(text),"test.txt")));
+            var rules=Rules(dir);
+            foreach(var pair in new[]{(true,false),(false,true)})
+            {
+                var output=BatchOutputPlanner.Create(document,dir,new DateTimeOffset(2026,11,5,12,0,0,TimeSpan.Zero),"local",pair.Item1,pair.Item2,"Windows");
+                Throws(()=>BatchLocal.Create(Guid.NewGuid().ToString("N"),output,true,rules.Dialog,dimensionRules:rules.Dimension,coordinationRules:rules.Coordination,batchSaveFaultTest:true).Validate());
+            }
+            var normalOutput=BatchOutputPlanner.Create(document,dir,new DateTimeOffset(2026,11,5,12,0,0,TimeSpan.Zero),"local",false,false,"Windows");
+            var normal=BatchLocal.Create(Guid.NewGuid().ToString("N"),normalOutput,true,rules.Dialog,dimensionRules:rules.Dimension,coordinationRules:rules.Coordination);WritePlan(normal);
+            var m=normal.Manifest(1);Check(m.SaveFailureModelIndex==null);
+            Throws(()=>(m with {SaveFailureModelIndex=2}).Validate(m.Token,Contract.BuildId,FileOf(normal,m.SessionName+".manifest.json")));
+        });
+        yield return ("Save fault preparation commits an explicit guarded plan before launch",()=>InDirectory(async dir=>
+        {
+            foreach(var choice in new[]{"1","2"})
+            {
+            var trial=Path.Combine(dir,choice);Rules(trial); var settings=Path.Combine(trial,"settings.json");Contract.WriteJson(settings,new Settings());
+            var fixture=Path.Combine(AppContext.BaseDirectory,"fixtures","Revit_Batch_save-fault.txt");
+            var output=new StringWriter();var launched=false;
+            var result=await PrepareRunCommand.Run(fixture,new StringReader(choice+"\n"+trial+"\n1\n"),output,Path.Combine(trial,"history"),settingsPath:settings,profileDirectory:Path.Combine(trial,"profile"),
+                inspect:_=>new(true,"Revit.exe",Contract.RevitVersion),check:(doc,_,_,_)=>Task.FromResult(new ListServerCheckResult(doc.Groups.SelectMany(g=>g.Models.Select(m=>new ListModelCheck(g.SessionIndex,m.LineNumber,m.SourcePath,"found",null))).ToArray())),
+                execute:ctx=>BatchLocalCommand.Launch(ctx,output,(p,manifests,_)=>
+                {
+                    launched=true;Check(p.BatchSaveFaultTest&&p.SessionCount==1&&manifests.Single().SaveFailureModelIndex==2&&p.Batch!.Mode==(choice=="1"?"local":"detach"));
+                    Check(ParallelProbePlan.Load(p.RunDirectory).BatchSaveFaultTest);
+                    manifests.Single().Validate(manifests.Single().Token,Contract.BuildId,FileOf(p,"session-1.manifest.json"));
+                    return Task.FromResult(new ParallelProbeReview(false,false,false,[],[]) {Batch=true,SessionCount=1});
+                },options:true),selectExecutionOptions:true,useDialogRules:true,failureRules:true,batchSaveFaultTest:true);
+            Check(launched&&result==1&&output.ToString().Contains("намеренный отказ сохранения второй модели")&&output.ToString().Contains("ExitCode 1 ожидаемы"));
+            }
+        }));
+        yield return ("Save fault rejects a foreign list before REST or process launch",()=>InDirectory(async dir=>
+        {
+            Rules(dir);var settings=Path.Combine(dir,"settings.json");Contract.WriteJson(settings,new Settings());
+            var foreign=Path.Combine(dir,"foreign.txt");File.WriteAllText(foreign,"RSN://revit/Test/Test_S1_R25.rvt\n");
+            var output=new StringWriter();var checkedServer=false;var launched=false;
+            var code=await PrepareRunCommand.Run(foreign,new StringReader(""),output,Path.Combine(dir,"history"),settingsPath:settings,profileDirectory:Path.Combine(dir,"profile"),
+                inspect:_=>new(true,"Revit.exe",Contract.RevitVersion),check:(_,_,_,_)=>{checkedServer=true;throw new Exception("REST must not run");},
+                execute:_=>{launched=true;return Task.FromResult(0);},selectExecutionOptions:true,useDialogRules:true,failureRules:true,batchSaveFaultTest:true);
+            Check(code==1&&!checkedServer&&!launched&&output.ToString().Contains("только одну группу из трёх заданных тестовых моделей"));
+        }));
         yield return Case("Small resource fixture has four distinct known models across three queues", dir =>
         {
             var document = BatchListParser.Read(Path.Combine(AppContext.BaseDirectory, "fixtures", "Revit_Batch_small-resource.txt"));
@@ -205,7 +284,7 @@ internal static class BatchFailuresTests
     private static void WritePlan(ParallelProbePlan p)
     {
         Directory.CreateDirectory(Path.Combine(p.RunDirectory,"_logs"));p.Validate();
-        Contract.WriteJson(FileOf(p,"run-plan.json"),new {runId=p.RunId,buildId=p.BuildId,operation=p.JobOperation,runDirectory=p.RunDirectory,dimensionRules=p.DimensionRules,coordinationRules=p.CoordinationRules,dialogRules=p.DialogRules});Contract.WriteJson(FileOf(p,"parallel-plan.json"),p);
+        Contract.WriteJson(FileOf(p,"run-plan.json"),new {runId=p.RunId,buildId=p.BuildId,operation=p.JobOperation,runDirectory=p.RunDirectory,dimensionRules=p.DimensionRules,coordinationRules=p.CoordinationRules,dialogRules=p.DialogRules,batchSaveFaultTest=p.BatchSaveFaultTest});Contract.WriteJson(FileOf(p,"parallel-plan.json"),p);
         File.WriteAllBytes(FileOf(p,"dialog-rules.snapshot.json"),p.DialogRules!.Bytes());
         if(p.DimensionRules!=null)Contract.WriteJson(FileOf(p,"dimension-rule.snapshot.json"),p.DimensionRules);
         if(p.CoordinationRules!=null)Contract.WriteJson(FileOf(p,"coordination-rule.snapshot.json"),p.CoordinationRules);

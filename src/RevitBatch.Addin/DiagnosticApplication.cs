@@ -422,7 +422,7 @@ public sealed class DiagnosticApplication : IExternalApplication
             var central = doc.GetWorksharingCentralModelPath();
             if (doc.IsDetached || !central.ServerPath || !SamePath(ModelPathUtils.ConvertModelPathToUserVisiblePath(central), source.Normalized)) throw new InvalidOperationException("Локальная копия не связана с исходной центральной моделью.");
             using var save = new SaveOptions();
-            if (manifest.Operation == "probe-save-failure" && currentModel is { } faultModel && faultModel.Index == manifest.SaveFailureModelIndex)
+            if ((manifest.Operation == "probe-save-failure" || manifest.Operation == BatchFailures.Operation) && currentModel is { } faultModel && faultModel.Index == manifest.SaveFailureModelIndex)
             {
                 if (!SamePath(doc.PathName, outputPath) || doc.IsDetached || !central.ServerPath || doc.IsReadOnly || doc.IsModifiable)
                     throw new InvalidOperationException("Тестовый отказ разрешён только в новой открытой локальной копии без транзакции.");
@@ -455,7 +455,7 @@ public sealed class DiagnosticApplication : IExternalApplication
             if (manifest.Operation is BatchLocal.OptionsOperation or BatchLocal.RulesOperation or BatchFailures.Operation)
                 log.Write("saveAsOptions", "SaveAs", new { modelIndex = currentModel?.Index, outputPath, sharing.SaveAsCentral,
                     openWorksetsDefault = sharing.OpenWorksetsDefault.ToString(), save.OverwriteExistingFile, detachFromCentral = options.DetachFromCentralOption.ToString() });
-            if (manifest.Operation == "probe-saveas-failure" && currentModel is { } faultModel && faultModel.Index == manifest.SaveFailureModelIndex)
+            if ((manifest.Operation == "probe-saveas-failure" || manifest.Operation == BatchFailures.Operation) && currentModel is { } faultModel && faultModel.Index == manifest.SaveFailureModelIndex)
             {
                 if (!doc.IsWorkshared || !doc.IsDetached || doc.IsReadOnly || doc.IsModifiable)
                     throw new InvalidOperationException("Тестовый отказ SaveAs разрешён только в открытом отсоединённом документе с рабочими наборами без транзакции.");
@@ -532,8 +532,8 @@ public sealed class DiagnosticApplication : IExternalApplication
     private void Dialog(object? sender, DialogBoxShowingEventArgs e)
     {
         if (!active) return;
-        if (manifest?.Operation == "probe-save-failure" && currentModel?.Index == 1 && stage == "Save") saveFaultDialogObserved = true;
-        if (manifest?.Operation == "probe-saveas-failure" && currentModel?.Index == 1 && stage == "SaveAs") saveAsFaultDialogObserved = true;
+        if (manifest is { SaveFailureModelIndex: not null } && currentModel?.Index == manifest.SaveFailureModelIndex && stage == "Save") saveFaultDialogObserved = true;
+        if (manifest is { SaveFailureModelIndex: not null } && currentModel?.Index == manifest.SaveFailureModelIndex && stage == "SaveAs") saveAsFaultDialogObserved = true;
         try
         {
             var message = e is TaskDialogShowingEventArgs task ? task.Message : e is MessageBoxShowingEventArgs box ? box.Message : null;

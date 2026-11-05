@@ -162,7 +162,7 @@ public static class ReportExporter
             catch (ArgumentException) { b.AppendLine("Записанный процесс Revit сейчас отсутствует."); }
             catch (Exception ex) { issues.Add("Не удалось проверить процесс: " + ex.Message); }
         }
-        if (events.Any(e=>e.Type=="launcherStarting" && e.Data.TryGetProperty("command",out var c) && c.GetString()=="--batch-failures"))
+        if (events.Any(e=>e.Type=="launcherStarting" && e.Data.TryGetProperty("command",out var c) && c.GetString() is "--batch-failures" or "--batch-save-fault"))
         {
             b.AppendLine("\n=== ПРАВИЛА ОШИБОК СПИСКА ===");
             b.AppendLine(JsonSerializer.Serialize(new {passed=parallel?.Passed??false,

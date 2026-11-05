@@ -37,6 +37,12 @@ try
         { "31" => "--inspect-open-menu", "1" => "--diagnose", "2" => "--probe", "3" => "--export-report", "4" => "--install-addin", "5" => "--uninstall-addin", "6" => "--verify-detach", "7" => "--probe-sequence", "8" => "--probe-save-failure", "9" => "--probe-saveas-failure", "10" => "--validate-list", "11" => "--check-list-server", "12" => "--preview-plan", "13" => "--probe-parallel", "14" => "--probe-parallel-queue", "15" => "--probe-three-queues", "16" => "--probe-background", "17" => "--prepare-run", "18" => "--batch-local", "19" => "--batch", "20" => "--batch-rules", "21" => "--probe-rule-removal", "22" => "--probe-parallel-rules", "23" => "--inspect-messages", "24" => "--probe-dimension", "25" => "--probe-coordination", "26" => "--batch-failures", "27" => "--verify-saved-failures", "30" => "--inspect-workset-choice", "29" => "--inspect-ui-selection", "28" => "--inspect-ui-default", _ => "--exit" };
     }
     if (command == "--exit") return 0;
+    if (command == "--batch-save-fault")
+    {
+        if (args.Length != 1) throw new ArgumentException("Тест отказа использует только комплектный список; параметры не принимаются.");
+        var fixture = Path.Combine(AppContext.BaseDirectory, "examples", "Revit_Batch_save-fault.txt");
+        return await BatchLocalCommand.Run(fixture, Console.In, Console.Out, startedLocal, options: true, rules: true, failureRules: true, batchSaveFaultTest: true);
+    }
     if (command is "--probe-parallel" or "--probe-parallel-queue" or "--probe-three-queues" or "--probe-background") return await ParallelProbeCommand.Run(Console.In, Console.Out, startedLocal, command != "--probe-parallel", command is "--probe-three-queues" or "--probe-background", command == "--probe-background");
     if (command is "--batch-local" or "--batch" or "--batch-rules" or "--probe-rule-removal" or "--probe-parallel-rules" or "--batch-failures") return await BatchLocalCommand.Run(args.Length > 1 ? args[1] : null, Console.In, Console.Out, startedLocal, options: command != "--batch-local", rules: command is "--batch-rules" or "--probe-rule-removal" or "--probe-parallel-rules" or "--batch-failures", failureRules: command=="--batch-failures", ruleRemoval: command == "--probe-rule-removal", parallelRules: command == "--probe-parallel-rules");
     if (command == "--prepare-run") return await PrepareRunCommand.Run(args.Length > 1 ? args[1] : null, Console.In, Console.Out, startedLocal: startedLocal);

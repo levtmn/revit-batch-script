@@ -21,6 +21,7 @@ public static class ParallelQueueProbe
     public static void Verify(ParallelProbePlan plan, int index, IReadOnlyList<DiagnosticEvent> events,
         DiagnosticEvent ready, SessionResult result, ParallelQueueCheckpoint progress)
     {
+        if (plan.BatchSaveFaultTest) throw new InvalidDataException("Тестовый отказ не является подтверждённым обычным пакетным заданием; требуется отдельный разбор доказательств.");
         var user = ready.Data.GetProperty("username").GetString();
         if (string.IsNullOrWhiteSpace(user)) throw new InvalidDataException("Не подтверждено имя пользователя Revit для очереди.");
         var sources = plan.Sources(index);
