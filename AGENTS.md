@@ -12,7 +12,8 @@ No production implementation is present. The repository contains the customer's 
 
 | File | Role | Language |
 | --- | --- | --- |
-| `Техническое задание — пакетное открытие моделей Revit 2025 v1.1.txt` | Current requirements (ТЗ v1.1). Authoritative. | Russian |
+| `Техническое задание — пакетное открытие моделей Revit 2025 v1.2.txt` | Current requirements (ТЗ v1.2). Authoritative. | Russian |
+| `Техническое задание — пакетное открытие моделей Revit 2025 v1.1.txt` | ТЗ v1.1, superseded by v1.2 (historical) | Russian |
 | `Пересмотр решений v1.1.txt` | Review of v1.0 decisions and the v1.1 changes for the repository owner | Russian |
 | `README.md` | Repository index for people | Russian |
 | `PLAN.md` | Architecture and work sequence for coding agents | English |
@@ -84,6 +85,11 @@ Source tags: **[CR]** the customer change request DOCX; **[Owner]** an explicit 
 35. **[Default]** A test-only fault injection setting (`testFaultInjection.saveFailureLine`, a list-file line number) makes the save of one listed model fail for П15. It is unset by default and logged prominently when active (ТЗ П15).
 36. **[Default]** Several Revit Servers may appear in one list file, and each is pre-checked separately with its own REST endpoint (ТЗ 4.2, 5.1, 11). This came from the agent, not from the CR (see decision 13).
 
+
+### v1.2 decisions (10 December 2026)
+
+37. **[Owner]** Step 1 remembers the last accepted list file per Windows user (stored in the user profile, e.g. `%APPDATA%\RevitBatch\last-list.txt`). If it still exists, the prompt shows it («Выберите файл со списком файлов (Enter — <путь>):») and empty input selects it; the file is re-read each time. A file rejected by the ТЗ section 4 / 5.1 checks is not remembered. Details beyond "remember the previous choice" (per-user storage, when it is saved, behaviour when the file is gone) are **[Default]**. ТЗ v1.2 section 5 step 1, П20.
+38. **[Owner]** A path typed by hand and the same path inserted in quotes by dragging the file into the Launcher window are equivalent (already allowed in v1.1; now explicit). ТЗ v1.2 section 5 step 1, П20.
 Plan-level design choices (not user requirements, revisable after Stage 1 findings): file-based handoff (manifest + JSONL events); per-session result file format; staggered start as such (ТЗ section 8 allows it but does not require it; if it is kept, decision 30 applies). The Launcher being closable without stopping sessions, with per-session logs and result files in `_logs`, is a ТЗ v1.1 requirement (section 8, tested by П18), so changing it requires a new ТЗ version.
 
 ## Required working assumptions

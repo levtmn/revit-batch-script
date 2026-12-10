@@ -2,7 +2,7 @@
 
 Version 1.1, 3 October 2026. Supersedes plan v1.0 of 18 September 2026 (which was written in Russian).
 
-Authoritative requirements: `Техническое задание — пакетное открытие моделей Revit 2025 v1.1.txt` (ТЗ v1.1, Russian). Sources and confidence levels for the technical candidates below are in `docs/desk-research-v1.1.md`. This plan defines architecture and work order; where the two disagree, the ТЗ wins and the conflict must be reported (see `AGENTS.md`). Russian UI strings below are quoted verbatim from the ТЗ and must be used verbatim in code. Messages whose text the ТЗ does not give (for example the invalid-option message, skip reasons or the failed-to-start reason) are written by the implementer in Russian in the same style, always with a reason, and listed in the Russian user guide (ТЗ, introductory notes and section 11).
+Authoritative requirements: `Техническое задание — пакетное открытие моделей Revit 2025 v1.2.txt` (ТЗ v1.2, Russian; v1.2 adds only the remembered list file and explicit drag-and-drop equivalence to v1.1, decisions 37–38; section numbers are unchanged, test П20 is new). Sources and confidence levels for the technical candidates below are in `docs/desk-research-v1.1.md`. This plan defines architecture and work order; where the two disagree, the ТЗ wins and the conflict must be reported (see `AGENTS.md`). Russian UI strings below are quoted verbatim from the ТЗ and must be used verbatim in code. Messages whose text the ТЗ does not give (for example the invalid-option message, skip reasons or the failed-to-start reason) are written by the implementer in Russian in the same style, always with a reason, and listed in the Russian user guide (ТЗ, introductory notes and section 11).
 
 ## What changed since plan v1.0
 
@@ -343,6 +343,13 @@ Other sessions continue. After the user answers, the current operation continues
 - Console line format: «[Сеанс N] i/n <модель> — <статус>», for example «[Сеанс 2] 3/4 01-26-1_S3_KR.H_R25.rvt — Сохраняется». Session lines show the session number, the PID and the session status. Statuses are those of ТЗ 10.2 (see the table under "Execution inside Revit").
 - Summary counters per session and in total: listed, saved, skipped, not processed (session failed to start, was not started or was interrupted), with reasons. Example total line: «Итого: моделей 9, сохранено 7, пропущено 1, не обработано 1». A file on disk is not proof of a successful save.
 - After all sessions finish, the Launcher prints the totals and waits for a key press.
+
+### Remembered list file and drag-and-drop (ТЗ v1.2 section 5 step 1, decisions 37–38)
+
+- Normalise step-1 input exactly like a list-file path line: trim, strip one pair of surrounding double quotes, trim again. Typed `D:\02_Revit Batch\Revit_Batch.txt` and dropped `"D:\02_Revit Batch\Revit_Batch.txt"` must give the same path; inner spaces are kept.
+- Store the last accepted path in `%APPDATA%\RevitBatch\last-list.txt` (UTF-8, one line), written only after the file passed section 4 and the pre-check (or the user chose `[2] - Продолжить без проверки`). Write failures are logged, never fatal.
+- At step 1, if the stored path exists on disk, show «Выберите файл со списком файлов (Enter — <путь>):»; empty input selects it and the file is read again. Otherwise show the plain prompt, where empty input repeats the prompt.
+- Unit tests: quoted vs unquoted equivalence, paths with spaces and Cyrillic, missing stored file, rejected file not stored. Acceptance: П20.
 
 ## Traceability
 
