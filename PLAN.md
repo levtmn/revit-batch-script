@@ -344,12 +344,13 @@ Other sessions continue. After the user answers, the current operation continues
 - Summary counters per session and in total: listed, saved, skipped, not processed (session failed to start, was not started or was interrupted), with reasons. Example total line: «Итого: моделей 9, сохранено 7, пропущено 1, не обработано 1». A file on disk is not proof of a successful save.
 - After all sessions finish, the Launcher prints the totals and waits for a key press.
 
-### Remembered list file and drag-and-drop (ТЗ v1.2 section 5 step 1, decisions 37–38)
+### Path input and remembered values (ТЗ v1.2 section 5.3, decisions 37–38)
 
-- Normalise step-1 input exactly like a list-file path line: trim, strip one pair of surrounding double quotes, trim again. Typed `D:\02_Revit Batch\Revit_Batch.txt` and dropped `"D:\02_Revit Batch\Revit_Batch.txt"` must give the same path; inner spaces are kept.
-- Store the last accepted path in `%APPDATA%\RevitBatch\last-list.txt` (UTF-8, one line), written only after the file passed section 4 and the pre-check (or the user chose `[2] - Продолжить без проверки`). Write failures are logged, never fatal.
-- At step 1, if the stored path exists on disk, show «Выберите файл со списком файлов (Enter — <путь>):»; empty input selects it and the file is read again. Otherwise show the plain prompt, where empty input repeats the prompt.
-- Unit tests: quoted vs unquoted equivalence, paths with spaces and Cyrillic, missing stored file, rejected file not stored. Acceptance: П20.
+- One shared routine normalises step-1 and step-5 input: trim spaces/tabs; remove leading and trailing `"` characters even if unpaired; trim again. The rest of the line is ONE path. Never split on spaces; never use command-line-style argument parsing (`CommandLineToArgvW`, `string.Split(' ')`) on prompt input. If a `"` remains inside, reject with «Укажите один путь: строка содержит несколько путей или лишние кавычки.» and re-prompt.
+- Equivalent inputs that must normalise to the same path (unit tests): `D:\02_Revit Batch\Revit_Batch.txt`, the same in quotes, with only the opening quote, with only the closing quote, with surrounding spaces; Cyrillic paths such as `D:\01_Revit Резервные копии`; a trailing `\` on folders. Error messages print the whole normalised path.
+- Remembered values: `%APPDATA%\RevitBatch\last-list.txt` and `%APPDATA%\RevitBatch\last-output.txt` (UTF-8, one line each). Write the list path only after section 4 and the pre-check accepted it (or `[2] - Продолжить без проверки`); write the folder only after the step-5 checks passed. Write failures are logged, never fatal.
+- At steps 1 and 5, if the stored path exists, show «… (Enter — <путь>):»; empty input selects it and it goes through the same checks (the list file is re-read). Otherwise show the plain prompt, where empty input repeats it.
+- Acceptance: П20.
 
 ## Traceability
 
