@@ -1,0 +1,3 @@
+# Один сеанс: исправления Test_ALL, сохранение, затем следующая модель.
+RSN://revit/Test/Test_ALL_R25.rvt
+RSN://revit/Test/Test_S2_R25.rvt

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "rules": [
+    {
+      "id": "ignore-unresolved-links",
+      "mechanism": "dialog",
+      "dialogId": "TaskDialog_Unresolved_References",
+      "action": "overrideResult",
+      "result": 1002,
+      "enabled": true,
+      "description": "Игнорировать недоступные связи и продолжить открытие проекта. Подтверждено журналами Revit 25.1.0.44."
+    }
+  ]
+}

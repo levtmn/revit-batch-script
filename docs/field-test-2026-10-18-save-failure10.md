@@ -1,0 +1,27 @@
+# Native local Save failure and continuation verified
+
+UTC date: 18 October 2026; workstation local run folder: `C:\revittest\Revit_Batch_2026.10.19.01.34.50`. Owner input: `RevitBatch_Diagnostic_b3292cb7584344b5b9e92965390e86f0.txt`, 851,596 bytes, SHA-256 `6B30235D329713E3EB2E69B772976F7C4C6D32EA287EB529553C5B9EABFEFC05`. This handoff contains TXT only, not RVT files or a post-exit boot sidecar. Raw/extracted evidence remains outside Git in `artifacts/field-b3292cb7/`.
+
+## Expected failure is real
+
+Release .9, executable commit `5446db82d09da74c0de54e7d48b109b5e6a49279`, Revit 25.1.0.44, Revit user Talan, PID 12264. The manifest/plan explicitly enables fault index 1 in the two-local-model queue with Audit=false and closed user worksets. There is one ready, two Accepted ExternalEvent raises, and contiguous 15/34/5 launcher/session/session-launcher streams, with matching RunId/BuildId/PID/start identity and no log-write errors. Published build-info, own Launcher/Core, all installed add-in files and compile/runtime API hashes agree exactly. `/Test/contents` is read once for both models.
+
+The first model completes CreateNewLocal (1,372 ms) and OpenAndActivateDocument (6,990 ms). `saveFaultArmed` precedes Save/apiStarting. Revit itself throws `Autodesk.Revit.Exceptions.InvalidOperationException: The file is read-only, can not be saved.` from Document.Save(SaveOptions); no Save/apiReturned exists for this model. The actual native exception and stack survive both fault evidence and queue result. No Save dialog/cancellation, setup error or cleanup error is recorded.
+
+Original attributes are 32 (Archive, without ReadOnly). The helper reads back the temporary ReadOnly flag before the API call and reports original-attribute restoration afterward. Recorded before/after RVT SHA-256 are both `2F219DD373164641C2F64664470CEC902AE493C26411DA37579D1C116BA0DDBF`. This verifies the recorded unchanged-file condition and the executed source path; RVT bytes were not returned for independent hash recomputation. Do not describe it as a separately rehashed returned RVT.
+
+First-model failure finishes before the next accepted callback and second-model start (1.316-second gap). The second completes CreateNewLocal/OpenAndActivateDocument/Save in 977/13,007/996 ms. Its missing-link pause is manual: event ID TaskDialog_Unresolved_References and journal TaskDialogResult «Игнорировать и продолжить открытие проекта»/1002 agree. It does not count as Save UI or automatic message handling.
+
+Final snapshots list both output documents open, IsReadOnly=false and IsModified=false, with correct respective RSN centrals and closed/ownerless/noneditable user worksets. The first has outcome failed/outputPath=null, the second savedVerified. A created local RVT already exists before Save, so file existence is not mistaken for successful saving. No artificial model edit was made; IsModified=false does not demonstrate recovery of pending element changes.
+
+## Diagnostic pass is separate from queue success
+
+Final checkpoint isComplete=true/allSavesVerified=false, save-failure-check has passed=true/issues=[], and event/result/Launcher sessionFinished agree on sequenceIncomplete. There is no sequenceCompleted. This is the intended positive diagnostic result for a failed first Save followed by a successful second model. It does not make the entire queue successful. ExitCode 1 is prescribed by the shipped Launcher for this outcome; the returned TXT was produced before process exit, so actual post-exit console/sidecar status is not independently included in this handoff. No new bootstrap-warning claim is made.
+
+Six API starts comprise five normal returns and the single expected Save exception. There is no SaveAs, synchronization, ownership release or automatic document close. The first document remains available after the exception; the second success proves the process can continue in this tested state. This adds one failed first-model Save and one successful second-model Save, not another successful two-model job or detached inspection.
+
+## Evidence integrity and limits
+
+Strict Base64 reconstruction of the full journal snapshot succeeds: 456,327 bytes, offset 0, SHA-256 `B3D77C188704B6638DDCBC057A3DFC42776B6A020ED282EE2B82E3DDC4B259BF`. Byte count and hash match the TXT. The separately decoded human-readable portion is bounded; the full raw snapshot is retained, and the application can append journal data after export. The usual 34 API_ERROR entries include assembly-reference conflicts and Collaborate runtime failures; they do not turn the intentional native Save exception into a failed diagnostic check. A trust dialog remains, so unattended startup is not established. Start-to-ready is about 35.425 seconds on this run.
+
+The bounded Stage 1 local-failure/attribute-restoration/document-retention/queue-continuation gate now passes. Do not repeat it, the .8 happy path or earlier content/manual-view tests. No executable defect or new package is indicated; this review changes documentation only, without a unit/build rerun. The next missing fault branch is real SaveAs refusal in detach mode, using the planned directory collision without touching the source central. Full П15 still needs the three-model/both-mode/list-setting scenario; edited-document recovery, stored UI defaults, remaining variants, linked/background/parallel proof and all other acceptance gates remain separate.

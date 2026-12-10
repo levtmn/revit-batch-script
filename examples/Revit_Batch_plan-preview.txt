@@ -1,0 +1,6 @@
+# Только предварительный расчёт: наличие этих путей не проверяется, Revit не запускается.
+RSN://revit/Test/Test_S1_R25.rvt
+RSN://revit/Test/AR/Test_S1_R25.rvt
+
+RSN://revit/Test/Test_S2_R25.rvt
+RSN://revit/Test/AR/Test_S2_R25.rvt

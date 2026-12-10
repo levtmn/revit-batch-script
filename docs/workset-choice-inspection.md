@@ -1,0 +1,27 @@
+# Diagnostic .32: selected-file workset proposal and scoped UIA
+
+**Current field status:** [1d399cc7](field-test-2026-11-01-workset-choice36.md) verifies scoped UIA/typed metadata delivery but leaves the proposal gate incomplete. Native IDOK leads to a collision, later cancelled; no document opens and final hashes/revalidation agree. Only one exact target sample and a hidden unselected2389 catalog are present. No repeat/install/export/new owner run is requested. The historical handoff below is not an active instruction. No binary/asset/tag change is delivered by this review.
+
+After native .31/9a3bc9a7 passes current-path/cancel delivery, this increment adds **Inspect-Workset-Choice.cmd / --inspect-workset-choice / menu30**, distinct inspect-workset-choice operation. It observes a single selected source-result file and finishes by manual Cancel. No model is intentionally opened and no local copy is created/removed/renamed to avoid collisions. The existing .31 recipe stays complete; no repeat is required. Requirements remain v1.4.
+
+The new handoff navigates to the original .27 directory (directory text + Enter), selects Test_ALL with one mouse click, waits five seconds and clicks Cancel with the mouse. Existing locals remain untouched by the application. Accidental Open or unknown/collision dialogs remain incomplete, without automatic answers/cancellation/close. Parent source/manifest/current build/PID/root/hash/zero-document bindings reuse the strict cancel-only architecture; this operation is separately whitelisted. Old review routes cannot inherit its basename or selector permission.
+
+## File and native proposal binding
+
+The observed own native Edit1001 under guarded filename ComboBox13006 can contain a basename after a real list selection. Only this new operation may combine it with an independently recorded folder breadcrumb13001: one drive-label suffix (C:) matching the known local target drive, every directory component, correct selected last item, identical current folder text, visible ComboBox and exact filename. Separators/traversal, wrong/ambiguous drives, mismatched ancestors/leaf or extra descendants reject. History is never used. Raw guarded filename text is included so independent review recomputes the association. A fully qualified current path retains its original provenance.
+
+Proposal review requires the existing exact All/Editable native catalog check **plus** observed control2389, visible/enabled own ComboBox/native inventory identity, selected All and CurrentText=All. At least two target-bound samples of the same window and identical serialized selector must be separated by300 monotonic ms before Cancel. Unknown control layout, hidden/disabled lists, mixed handles/catalogs or changed values cannot pass. Pinning2389 is a conservative diagnostic candidate from prior native inventories, not a claim that it is already proven to be the real selector. If the field does not appear, return partial evidence rather than weakening the rule.
+
+**ProposedAllObserved** reports the derived native observation. **DefaultValueVerified remains false**, even on a passed proposal inspection: no direct persisted-value getter, actual default-loading behavior, absence of all unobserved human input or full acceptance is claimed. The owner must leave workset options unchanged. Native journal analysis must corroborate cancellation/no creation/open/save. IsModified/opening tests stay separate and strict.
+
+## Typed, bounded accessibility evidence
+
+The nonsensitive password-status metadata property is now **ContentExcluded**, a required boolean. The global redactor is unchanged: real password/token/authorization values stay excluded. Exported DTOs round-trip the typed flag, and a missing legacy flag cannot silently deserialize as false. Old redacted flag payloads are not repaired by guessing. Protected elements still omit names/values/subtrees; foreign processes and arbitrary edit values stay excluded.
+
+The one non-UI MTA worker now walks breadth first, prioritizing shallow dialog controls, and skips DataGrid/DataItem descendants and navigation List13000 descendants. Every result explicitly declares **scope=dialogControls**; complete means complete within that selected scope, not a full file-list tree. Filename history and relevant combo children retain diagnostic visibility. Node/depth/text/time bounds and single-pending-worker/cancellation limits remain; an individual provider call is not forcibly aborted and the Revit callback never joins it. No Invoke/Select/Expand/SetValue/input/focus or Revit document API is used by the worker.
+
+## Validation and handoff boundary
+
+Regression coverage checks typed export/real-secret exclusion/missing-flag rejection; complete drive/breadcrumb association and invalid paths; strict visible selector/identity/current text/catalog/stable pair; route isolation and prior cancel/default regressions. Native source APIs and Windows references must compile exactly; managed/synthetic tests are not native control proof.
+
+One new .32 installation/Inspect-Workset-Choice.cmd/correct source/output confirmation/directory navigation/single click/pause/mouse Cancel/TXT under ПРОВЕРКА предложения наборов.txt. No old recipe, save or model inspection is requested. A partial verdict is useful and must not trigger a repeat. Native proposal/control delivery and protected typed export remain pending that field result; stored-default, AllEditable, post-open IsModified cause, content and other full acceptance gates remain open.

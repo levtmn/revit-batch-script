@@ -1,0 +1,14 @@
+{
+  "revitExePath": null,
+  "testModel": "RSN://revit/Test/Test_S1_R25.rvt",
+  "serverHosts": ["revit", "revit.vertikal.local", "192.168.0.99"],
+  "restEndpointTemplate": "http://{server}/RevitServerAdminRESTService2025/AdminRESTService.svc",
+  "restEndpointTemplates": {},
+  "restCredentialHosts": [],
+  "restTimeoutSeconds": 8,
+  "restUseProxy": false,
+  "readinessWarningSeconds": 180,
+  "maxResultPathLength": 250,
+  "sessionWarningThreshold": 4,
+  "rulesFile": "dialog-rules.json"
+}
