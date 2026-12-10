@@ -75,19 +75,16 @@ internal static class PrepareRunCommand
             var settings = Contract.ReadJson<Settings>(settingsPath);
             Guard(settings); // Before the first input prompt and before any REST request.
             BatchListDocument document;
+            var listProfile = ListFilePrompt.ResolveProfile(profileDirectory, logsRoot);
+            var listPrompted = false;
             while (true)
             {
                 stop.Token.ThrowIfCancellationRequested();
                 var path = supplied;
                 supplied = null;
+                listPrompted = path == null;
                 if (path == null)
-                {
-                    output.WriteLine("Выберите файл со списком файлов:");
-                    if (File.Exists(example)) output.WriteLine("Enter: " + example);
-                    path = reader.ReadLine() ?? throw new OperationCanceledException("Ввод закрыт пользователем.");
-                    if (string.IsNullOrWhiteSpace(path) && File.Exists(example)) path = example;
-                    else if (string.IsNullOrWhiteSpace(path)) { output.WriteLine("Введите путь к текстовому файлу."); continue; }
-                }
+                    path = ListFilePrompt.Read(reader, output, listProfile, example, log) ?? throw new OperationCanceledException("Ввод закрыт пользователем.");
                 document = BatchListParser.Read(path);
                 inputs.Add(document);
                 if (document.OriginalBytes != null) File.WriteAllBytes(Path.Combine(logs, $"list-attempt-{inputs.Count:D3}.txt"), document.OriginalBytes);
@@ -160,6 +157,7 @@ internal static class PrepareRunCommand
                 }
                 if (acceptedCheck != null) break;
             }
+            if (listPrompted) ListFilePrompt.Remember(listProfile, document.FilePath, example, log);
             File.WriteAllBytes(Path.Combine(logs, "list.txt"), document.OriginalBytes!);
             BatchOutputPlanner.ValidateLimits(settings.MaxResultPathLength, settings.SessionWarningThreshold);
             var mode = ruleRemoval || parallelRules || execute != null && !selectExecutionOptions ? "local" : Choice("Выберите вариант открытия файлов:\n[1] - Создать новый локальный\n[2] - Отсоединить от файла хранилища", "1", "2") == "1" ? "local" : "detach";

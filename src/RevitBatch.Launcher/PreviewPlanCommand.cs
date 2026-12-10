@@ -37,24 +37,25 @@ internal static class PreviewPlanCommand
             BatchOutputPlanner.ValidateLimits(settings.MaxResultPathLength, settings.SessionWarningThreshold);
             log.Write("planPreviewSettings", "planning", new { settings.MaxResultPathLength, settings.SessionWarningThreshold });
             BatchListDocument document;
+            var listProfile = ListFilePrompt.ResolveProfile(profileDirectory, logsRoot);
+            var listPrompted = false;
             while (true)
             {
                 var path = supplied;
                 supplied = null;
+                listPrompted = path == null;
                 if (path == null)
-                {
-                    output.WriteLine("Выберите файл со списком файлов:");
-                    if (File.Exists(example)) output.WriteLine("Enter: " + example);
-                    path = input.ReadLine() ?? throw new OperationCanceledException("Ввод закрыт пользователем.");
-                    if (string.IsNullOrWhiteSpace(path) && File.Exists(example)) path = example;
-                    else if (string.IsNullOrWhiteSpace(path)) { output.WriteLine("Введите путь к текстовому файлу."); continue; }
-                }
+                    path = ListFilePrompt.Read(input, output, listProfile, example, log) ?? throw new OperationCanceledException("Ввод закрыт пользователем.");
                 document = BatchListParser.Read(path);
                 inputs.Add(document);
                 if (document.OriginalBytes != null) File.WriteAllBytes(Path.Combine(logs, $"list-attempt-{inputs.Count:D3}.txt"), document.OriginalBytes);
                 log.Write("planPreviewInputRead", "list", new { attempt = inputs.Count, document });
                 Persist();
-                if (document.Accepted) break;
+                if (document.Accepted)
+                {
+                    if (listPrompted) ListFilePrompt.Remember(listProfile, document.FilePath, example, log);
+                    break;
+                }
                 if (document.Issues.Any(e => e.LineNumber != null)) output.WriteLine($"Ошибки в файле {document.FilePath}:");
                 foreach (var issue in document.Issues) output.WriteLine(issue.LineNumber is { } line ? $"  строка {line}: {issue.Message}" : issue.Message);
                 output.WriteLine("Исправьте файл или выберите другой; путь запрашивается повторно.");
