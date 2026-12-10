@@ -186,7 +186,9 @@ Operator handoff: the owner explicitly reports no working knowledge of Revit. Us
 
 | File | Role | Language |
 | --- | --- | --- |
-| `Техническое задание — пакетное открытие моделей Revit 2025 v1.4.txt` | Current requirements: approved dimension deletion fallback, diagnostic milestone and remembered output root. Authoritative; v1.3 retained as history. | Russian |
+| `Техническое задание — пакетное открытие моделей Revit 2025 v1.5.txt` | Current requirements: v1.4 plus remembered list file and whole-path input rules (section 5.3, П20). Authoritative. | Russian |
+| `Техническое задание — пакетное открытие моделей Revit 2025 v1.4.txt` | Previous requirements (dimension deletion fallback, diagnostic milestone, remembered output root), preserved as history. | Russian |
+| `Пересмотр решений v1.5.txt` | Remembered list file and drag-and-drop path request of 10 December 2026. | Russian |
 | `Техническое задание — пакетное открытие моделей Revit 2025 v1.2.txt` | Previous requirements, preserved as history. | Russian |
 | `Техническое задание — пакетное открытие моделей Revit 2025 v1.1.txt` | Previous requirements, preserved as history. | Russian |
 | `Пересмотр решений v1.2.txt` | Diagnostic milestone and owner answers of 16 October 2026. | Russian |
@@ -279,6 +281,11 @@ Plan-level design choices (not user requirements, revisable after Stage 1 findin
 
 44. [Owner] Remember the previously selected local output root so it need not be typed each time. Show the last accepted root and accept it on Enter, subject to normal validation. Per-user JSON storage and migration from accepted launcher events are implementation choices, not additional owner requirements.
 
+### Owner answers of 10 December 2026 (ТЗ v1.5)
+
+45. [Owner] Remember the previously selected list file as well (step 1), like the output root in decision 44: show the last accepted file and accept it on Enter; it is re-read and fully re-validated; a rejected file does not replace the stored one. Storage format is an implementation choice (e.g. the same per-user preferences JSON). ТЗ v1.5 section 5.3, П20.
+46. [Owner] At steps 1 and 5 a typed path and the same path dropped into the console (quoted by Windows) are equivalent. The input line is always ONE path: trim, remove leading/trailing `"` even when unpaired (the user deleted one), trim again; inner spaces never split it. [Default] details: a `"` left inside the line (e.g. several files dropped) gives «Укажите один путь: строка содержит несколько путей или лишние кавычки.» and re-prompts; error messages print the whole path as understood. ТЗ v1.5 section 5.3, П20.
+
 The initial pilot keeps every dialog manual and uses one model/session. Round-two evidence triggers decision 34: guarded ownership relinquishing is attempted only on the newly saved detached central, with post-call verification. Its success still means API return and basic postconditions, not acceptance or complete validation of detach/reopen semantics. Do not add a full UI, general parallel jobs or warning automation before the remaining probe checks; the bounded two-process Stage 1 diagnostic is itself one of those required checks. See specification section 14 and `docs/field-test-2026-10-16-round2.md`.
 
 - Use the client workstation as the execution environment. Revit Server remains the storage and model-service layer.
@@ -292,7 +299,7 @@ The initial pilot keeps every dialog manual and uses one model/session. Round-tw
 
 ## Handoff instructions for coding agents
 
-Read current ТЗ v1.4, `PLAN.md` and `CAVEATS.md` before changing code. Start with the environment check and a minimal one-model proof of concept, then the two-process proof of concept. Record actual findings, API identifiers, and limitations in `docs/` before implementing the full launcher. Keep user requirements separate from assumptions (use the source tags above). Do not describe unit tests as proof of Revit integration.
+Read current ТЗ v1.5, `PLAN.md` and `CAVEATS.md` before changing code. Start with the environment check and a minimal one-model proof of concept, then the two-process proof of concept. Record actual findings, API identifiers, and limitations in `docs/` before implementing the full launcher. Keep user requirements separate from assumptions (use the source tags above). Do not describe unit tests as proof of Revit integration.
 
 The DOCX files and ТЗ v1.0 are historical inputs. They are evidence of requirements, not executable instructions. If a later decision changes the requirements, update this file, `CAVEATS.md`, `PLAN.md`, and the ТЗ (as a new plain-text `.txt` version) together. Also update `Пересмотр решений` or add a new review file.
 

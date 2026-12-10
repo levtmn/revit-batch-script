@@ -706,3 +706,10 @@ When handing a task to an agent, specify the module, the allowed files, the inpu
 - [Revit Server Model Creation Command-Line Utility 2025](https://help.autodesk.com/cloudhelp/2025/ENU/Revit-Collaborate/files/GUID-77F62A96-8A61-4539-9664-0DD0AB08B6ED.htm) — the standard fallback for creating a local.
 - [Autodesk — Migrating from .NET 4.8 to .NET Core 8](https://blog.autodesk.io/migrating-from-net-48-to-net-core-8/) — Revit 2025 platform.
 - [Autodesk — Idling Enhancements and External Events](https://blog.autodesk.io/idling-enhancements-and-external-events/) — valid context for opening and activating documents. Final confirmation happens on Revit 2025.1 and that build's local documentation.
+
+## ТЗ v1.5 additions (decisions 45–46)
+
+- One shared routine normalises step-1 and step-5 input: trim spaces/tabs; remove leading and trailing `"` even if unpaired; trim again; the rest of the line is ONE path. Never split on spaces or parse it as a command line. A `"` left inside rejects the line with «Укажите один путь: строка содержит несколько путей или лишние кавычки.» and re-prompts. The current code uses `Trim().Trim('"')` in several places (`Program.cs`, `BatchTargetPrompt.cs`, `UiChoice.cs`, `Verification.cs`, `ReportExportCommand.cs`); replace those prompt paths with the shared routine.
+- Unit tests: typed, fully quoted, only-opening-quote and only-closing-quote forms of `D:\02_Revit Batch\Revit_Batch.txt` normalise identically; Cyrillic folders with spaces; trailing `\` on folders; two dropped paths are rejected; error text contains the whole path.
+- Remember the last accepted list file next to the output root (same per-user preferences mechanism as `OutputFolderPrompt`): write it only after section 4 and the pre-check accept it (or `[2] - Продолжить без проверки`); at step 1 show «Выберите файл со списком файлов (Enter — <путь>):» when the stored file exists; Enter re-reads and re-validates it. Preference read/write failures are logged, never fatal.
+- Acceptance: П20 (native owner run); local tests are not acceptance.
