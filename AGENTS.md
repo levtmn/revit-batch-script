@@ -136,6 +136,8 @@ Published diagnostic .56 implements ТЗ v1.5 section 5.3 (decisions 45–46) on
 
 Field .56 (13 December 2026, reports caa401ff/5964af86/228b73c1): remembered list file and output folder are offered and selected by Enter, paths with spaces/Cyrillic stay whole, and two dropped files are rejected as multiplePaths. Deleted-quote drop and renamed remembered file are not exercised natively (unit-tested only). No defect; no rebuild/repeat. See docs/field-test-2026-12-13-paths56.md.
 
+Campaign 2 handoff (13 December 2026): handoffs/campaign2/ПРОВЕРКА испытания 2.txt sequences the existing .56 commands Run-Parallel-Failures.cmd (detach/no Audit/all), Verify-Batch-Reopen.cmd on its job folder, then Probe-Batch-Save-Fault.cmd local and detach, with output root Enter = remembered C:\01_Revit Резервные копии. .56 has a new BuildId, so Install-Addin.cmd from the .56 folder is required before any Revit command (the earlier 'no reinstall' wording applied only to Prepare-Run). No field result for these routes is recorded in the repository yet.
+
 ## Project purpose
 
 This repository is a requirements and handoff package for `revit-batch-script`. The eventual tool reads a text file that lists Revit Server models, starts one dedicated Autodesk Revit 2025.1 process (build 25.1.0.44) per group of models, opens each group's models sequentially in its own process, and saves the results to a user-selected folder. It is intended for migration to another coding platform, so this file records the decisions and context behind `PLAN.md`.
