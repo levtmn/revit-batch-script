@@ -4,7 +4,8 @@ namespace RevitBatch.Launcher;
 
 public static class ListValidationCommand
 {
-    public static int Run(string? supplied, TextReader input, TextWriter output, string? logsRoot = null, string? defaultFile = null)
+    public static int Run(string? supplied, TextReader input, TextWriter output, string? logsRoot = null, string? defaultFile = null,
+        string? profileDirectory = null)
     {
         var id = Guid.NewGuid().ToString("N");
         var directory = Path.Combine(logsRoot ?? Contract.LocalLogs, id);
@@ -19,6 +20,7 @@ public static class ListValidationCommand
         output.WriteLine("Папка диагностического задания: " + directory);
         var example = defaultFile ?? Path.Combine(AppContext.BaseDirectory, "examples", "Revit_Batch_parser-edge-cases.txt");
         List<BatchListDocument> attempts = [];
+        var listProfile = ListFilePrompt.ResolveProfile(profileDirectory, logsRoot);
         var exitCode = 1;
         try
         {
@@ -26,14 +28,11 @@ public static class ListValidationCommand
             {
                 string? path = supplied;
                 supplied = null;
+                var listPrompted = path == null;
                 if (path == null)
                 {
-                    output.WriteLine("Выберите файл со списком файлов:");
-                    if (File.Exists(example)) output.WriteLine("Enter: " + example);
-                    path = input.ReadLine();
+                    path = ListFilePrompt.Read(input, output, listProfile, example, log);
                     if (path == null) { log.Write("listValidationCancelled", "list"); break; }
-                    if (string.IsNullOrWhiteSpace(path) && File.Exists(example)) path = example;
-                    else if (string.IsNullOrWhiteSpace(path)) { output.WriteLine("Введите путь к текстовому файлу."); continue; }
                 }
                 var document = BatchListParser.Read(path);
                 attempts.Add(document);
@@ -49,6 +48,7 @@ public static class ListValidationCommand
                     output.WriteLine("Исправьте файл или выберите другой; путь запрашивается повторно.");
                     continue;
                 }
+                if (listPrompted) ListFilePrompt.Remember(listProfile, document.FilePath, example, log);
                 File.WriteAllBytes(Path.Combine(logs, "list.txt"), document.OriginalBytes!);
                 output.WriteLine($"Кодировка: {document.EncodingName}; SHA-256: {document.Sha256}");
                 output.WriteLine($"Формат принят. Групп: {document.Groups.Length}; моделей: {document.Groups.Sum(g => g.Models.Length)}.");

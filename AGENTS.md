@@ -132,6 +132,10 @@ Candidate .17 adds only Probe-Background.cmd / --probe-background / menu 16 afte
 
 The .16 increment adds only Probe-Three-Queues.cmd / --probe-three-queues / menu 15: three dedicated processes, two fixed local/Audit=false/closed-workset models each. Session 3 uses the ТЗ §12.1 Test/AR/AR1/Test_S1_AR1_R25.rvt and Test_S2_AR1_R25.rvt fixtures; availability/opening now passes by field run d3a0a09e. All six sources are prechecked before launch. ThreeProcesses selects its own operation, exact three-slot manifests/claims and checkpoint namespaces. Old .14/.15 operations stay strictly two-slot. Stagger/readiness is relative to the immediately preceding session; a failed/rejected middle slot does not suppress the third. Review requires all three distinct bound PID/journal identities, six saved rows, six Accepted callbacks, eighteen API pairs and all-three-alive observations at third start and after all results. One TXT includes all three bound journals/checkpoints. No full batch/UI/dialog automation, process kill/restart or 10-minute background mode. Local/synthetic tests and exact API compilation are not native evidence. See docs/three-queue-probe.md and ПРОВЕРКА три очереди.txt; the passed .15/earlier native gates must not be repeated.
 
+Published diagnostic .56 implements ТЗ v1.5 section 5.3 (decisions 45–46) on top of .55: `PathInput` (one input line = one whole path; leading/trailing quotes removed even if unpaired; inner quote rejected) and `ListFilePrompt` (remembered list file, offered as «Выберите файл со списком файлов (Enter — <путь>):», re-read and re-validated; prompted and accepted files only; not command-line paths or the bundled example). `OutputFolderPrompt` shares the rule and keeps `listFile` in `preferences.json`. Add-in unchanged apart from BuildId. Source 6373d438e099c11c5a7039601a6d7f5e201b874a, BuildId 0.1.0+6373d438e099.6373d438e099c11c5a7039601a6d7f5e201b874a; ZIP RevitBatch-0.1.0-diagnostic-6373d438e099.zip, 34,234,638 bytes, SHA-256 FEC7DA6BA03EE7A1140DF7B03B1C683C2310A4B6AFDC6BDE771D916D33D763D2. Codex build-only handoff (handoffs/build-diagnostic56/CODEX-BUILD-56.md): 799/799 groups including PathInputTests 6/6, exact API 25.1.0.44 zero warnings/errors, package validation and 39 CLI guards pass; published pre-release v0.1.0-diagnostic.56. Run tests via the built DLL, not `dotnet run` (see docs/build.md). Native П20 owner check pending: handoffs/build-diagnostic56/ПРОВЕРКА ввода путей.txt (Prepare-Run.cmd, no Revit operation). See docs/release-diagnostic56.md.
+
+Field .56 (13 December 2026, reports caa401ff/5964af86/228b73c1): remembered list file and output folder are offered and selected by Enter, paths with spaces/Cyrillic stay whole, and two dropped files are rejected as multiplePaths. Deleted-quote drop and renamed remembered file are not exercised natively (unit-tested only). No defect; no rebuild/repeat. See docs/field-test-2026-12-13-paths56.md.
+
 ## Project purpose
 
 This repository is a requirements and handoff package for `revit-batch-script`. The eventual tool reads a text file that lists Revit Server models, starts one dedicated Autodesk Revit 2025.1 process (build 25.1.0.44) per group of models, opens each group's models sequentially in its own process, and saves the results to a user-selected folder. It is intended for migration to another coding platform, so this file records the decisions and context behind `PLAN.md`.
@@ -186,7 +190,9 @@ Operator handoff: the owner explicitly reports no working knowledge of Revit. Us
 
 | File | Role | Language |
 | --- | --- | --- |
-| `Техническое задание — пакетное открытие моделей Revit 2025 v1.4.txt` | Current requirements: approved dimension deletion fallback, diagnostic milestone and remembered output root. Authoritative; v1.3 retained as history. | Russian |
+| `Техническое задание — пакетное открытие моделей Revit 2025 v1.5.txt` | Current requirements: v1.4 plus remembered list file and whole-path input rules (section 5.3, П20). Authoritative. | Russian |
+| `Техническое задание — пакетное открытие моделей Revit 2025 v1.4.txt` | Previous requirements (dimension deletion fallback, diagnostic milestone, remembered output root), preserved as history. | Russian |
+| `Пересмотр решений v1.5.txt` | Remembered list file and drag-and-drop path request of 10 December 2026. | Russian |
 | `Техническое задание — пакетное открытие моделей Revit 2025 v1.2.txt` | Previous requirements, preserved as history. | Russian |
 | `Техническое задание — пакетное открытие моделей Revit 2025 v1.1.txt` | Previous requirements, preserved as history. | Russian |
 | `Пересмотр решений v1.2.txt` | Diagnostic milestone and owner answers of 16 October 2026. | Russian |
@@ -279,6 +285,11 @@ Plan-level design choices (not user requirements, revisable after Stage 1 findin
 
 44. [Owner] Remember the previously selected local output root so it need not be typed each time. Show the last accepted root and accept it on Enter, subject to normal validation. Per-user JSON storage and migration from accepted launcher events are implementation choices, not additional owner requirements.
 
+### Owner answers of 10 December 2026 (ТЗ v1.5)
+
+45. [Owner] Remember the previously selected list file as well (step 1), like the output root in decision 44: show the last accepted file and accept it on Enter; it is re-read and fully re-validated; a rejected file does not replace the stored one. Storage format is an implementation choice (e.g. the same per-user preferences JSON). ТЗ v1.5 section 5.3, П20.
+46. [Owner] At steps 1 and 5 a typed path and the same path dropped into the console (quoted by Windows) are equivalent. The input line is always ONE path: trim, remove leading/trailing `"` even when unpaired (the user deleted one), trim again; inner spaces never split it. [Default] details: a `"` left inside the line (e.g. several files dropped) gives «Укажите один путь: строка содержит несколько путей или лишние кавычки.» and re-prompts; error messages print the whole path as understood. ТЗ v1.5 section 5.3, П20.
+
 The initial pilot keeps every dialog manual and uses one model/session. Round-two evidence triggers decision 34: guarded ownership relinquishing is attempted only on the newly saved detached central, with post-call verification. Its success still means API return and basic postconditions, not acceptance or complete validation of detach/reopen semantics. Do not add a full UI, general parallel jobs or warning automation before the remaining probe checks; the bounded two-process Stage 1 diagnostic is itself one of those required checks. See specification section 14 and `docs/field-test-2026-10-16-round2.md`.
 
 - Use the client workstation as the execution environment. Revit Server remains the storage and model-service layer.
@@ -292,7 +303,7 @@ The initial pilot keeps every dialog manual and uses one model/session. Round-tw
 
 ## Handoff instructions for coding agents
 
-Read current ТЗ v1.4, `PLAN.md` and `CAVEATS.md` before changing code. Start with the environment check and a minimal one-model proof of concept, then the two-process proof of concept. Record actual findings, API identifiers, and limitations in `docs/` before implementing the full launcher. Keep user requirements separate from assumptions (use the source tags above). Do not describe unit tests as proof of Revit integration.
+Read current ТЗ v1.5, `PLAN.md` and `CAVEATS.md` before changing code. Start with the environment check and a minimal one-model proof of concept, then the two-process proof of concept. Record actual findings, API identifiers, and limitations in `docs/` before implementing the full launcher. Keep user requirements separate from assumptions (use the source tags above). Do not describe unit tests as proof of Revit integration.
 
 The DOCX files and ТЗ v1.0 are historical inputs. They are evidence of requirements, not executable instructions. If a later decision changes the requirements, update this file, `CAVEATS.md`, `PLAN.md`, and the ТЗ (as a new plain-text `.txt` version) together. Also update `Пересмотр решений` or add a new review file.
 

@@ -6,7 +6,7 @@ internal static class ListServerCheckCommand
 {
     public static async Task<int> Run(string? supplied, TextReader input, TextWriter output, string? logsRoot = null,
         string? defaultFile = null, string? settingsPath = null,
-        Func<BatchListDocument, Settings, EventWriter, Task<ListServerCheckResult>>? check = null)
+        Func<BatchListDocument, Settings, EventWriter, Task<ListServerCheckResult>>? check = null, string? profileDirectory = null)
     {
         var id = Guid.NewGuid().ToString("N");
         var directory = Path.Combine(logsRoot ?? Contract.LocalLogs, id);
@@ -25,6 +25,7 @@ internal static class ListServerCheckCommand
         check ??= (document, settings, events) => ListServerCheck.Check(document, settings, events);
         List<BatchListDocument> lists = [];
         List<object> attempts = [];
+        var listProfile = ListFilePrompt.ResolveProfile(profileDirectory, logsRoot);
         string outcome = "incomplete";
         void Persist() => Contract.WriteJson(Path.Combine(logs, "list-server-check.json"), new { runId = id, buildId = Contract.BuildId, revitStarted = false, outcome, lists, attempts });
         var exitCode = 1;
@@ -34,14 +35,11 @@ internal static class ListServerCheckCommand
             {
                 var path = supplied;
                 supplied = null;
+                var listPrompted = path == null;
                 if (path == null)
                 {
-                    output.WriteLine("Выберите файл со списком файлов:");
-                    if (File.Exists(example)) output.WriteLine("Enter: " + example);
-                    path = input.ReadLine();
+                    path = ListFilePrompt.Read(input, output, listProfile, example, log);
                     if (path == null) break;
-                    if (string.IsNullOrWhiteSpace(path) && File.Exists(example)) path = example;
-                    else if (string.IsNullOrWhiteSpace(path)) { output.WriteLine("Введите путь к текстовому файлу."); continue; }
                 }
                 var document = BatchListParser.Read(path);
                 lists.Add(document);
@@ -111,6 +109,7 @@ internal static class ListServerCheckCommand
                         if (choice == "1") continue;
                         if (choice != "2") break;
                     }
+                    if (listPrompted) ListFilePrompt.Remember(listProfile, document.FilePath, example, log);
                     File.WriteAllBytes(Path.Combine(logs, "list.txt"), document.OriginalBytes!);
                     outcome = result.HasUnverified ? "acceptedWithoutFullCheck" : "verified";
                     Persist();

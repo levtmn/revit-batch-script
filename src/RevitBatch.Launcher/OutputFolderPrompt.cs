@@ -17,12 +17,20 @@ public static class OutputFolderPrompt
             if (previous != null) output.WriteLine($"Последняя папка: {previous}\nНажмите Enter, чтобы использовать её, или введите другой полный путь.");
             var raw = input.ReadLine() ?? throw new OperationCanceledException("Ввод закрыт пользователем.");
             string? normalized = null;
+            var understood = raw;
             var reason = "invalidPath";
             try
             {
                 var usedPreviousPath = string.IsNullOrWhiteSpace(raw) && previous != null;
-                var path = usedPreviousPath ? previous! : raw.Trim();
-                if (path.StartsWith('"') && path.EndsWith('"') && path.Length >= 2) path = path[1..^1];
+                string path;
+                if (usedPreviousPath) path = previous!;
+                else
+                {
+                    // Typed and dropped paths are one whole path, even with spaces or a deleted quote.
+                    path = PathInput.Normalize(raw, out var inputError) ?? "";
+                    if (inputError != null) { reason = "multiplePaths"; throw new ArgumentException(inputError); }
+                }
+                understood = path;
                 if (path.StartsWith("\\\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal))
                 { reason = "networkPath"; throw new IOException("Нужна локальная папка; сетевой путь не поддерживается прототипом."); }
                 if (!Path.IsPathFullyQualified(path)) throw new ArgumentException("Укажите полный путь, например C:\\RevitTest.");
@@ -36,7 +44,7 @@ public static class OutputFolderPrompt
                 var rejection = validate?.Invoke(normalized);
                 if (rejection != null) throw new IOException(rejection);
                 log.Write("outputFolderAccepted", "outputFolder", new { rawInput = raw, normalizedPath = normalized, usedPreviousPath });
-                try { Contract.WriteJson(preferencesPath, new OutputFolderPreferences(normalized)); }
+                try { Contract.WriteJson(preferencesPath, new OutputFolderPreferences(normalized, UserPreferences.TryRead(preferencesPath)?.ListFile)); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     log.Write("outputFolderPreferenceWriteFailed", "outputFolder", new { preferencesPath, exception = ex.ToString() });
@@ -47,7 +55,7 @@ public static class OutputFolderPrompt
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
                 log.Write("outputFolderRejected", "outputFolder", new { rawInput = raw, normalizedPath = normalized, reason, exception = ex.ToString() });
-                output.WriteLine($"Папка не принята: {raw}\nПричина: {ex.Message}\nПовторите ввод пути.");
+                output.WriteLine($"Папка не принята: {understood}\nПричина: {ex.Message}\nПовторите ввод пути.");
             }
         }
     }
@@ -58,10 +66,15 @@ public static class OutputFolderPrompt
         {
             if (File.Exists(preferencesPath))
             {
-                var saved = Contract.ReadJson<OutputFolderPreferences>(preferencesPath).OutputDirectory;
-                if (string.IsNullOrWhiteSpace(saved)) throw new InvalidDataException("Сохранённая папка не указана.");
-                log.Write("outputFolderDefault", "outputFolder", new { path = saved, source = "preferences" });
-                return saved;
+                var preferences = Contract.ReadJson<OutputFolderPreferences>(preferencesPath);
+                var saved = preferences.OutputDirectory;
+                if (!string.IsNullOrWhiteSpace(saved))
+                {
+                    log.Write("outputFolderDefault", "outputFolder", new { path = saved, source = "preferences" });
+                    return saved;
+                }
+                // Only a list file is remembered so far; fall back to accepted history.
+                if (preferences.ListFile == null) throw new InvalidDataException("Сохранённая папка не указана.");
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
@@ -91,4 +104,14 @@ public static class OutputFolderPrompt
     }
 }
 
-public sealed record OutputFolderPreferences(string OutputDirectory);
+/// <summary>Per-user preferences: the last accepted output root (v1.3) and list file (v1.5).</summary>
+public sealed record OutputFolderPreferences(string? OutputDirectory, string? ListFile = null);
+
+internal static class UserPreferences
+{
+    internal static OutputFolderPreferences? TryRead(string preferencesPath)
+    {
+        try { return File.Exists(preferencesPath) ? Contract.ReadJson<OutputFolderPreferences>(preferencesPath) : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException) { return null; }
+    }
+}
