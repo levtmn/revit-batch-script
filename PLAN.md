@@ -707,6 +707,10 @@ When handing a task to an agent, specify the module, the allowed files, the inpu
 - [Autodesk — Migrating from .NET 4.8 to .NET Core 8](https://blog.autodesk.io/migrating-from-net-48-to-net-core-8/) — Revit 2025 platform.
 - [Autodesk — Idling Enhancements and External Events](https://blog.autodesk.io/idling-enhancements-and-external-events/) — valid context for opening and activating documents. Final confirmation happens on Revit 2025.1 and that build's local documentation.
 
+## ТЗ v1.6 acceptance clarifications (decisions 47–50)
+
+No code change. Section 12 only: П07 stored workset default is accepted by an owner screenshot of the Open dialog's small-arrow workset menu (one per variant), ending automatic investigation; П13 simultaneity means overlapping Opens in two sessions' logs with automatic answers; П15 uses the dedicated `Probe-Batch-Save-Fault.cmd` instead of a settings parameter (decision 35 superseded); fixtures (б)–(д) may be Test_S2_R25/Test_ALL_R25. Campaign 3 plan and coverage: `docs/campaign3-plan.md`.
+
 ## ТЗ v1.5 additions (decisions 45–46)
 
 - One shared routine normalises step-1 and step-5 input: trim spaces/tabs; remove leading and trailing `"` even if unpaired; trim again; the rest of the line is ONE path. Never split on spaces or parse it as a command line. A `"` left inside rejects the line with «Укажите один путь: строка содержит несколько путей или лишние кавычки.» and re-prompts. The current code uses `Trim().Trim('"')` in several places (`Program.cs`, `BatchTargetPrompt.cs`, `UiChoice.cs`, `Verification.cs`, `ReportExportCommand.cs`); replace those prompt paths with the shared routine.
