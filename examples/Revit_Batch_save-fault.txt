@@ -1,0 +1,4 @@
+# Один сеанс: управляемый отказ сохранения второй тестовой модели.
+RSN://revit/Test/Test_S1_R25.rvt
+RSN://revit/Test/Test_S2_R25.rvt
+RSN://revit/Test/AR/Test_S1_AR_R25.rvt

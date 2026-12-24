@@ -1,0 +1,7 @@
+# Сеанс 1: три разные модели, последовательно.
+RSN://revit/Test/Test_S2_R25.rvt
+RSN://revit/Test/Test_S1_R25.rvt
+RSN://revit/Test/AR/Test_S1_AR_R25.rvt
+
+# Сеанс 2: другая модель.
+RSN://revit/Test/AR/Test_S2_AR_R25.rvt

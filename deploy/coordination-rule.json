@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "coordination-warning-acknowledgement-20261026",
+  "failureDefinitionId": "3d983f31-9ee3-4c3a-bed8-663b32cecec5",
+  "action": "deleteWarning",
+  "enabled": true,
+  "maxAttempts": 2
+}

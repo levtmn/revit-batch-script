@@ -1,0 +1,7 @@
+# Detached Audit and closed-workset content campaign
+
+The .44 field test verified `Test_S1_R25` content against the current source for a batch made with all worksets open. This distinct fixture uses one new model in a new batch (`Test_S1_R25`), with detach, Audit on and user worksets closed, then the existing batch-content verifier opens the source all-worksets, the result with closed worksets and the result all-worksets. It verifies identity and content fingerprints without saving or synchronizing temporary documents. The original and verification reports are combined by the .45 structural-JSON handoff fix. The fixed input is a default, not an execution boundary; the owner must review the summary before confirming.
+
+The source may have changed since save; a mismatch does not independently prove data loss. Workset element UniqueIds and counts are compared, not geometry, element parameters, linked models, or ordinary UI defaults. Source and result server access and prompts remain manual, unknown events fail the independent review. Native execution of the closed-workset/Audit combination and Windows handoff remains pending. A single model is intentional to reduce owner intervention; no previously passed run is repeated.
+
+Synthetic regression covers both Audit settings crossed with both workset settings, full report export/handoff, changed target, corrupt inventory and unknown event. See `ПРОВЕРКА отсоединения и Audit.txt`.

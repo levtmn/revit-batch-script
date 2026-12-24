@@ -1,0 +1,5 @@
+# Selecting a completed batch for verification
+
+Both batch verification commands now explain that the input is the individual `Revit_Batch_<timestamp>` directory containing the RVTs and `_logs`, not its parent. Interactive invalid input, including an empty path and a local-mode batch for content comparison, can be corrected without restarting. End-of-input stops the command; an explicit command-line argument still fails immediately. Revit is not launched while the selection is being retried. The loader continues to validate the whole source run and current output files before allowing verification.
+
+The exact diagnostic .47 build is additionally accepted as a source, alongside the current build and the existing .40 exception. This supports verification of the owner's latest batch after an upgrade; it is not general compatibility with other builds. Managed fixtures cover this binding and rejection paths. Real .47 to later-build Windows/Revit verification remains untested. The recorded file hash is from verification preparation, not the original save.

@@ -1,0 +1,7 @@
+# Reopen check for diagnostic .40 batch results
+
+The .40 detach/all batch `0fa91e4d371e45488f57c10fc42e7ae1` recorded an owned manual coordination warning and a missing-reference dialog for the second model. Both results were saved. Reopen verification was blocked by the conservative source-warning guard; the actual coordination review was not performed.
+
+This version accepts only the current build or the exact diagnostic .40 BuildId as a batch source, and independently validates the original build on the plan, events, process, claim and results. It accepts the coordination failure only for the exact warning GUID, severity, manual action, source, output, model and open-call interval, with an ensuing own warning dialog during that same call. The dialog itself must also bind to the same model, source, output and call. Other failures, unknown dialogs, foreign or unpaired events remain rejected. No dialog response is inferred from these events, and no new automatic action is added.
+
+The saved RVTs, `_logs` and the original diagnostic TXT must remain on the same Windows workstation and available to the same Revit user. Hashes are first taken when verification is prepared, not at original save. A clean new Revit process reopens and closes only its own background documents without saving. Native delivery and the behaviour of any warnings during reopen remain unverified until the new run. Stored UI defaults and geometry are outside the check.
